@@ -1,5 +1,5 @@
 // Stateless Discord interaction endpoint. Only the local publisher writes public messages.
-const MARKET = "https://heavy-metalist.github.io/NCME/data/market.json";
+const MARKET = "https://heavy-metalist.github.io/NCAM/data/market.json";
 const MAX_INTERACTION = 256 * 1024;
 const MAX_MARKET = 4 * 1024 * 1024;
 const encoder = new TextEncoder();

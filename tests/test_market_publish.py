@@ -47,9 +47,16 @@ class PublicationTests(unittest.TestCase):
         script = textwrap.dedent(step.split("\n      - name:", 1)[0])
         fake_download = """
         curl() {
+          for arg in "$@"; do
+            case "$arg" in -L|--location*) return 1 ;; esac
+          done
           case "${!#}" in
-            *github.io*) cp baseline.json "${@: -2:1}" ;;
-            *settlers-mc.org*) cp fixture.json "${@: -2:1}" ;;
+            "$EXPECTED_PAGES")
+              cp baseline.json "${@: -2:1}"
+              printf '%s' "$BASELINE_STATUS" ;;
+            https://wiki.settlers-mc.org/data/market.json)
+              cp fixture.json "${@: -2:1}"
+              printf '200' ;;
             *) return 1 ;;
           esac
         }
@@ -68,10 +75,12 @@ class PublicationTests(unittest.TestCase):
                 "summary": {"registered_items": 12, "total_transactions": 24, "transactions_7d": 3},
             }))
 
-            def run(expected, force="false"):
+            def run(expected, force="false", repository="Heavy-Metalist/NCAM", status="200"):
                 output.write_text("")
+                project = repository.split("/", 1)[-1]
                 env = dict(os.environ, GITHUB_OUTPUT=str(output), FORCE_DEPLOY=force,
-                           TMPDIR=str(root))
+                           GITHUB_REPOSITORY=repository, BASELINE_STATUS=status, TMPDIR=str(root),
+                           EXPECTED_PAGES=f"https://heavy-metalist.github.io/{project}/data/market.json")
                 result = subprocess.run(["bash", "-c", fake_download + script], cwd=root,
                                         env=env, capture_output=True, text=True)
                 self.assertNotIn(SECRET, result.stdout + result.stderr)
@@ -81,8 +90,19 @@ class PublicationTests(unittest.TestCase):
 
             run("publish=true\n")
             shutil.copy(root / "data/market.json", baseline)
-            run("publish=false\n")
+            for slug in ("Heavy-Metalist/NCAM", "Heavy-Metalist/NCME", "heavy-metalist/Market_v3"):
+                with self.subTest(repository=slug):
+                    run("publish=false\n", repository=slug)
             run("publish=true\n", force="true")
+            # A rename must not allow a redirect, missing baseline or unsafe
+            # project name to bypass validation, even with a valid JSON body.
+            for status in ("301", "302", "404"):
+                with self.subTest(status=status):
+                    run(None, force="true", status=status)
+            for slug in ("Other/NCAM", "heavy-metalist", "Heavy-Metalist/../NCAM",
+                         "Heavy-Metalist/NCAM?other", "Heavy-Metalist/"):
+                with self.subTest(repository=slug):
+                    run(None, force="true", repository=slug)
             source.write_text("invalid")
             run(None, force="true")
             source.unlink()

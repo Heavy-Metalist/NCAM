@@ -24,9 +24,10 @@ pending entry. Counters include the immutable approved owner. **Reset preview**
 or a full reload restores the six fixtures. State is local to one tab.
 Stop the server with Ctrl+C.
 
-Run `node --test ncam/registry.test.mjs` separately. The existing NCME Actions
-workflow is unchanged and does not discover this directory. No build, package
-installation, credentials or Cloudflare configuration are needed.
+Run `node --test ncam/registry.test.mjs` locally. The read-only pull request
+workflow also runs these tests. The NCME Pages artifact excludes this
+directory. No build, package installation, credentials or Cloudflare
+configuration are needed.
 
 | Screen | Desktop | Mobile |
 | --- | --- | --- |

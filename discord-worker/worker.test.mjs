@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import worker, { dashboard } from "./worker.mjs";
 import { publish } from "./publish.mjs";
 
+const expectedMarket = "https://heavy-metalist.github.io/NCAM/data/market.json";
 const keys = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
 const hex = bytes => Buffer.from(bytes).toString("hex");
 const env = {
@@ -119,7 +120,7 @@ test("all permanent dashboard buttons return ephemeral, mention-free, URL-free s
         assert.doesNotMatch(JSON.stringify([reply, message]), /https?:|@|github\.io/i);
         for (const value of Object.values(env)) assert.ok(!JSON.stringify(reply).includes(value));
     }
-    assert.deepEqual(calls, Array(4).fill("https://heavy-metalist.github.io/NCME/data/market.json"));
+    assert.deepEqual(calls, Array(4).fill(expectedMarket));
 });
 
 test("Workers without fetch_redirect_error accept the published NCME v1 shape", async () => {
@@ -143,7 +144,7 @@ test("Workers without fetch_redirect_error accept the published NCME v1 shape", 
         assert.ok(display(reply).includes(expected[index]));
         assert.equal(reply.data.flags, 64);
     }
-    assert.deepEqual(calls, Array(4).fill("https://heavy-metalist.github.io/NCME/data/market.json"));
+    assert.deepEqual(calls, Array(4).fill(expectedMarket));
 });
 
 test("reject redirects even with a valid market body and never request Location", async () => {
@@ -154,7 +155,7 @@ test("reject redirects even with a valid market body and never request Location"
             return Response.json(market, {status, headers: {Location: "https://example.invalid"}});
         };
         const reply = await (await worker.fetch(await signed(interaction), env)).json();
-        assert.deepEqual(calls, [["https://heavy-metalist.github.io/NCME/data/market.json", "manual"]]);
+        assert.deepEqual(calls, [[expectedMarket, "manual"]]);
         assert.equal(reply.data.flags, 64);
         assert.equal(reply.data.embeds[0].description, "Market data is temporarily unavailable. Please try again later.");
     }
@@ -164,14 +165,18 @@ test("unsafe or unavailable data only produces a private generic error", async (
     for (const respond of [
         () => { throw new Error("sensitive diagnostic"); },
         () => new Response(null, {status: 302, headers: {Location: "https://example.invalid"}}),
+        () => new Response("Project page unavailable", {status: 404}),
         () => new Response("sensitive diagnostic", {status: 503}),
         () => new Response("{"),
         () => Response.json(null),
         () => Response.json({...market, summary: {...market.summary, historical_points: "@everyone"}})
     ]) {
-        let options;
-        globalThis.fetch = async (_, init) => { options = init; return respond(); };
+        const requests = [];
+        globalThis.fetch = async (url, init) => { requests.push({url, init}); return respond(); };
         const reply = await (await worker.fetch(await signed(interaction), env)).json();
+        assert.deepEqual(requests.map(request => request.url), [expectedMarket]);
+        const options = requests[0].init;
+        assert.equal(options.cache, "no-store");
         assert.equal(options.redirect, "manual");
         assert.ok(options.signal instanceof AbortSignal);
         assert.equal(reply.data.flags, 64);
@@ -522,7 +527,7 @@ function toolsFixture() {
     };
     const edits = [];
     globalThis.fetch = async (url, init) => {
-        if (url === "https://heavy-metalist.github.io/NCME/data/market.json") return Response.json(snapshotFixture(snapshot));
+        if (url === expectedMarket) return Response.json(snapshotFixture(snapshot));
         edits.push({url, init});
         return Response.json({});
     };
