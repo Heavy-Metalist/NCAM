@@ -1,5 +1,7 @@
 import {test, beforeEach, afterEach} from "node:test";
 import assert from "node:assert/strict";
+import {createHmac, randomBytes} from "node:crypto";
+import {identityContext} from "../identity.mjs";
 import {readFileSync} from "node:fs";
 import worker from "../worker.mjs";
 import {callback, origin, digest, random, now, cleanup} from "../security.mjs";
@@ -15,7 +17,8 @@ const users = "/api/admin/users";
 const realFetch = globalThis.fetch;
 let env,sql,identity,exchangeError,requests;
 beforeEach(() => {
-    env = {NCAM_OPEN:"true", DISCORD_CLIENT_ID:"100000000000000004",
+    env = {NCAM_OPEN:"true", IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
+        DISCORD_CLIENT_ID:"100000000000000004",
         DISCORD_CLIENT_SECRET:"fixture-only", OWNER_DISCORD_ID:owner, DB:database()};
     sql = env.DB.sql;
     identity = alice;
@@ -34,6 +37,12 @@ beforeEach(() => {
     };
 });
 afterEach(() => { globalThis.fetch = realFetch; sql.close(); });
+
+// Independent reference using only per-test random secrets and synthetic IDs.
+function keyFor(id) {
+    return createHmac("sha256", Buffer.from(env.IDENTITY_HMAC_SECRET,"hex"))
+        .update("ncam:discord:v1:" + id).digest("hex");
+}
 
 function call(path, session = {}, data, headers = {}) {
     const post = data !== undefined;
@@ -98,7 +107,7 @@ test("browser-bound S256 flow, fixed endpoints, opaque cookie and minimal retent
     assert.equal(await digest(body.get("code_verifier")),params.get("code_challenge"));
     assert.equal(requests[1].init.headers.Authorization,"Bearer fixture-access");
     const stored = sql.prepare("SELECT * FROM sessions").get();
-    assert.equal(stored.discord,alice);
+    assert.equal(stored.identity_key,keyFor(alice));
     assert.equal(stored.digest,await digest(current.cookie.split("=")[1]));
     assert.doesNotMatch(JSON.stringify([current,stored]), /fixture-|private-profile|discard/);
 });
@@ -227,7 +236,7 @@ test("owner is configuration-only and bypasses grants within declared capabiliti
     assert.equal((await call("/api/delete",admin,{})).status,403);
     assert.equal((await call("/api/register",admin,{username:"Test"})).status,403);
     const target = {id:random(),revision:random()};
-    sql.prepare("INSERT INTO users VALUES(?,?,?,'Approved',?,?)").run(target.id,owner,"Owner",target.revision,now());
+    sql.prepare("INSERT INTO users VALUES(?,?,?,'Approved',?,?)").run(target.id,keyFor(owner),"Owner",target.revision,now());
     assert.equal(await first(admin),undefined);
     for (const action of ["approve","reject","revoke","delete","permission"])
         assert.equal((await mutate(admin,action,target,action==="permission"?{module:"ncme",level:"Viewer"}:{})).status,409);
@@ -285,7 +294,7 @@ test("owner pagination discloses only necessary fields and rejects malformed pag
     const admin = await login(owner);
     for (let i=0; i<21; i++) {
         sql.prepare("INSERT INTO users VALUES(?,?,?,'Pending',?,?)")
-            .run(random(), String(200000000000000000n+BigInt(i)), "Builder_"+i, random(), now());
+            .run(random(), keyFor(String(200000000000000000n+BigInt(i))), "Builder_"+i, random(), now());
     }
     const a = await (await call(users,admin)).json();
     const b = await (await call(users+"?page=2",admin)).json();
@@ -302,7 +311,7 @@ test("owner pagination discloses only necessary fields and rejects malformed pag
 test("expiry cleanup respects the batch limit and 30-day audit window", async () => {
     const time = now();
     for(let i=0;i<35;i++) {
-        sql.prepare("INSERT INTO sessions VALUES(?,?,?,?)").run(random(),alice,time+100,time-1);
+        sql.prepare("INSERT INTO sessions VALUES(?,?,?,?)").run(random(),keyFor(String(300000000000000000n+BigInt(i))),time+100,time-1);
         sql.prepare("INSERT INTO audit VALUES('approve',?)").run(time-31*86400);
     }
     sql.prepare("INSERT INTO audit VALUES('delete',?)").run(time-29*86400);
@@ -326,4 +335,142 @@ test("fixed origin, no client identity override and no raw network identifiers",
     const ordinary = await session(await call("/api/register",user,{username:"Owner"}));
     assert.equal(ordinary.owner,false);
     assert.equal(ordinary.status,"Pending");
+});
+
+test("native HMAC matches an independent reference, preserves snowflake precision and separates keys", async () => {
+    const context = await identityContext(env.IDENTITY_HMAC_SECRET,owner);
+    const fresh = await identityContext(env.IDENTITY_HMAC_SECRET,owner);
+    const other = await identityContext(randomBytes(32).toString("hex"),owner);
+    assert.equal(context.ownerKey,keyFor(owner));
+    assert.equal(await context.derive(alice),keyFor(alice));
+    assert.equal(await fresh.derive(alice),await context.derive(alice));
+    assert.notEqual(await other.derive(alice),await context.derive(alice));
+    // These neighboring IDs collide if converted to JS Numbers.
+    assert.equal(Number(alice),Number(bob));
+    assert.notEqual(await context.derive(alice),await context.derive(bob));
+    for (const id of [Number(alice),"0"+alice,alice+" ","18446744073709551616",keyFor(owner)])
+        assert.throws(() => context.derive(id));
+});
+
+test("missing, malformed and placeholder secrets close OAuth, registration and existing sessions", async () => {
+    const user = await login();
+    const admin = await login(owner);
+    const flow = await begin();
+    const outbound = requests.length;
+    const secret = env.IDENTITY_HMAC_SECRET;
+    for (env.IDENTITY_HMAC_SECRET of [undefined,null,123,"","password",secret.slice(2),secret+"00",
+        "z".repeat(64),"00".repeat(32),"abcd".repeat(16),secret+"\n"]) {
+        for (const response of [await call(auth,{},{}),await call(me,user),await call(users,admin),
+            await call("/api/register",user,{username:"Sample"})]) {
+            assert.equal(response.status,503);
+            assert.deepEqual(await response.json(),{error:"Request unavailable"});
+        }
+        const failed = await call(flow.path,flow);
+        assert.equal(failed.headers.get("location"),origin + "/#signin-failed");
+        assert.equal(cookie(failed),undefined);
+    }
+    assert.equal(requests.length,outbound);
+    assert.equal(sql.prepare("SELECT count(*) n FROM users").get().n,0);
+});
+
+test("a replacement secret cannot silently create a parallel identity or authorize an old session", async () => {
+    const original = env.IDENTITY_HMAC_SECRET;
+    const pending = await join();
+    const admin = await login(owner);
+    const target = await first(admin);
+    const flow = await begin();
+    const outbound = requests.length;
+    env.IDENTITY_HMAC_SECRET = randomBytes(32).toString("hex");
+    assert.equal((await call(auth,{},{})).status,503);
+    assert.equal(cookie(await call(flow.path,flow)),undefined);
+    assert.equal(requests.length,outbound);
+    assert.equal((await call(me,pending)).status,503);
+    assert.equal((await mutate(admin,"approve",target)).status,503);
+    env.IDENTITY_HMAC_SECRET = original;
+    const restored = await login();
+    assert.equal(restored.username,"Test_Craft");
+    assert.equal(restored.status,"Pending");
+    assert.equal(sql.prepare("SELECT count(*) n FROM users").get().n,1);
+    sql.exec("DELETE FROM identity_config");
+    assert.equal((await call(auth,{},{})).status,503);
+    assert.equal((await call(users,admin)).status,503);
+});
+
+test("registration and permissions survive new logins while deletion unlinks all grants and sessions", async () => {
+    await join();
+    const admin = await login(owner);
+    const account = await first(admin);
+    assert.equal((await mutate(admin,"approve",account)).status,200);
+    await grant(admin,"Viewer");
+    const a = await login();
+    assert.equal((await call("/api/logout",a,{})).status,200);
+    const b = await login();
+    assert.equal(b.username,"Test_Craft");
+    assert.equal(b.status,"Approved");
+    assert.equal(b.modules[0].level,"Viewer");
+    assert.equal((await first(admin)).id,account.id);
+    assert.equal((await login(bob)).status,"Unregistered");
+    assert.equal((await call("/api/delete",b,{})).status,200);
+    assert.equal((await call(me,b)).status,401);
+    assert.equal(sql.prepare("SELECT count(*) n FROM grants").get().n,0);
+    assert.equal(sql.prepare("SELECT count(*) n FROM sessions WHERE identity_key=?").get(keyFor(alice)).n,0);
+    assert.equal((await login()).status,"Unregistered");
+});
+
+test("D1 rejects raw snowflakes and malformed identity keys in users and sessions", () => {
+    for (const bad of [alice,"",null,"G".repeat(64),"a".repeat(63),"a".repeat(64)+"\0",Buffer.alloc(64,97)]) {
+        assert.throws(() => sql.prepare("INSERT INTO sessions VALUES(?,?,?,?)").run(random(),bad,2,1));
+        assert.throws(() => sql.prepare("INSERT INTO users VALUES(?,?,?,'Pending',?,?)")
+            .run(random(),bad,"Craft",random(),now()));
+    }
+});
+
+test("verified identities stay out of SQL parameters, persisted data, logs and public API payloads",async t => {
+    const loggers = ["log","warn","error","info","debug"].map(k => t.mock.method(console,k,() => {}));
+    const forbidden = [owner,alice,bob,env.IDENTITY_HMAC_SECRET,env.DISCORD_CLIENT_SECRET,
+        "fixture-access","fixture-refresh","private-profile","discard","fixture-code"];
+    const bindings = [];
+    const prepare = env.DB.prepare;
+    env.DB.prepare = query => {
+        const statement = prepare(query);
+        const bind = statement.bind;
+        statement.bind = (...values) => {
+            bindings.push([query,...values]);
+            return bind.call(statement,...values);
+        };
+        return statement;
+    };
+    const responses = [];
+    const fetch = worker.fetch;
+    t.mock.method(worker,"fetch",async (...args) => {
+        const response = await fetch.call(worker,...args);
+        responses.push([[...response.headers],await response.clone().text()]);
+        return response;
+    });
+    const ordinary = await join();
+    const admin = await login(owner);
+    assert.equal(admin.owner,true);
+    assert.equal(ordinary.owner,false);
+    const target = await first(admin);
+    assert.equal((await mutate(admin,"approve",target)).status,200);
+    await grant(admin,"Editor");
+    const editor = await login();
+    assert.equal((await call("/api/modules/ncme",editor)).status,200);
+    const other = await login(bob);
+    assert.equal((await call("/api/register",other,{username:"Imposter",identity_key:keyFor(owner)})).status,400);
+    assert.equal((await call(users,other,undefined,{"X-Identity-Key":keyFor(owner)})).status,403);
+    assert.equal((await mutate(editor,"delete",target)).status,403);
+    await begin(); // retain an unconsumed OAuth state for the storage check
+    const tables = sql.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all();
+    const rows = tables.flatMap(({name}) => sql.prepare("SELECT * FROM " + name).all());
+    for (const item of forbidden) {
+        assert.ok(!JSON.stringify(bindings).includes(item),"sensitive SQL parameter");
+        assert.ok(!JSON.stringify(rows).includes(item),"sensitive database row");
+    }
+    const keys = [owner,alice,bob].map(keyFor);
+    for (const key of keys) assert.ok(rows.some(row => row.identity_key === key));
+    const tag = sql.prepare("SELECT key_tag FROM identity_config").get().key_tag;
+    for (const value of [...forbidden,...keys,tag,"identity_key","key_tag"])
+        assert.ok(!JSON.stringify(responses).includes(value),"private field in response");
+    assert.ok(loggers.every(mock => !mock.mock.callCount()));
 });

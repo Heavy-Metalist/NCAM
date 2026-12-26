@@ -1,5 +1,6 @@
 import {modules} from "../ncam/modules.mjs";
 import {origin, check, Failure, jsonBody, exact, now, snowflake, limit, cleanup} from "./security.mjs";
+import {identityContext} from "./identity.mjs";
 import {start, exchange, finish} from "./oauth.mjs";
 import {authenticate, account, authorize, summary, register, administer, list, end} from "./accounts.mjs";
 
@@ -23,32 +24,38 @@ async function route(request, env, url) {
     check(post || callback || admin || moduleRoute || path === "/api/session",404);
     check(request.method === (post ? "POST" : "GET"),405);
     check(callback || path === "/api/admin/users" || !url.search);
-    check(snowflake(env.OWNER_DISCORD_ID) && snowflake(env.DISCORD_CLIENT_ID)
+    check(snowflake(env.DISCORD_CLIENT_ID)
         && typeof env.DISCORD_CLIENT_SECRET === "string" && env.DISCORD_CLIENT_SECRET.trim()
         && env.DB && (env.NCAM_OPEN === "true" || path === "/api/logout"),503);
     if (post) check(request.headers.get("Origin") === origin
         && request.headers.get("X-NCAM-Request") === "1",403);
+    const identity = await identityContext(env.IDENTITY_HMAC_SECRET,env.OWNER_DISCORD_ID);
     const time = now();
     const policy = callback || path === signIn ? ["auth",120,20]
         : path === "/api/register" ? ["registration",60,6]
         : admin ? ["admin",240,90] : ["session",600,120];
     await limit(env.DB,request,...policy,time);
     await cleanup(env.DB,time);
-    if (callback) return exchange(request,env,url);
+    if (callback) {
+        await identity.verify(env.DB);
+        return exchange(request,env,url,identity.derive);
+    }
     const body = post ? await jsonBody(request,1024) : null;
     if (path === signIn) {
         exact(body);
+        await identity.verify(env.DB,true);
         return start(env);
     }
-    const session = await authenticate(request,env);
+    const session = await authenticate(request,env.DB,identity);
     if (admin) {
         check(session.owner,403);
-        return action ? administer(env,session,action,body) : list(env,url.searchParams);
+        return action ? administer(env.DB,identity.ownerKey,session,action,body)
+            : list(env.DB,identity.ownerKey,url.searchParams);
     }
     if (path === "/api/register") return register(env.DB,session,body);
     if (path === "/api/logout" || path === "/api/delete") {
         exact(body);
-        return end(env,session,path === "/api/delete");
+        return end(env.DB,identity.ownerKey,session,path === "/api/delete");
     }
     const user = await account(env.DB,session);
     if (moduleRoute) {

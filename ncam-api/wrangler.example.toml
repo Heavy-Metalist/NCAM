@@ -20,7 +20,8 @@ run_worker_first = true
 [vars]
 NCAM_OPEN = "false"
 # Preserve the existing DISCORD_CLIENT_ID text binding.
-# DISCORD_CLIENT_SECRET and OWNER_DISCORD_ID remain encrypted Worker secrets.
+# Encrypted Worker secrets only: DISCORD_CLIENT_SECRET, OWNER_DISCORD_ID,
+# IDENTITY_HMAC_SECRET (32 random bytes encoded as 64 lowercase hex characters).
 
 [[d1_databases]]
 binding = "DB"

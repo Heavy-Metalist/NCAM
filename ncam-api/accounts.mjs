@@ -1,25 +1,27 @@
+import {validIdentity} from "./identity.mjs";
 import {modules} from "../ncam/modules.mjs";
 import {check, exact, now, digest, valid, random, readCookie, cookie, sessionCookie, idle} from "./security.mjs";
 
-export async function authenticate(request, env) {
+export async function authenticate(request, db, identity) {
     const token = readCookie(request, sessionCookie);
     check(token, 401);
+    await identity.verify(db);
     const key = await digest(token);
     const time = now();
-    const session = await env.DB.prepare(`UPDATE sessions SET idle=min(expires,?)
-        WHERE digest=? AND idle>? AND expires>? RETURNING discord,expires`)
+    const session = await db.prepare(`UPDATE sessions SET idle=min(expires,?)
+        WHERE digest=? AND idle>? AND expires>? RETURNING identity_key,expires`)
         .bind(time + idle, key, time, time).first();
-    check(session, 401);
+    check(session && validIdentity(session.identity_key), 401);
     const csrf = await digest("csrf:" + token);
     if (request.method === "POST") check(request.headers.get("X-NCAM-CSRF") === csrf, 403);
-    return {key, csrf, expires:session.expires, owner:session.discord === env.OWNER_DISCORD_ID};
+    return {key, csrf, expires:session.expires, owner:session.identity_key === identity.ownerKey};
 }
 
 // Recheck the session when reading account state. A concurrent revocation removes it.
 export async function account(db, session) {
     const row = await db.prepare(`SELECT u.username,u.status,
         (SELECT json_group_object(module,level) FROM grants WHERE user_id=u.id) AS permissions
-        FROM sessions s LEFT JOIN users u ON u.discord=s.discord
+        FROM sessions s LEFT JOIN users u ON u.identity_key=s.identity_key
         WHERE s.digest=? AND s.idle>?`).bind(session.key, now()).first();
     check(row, 401);
     return {owner:session.owner, status:session.owner ? "Approved" : row.status || "Unregistered",
@@ -50,12 +52,12 @@ export async function register(db, session, body) {
     const time = now();
     // Bound the account table even if all admitted requests use different Discord IDs.
     const [insert] = await db.batch([
-        db.prepare(`INSERT INTO users(id,discord,username,revision,changed)
-            SELECT ?,discord,?,?,? FROM sessions WHERE digest=? AND idle>?
+        db.prepare(`INSERT INTO users(id,identity_key,username,revision,changed)
+            SELECT ?,identity_key,?,?,? FROM sessions WHERE digest=? AND idle>?
             AND (SELECT count(*) FROM users)<5000 ON CONFLICT DO NOTHING`)
             .bind(random(), body.username, revision, time, session.key, time),
         db.prepare(`UPDATE sessions SET digest=? WHERE digest=? AND EXISTS
-            (SELECT 1 FROM users WHERE discord=sessions.discord AND revision=?)`)
+            (SELECT 1 FROM users WHERE users.identity_key=sessions.identity_key AND revision=?)`)
             .bind(await digest(token), session.key, revision)
     ]);
     check(insert.meta.changes === 1, 409);
@@ -64,20 +66,21 @@ export async function register(db, session, body) {
     }});
 }
 
-export async function list(env, params) {
+export async function list(db, ownerKey, params) {
     const page = params.get("page") ?? "1";
     check(/^[1-9]\d{0,2}$/.test(page) && params.size <= 1 && (!params.size || params.has("page")));
-    const rows = await env.DB.prepare(`SELECT id,username,status,revision,
+    const rows = await db.prepare(`SELECT id,username,status,revision,
         (SELECT json_group_object(module,level) FROM grants WHERE user_id=users.id) AS permissions
-        FROM users WHERE discord<>? ORDER BY username LIMIT 21 OFFSET ?`)
-        .bind(env.OWNER_DISCORD_ID, (Number(page)-1)*20).all();
+        FROM users WHERE identity_key<>? ORDER BY username LIMIT 21 OFFSET ?`)
+        .bind(ownerKey, (Number(page)-1)*20).all();
     return Response.json({more:rows.results.length > 20, users:rows.results.slice(0,20)
-        .map(({permissions,...user}) => ({...user, grants:JSON.parse(permissions)}))});
+        .map(({id, username, status, revision, permissions}) =>
+            ({id, username, status, revision, grants:JSON.parse(permissions)}))});
 }
 
 // The first statement claims a unique revision. Only that winner can write grants,
 // audit the mutation or delete the account inside this transactional D1 batch.
-export async function administer(env, session, action, body) {
+export async function administer(db, ownerKey, session, action, body) {
     check(session.owner, 403);
     const permission = action === "permission";
     exact(body, "id", "revision", ...(permission ? ["module","level"] : []));
@@ -89,15 +92,14 @@ export async function administer(env, session, action, body) {
     const before = {approve:"Pending", reject:"Pending", revoke:"Approved", permission:"Approved", delete:null};
     check(Object.hasOwn(before, action));
     const next = action === "approve" ? "Approved" : action === "revoke" ? "Pending" : null;
-    const db = env.DB;
     const revision = random();
     const time = now();
     const statements = [
         db.prepare(`UPDATE users SET revision=?,status=coalesce(?,status),changed=?
-            WHERE id=? AND revision=? AND discord<>? AND status=coalesce(?,status)
-            AND EXISTS (SELECT 1 FROM sessions WHERE digest=? AND discord=? AND idle>?) RETURNING id`)
-            .bind(revision,next,time,body.id,body.revision,env.OWNER_DISCORD_ID,before[action],
-                session.key,env.OWNER_DISCORD_ID,time),
+            WHERE id=? AND revision=? AND identity_key<>? AND status=coalesce(?,status)
+            AND EXISTS (SELECT 1 FROM sessions WHERE digest=? AND identity_key=? AND idle>?) RETURNING id`)
+            .bind(revision,next,time,body.id,body.revision,ownerKey,before[action],
+                session.key,ownerKey,time),
         db.prepare("INSERT INTO audit(event,at) SELECT ?,? FROM users WHERE id=? AND revision=?")
             .bind(action,time,body.id,revision)
     ];
@@ -115,14 +117,13 @@ export async function administer(env, session, action, body) {
     return Response.json({ok:true});
 }
 
-export async function end(env, session, erase) {
-    const db = env.DB;
+export async function end(db, ownerKey, session, erase) {
     if (erase) {
         check(!session.owner,403);
         const [result] = await db.batch([
-            db.prepare(`DELETE FROM users WHERE discord<>? AND discord IN
-                (SELECT discord FROM sessions WHERE digest=? AND idle>?) RETURNING id`)
-                .bind(env.OWNER_DISCORD_ID,session.key,now()),
+            db.prepare(`DELETE FROM users WHERE identity_key<>? AND identity_key IN
+                (SELECT identity_key FROM sessions WHERE digest=? AND idle>?) RETURNING id`)
+                .bind(ownerKey,session.key,now()),
             db.prepare("INSERT INTO audit(event,at) SELECT 'erase',? WHERE changes()=1").bind(now())
         ]);
         check(result.results.length === 1,409);

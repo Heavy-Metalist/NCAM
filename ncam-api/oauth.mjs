@@ -1,5 +1,5 @@
 import {origin, callback, flow, sessionCookie, stateCookie, absolute, idle, random, valid,
-    digest, readCookie, cookie, check, jsonBody, snowflake, now} from "./security.mjs";
+    digest, readCookie, cookie, check, jsonBody, now} from "./security.mjs";
 
 export async function start(env) {
     const state = random();
@@ -27,7 +27,7 @@ async function discord(url, options) {
     }
 }
 
-async function identify(env, code, verifier) {
+async function identify(env, code, verifier, derive) {
     const token = await discord("https://discord.com/api/oauth2/token", {
         method:"POST",
         body:new URLSearchParams({client_id:env.DISCORD_CLIENT_ID, client_secret:env.DISCORD_CLIENT_SECRET,
@@ -39,8 +39,9 @@ async function identify(env, code, verifier) {
     const profile = await discord("https://discord.com/api/v10/users/@me", {
         headers:{Authorization:"Bearer " + token.access_token}
     });
-    check(snowflake(profile.id) && !profile.bot);
-    return profile.id;
+    check(!profile.bot);
+    // Only the derived key leaves this scope. Never pass the profile or tokens to D1.
+    return derive(profile.id);
 }
 
 export function finish(success = false) {
@@ -50,7 +51,7 @@ export function finish(success = false) {
     }});
 }
 
-export async function exchange(request, env, url) {
+export async function exchange(request, env, url, derive) {
     const params = url.searchParams;
     const verifier = readCookie(request, stateCookie);
     const state = params.get("state");
@@ -61,15 +62,15 @@ export async function exchange(request, env, url) {
         .bind(await digest(state), await digest(verifier), now()).first();
     check(consumed && !params.has("error") && params.getAll("code").length === 1
         && /^[A-Za-z0-9._~-]{1,512}$/.test(code));
-    const identity = await identify(env, code, verifier);
+    const identityKey = await identify(env, code, verifier, derive);
     const token = random();
     const time = now();
     const old = readCookie(request, sessionCookie);
     await env.DB.batch([
-        env.DB.prepare("DELETE FROM sessions WHERE digest=? OR discord=?")
-            .bind(old ? await digest(old) : "", identity),
-        env.DB.prepare("INSERT INTO sessions(digest,discord,expires,idle) VALUES(?,?,?,?)")
-            .bind(await digest(token), identity, time + absolute, time + idle)
+        env.DB.prepare("DELETE FROM sessions WHERE digest=? OR identity_key=?")
+            .bind(old ? await digest(old) : "", identityKey),
+        env.DB.prepare("INSERT INTO sessions(digest,identity_key,expires,idle) VALUES(?,?,?,?)")
+            .bind(await digest(token), identityKey, time + absolute, time + idle)
     ]);
     const result = finish(true);
     result.headers.append("Set-Cookie", cookie(sessionCookie, token, absolute));
