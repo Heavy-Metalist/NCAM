@@ -127,6 +127,11 @@ async function load() {
 
 window.onpageshow = event => { if (event.persisted) location.reload(); };
 load().catch(code => {
-    if (code === 401 && !csrf) $("#welcome").hidden = false;
-    else notice.textContent = "Access is temporarily unavailable.";
+    if (!csrf) {
+        $("#welcome").hidden = false;
+        $("#identity-note").hidden = false;
+        $("#login").disabled = code !== 401;
+        if (code === 401) return;
+    }
+    notice.textContent = "Access is temporarily unavailable.";
 });

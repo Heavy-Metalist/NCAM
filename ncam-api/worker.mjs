@@ -1,14 +1,43 @@
 import {modules} from "../ncam/modules.mjs";
-import {origin, check, Failure, jsonBody, exact, now, snowflake, limit, cleanup} from "./security.mjs";
+import {origin, check, Failure, jsonBody, exact, now, snowflake, limit, expiredLimits, cleanup} from "./security.mjs";
 import {identityContext} from "./identity.mjs";
 import {start, exchange, finish} from "./oauth.mjs";
 import {authenticate, account, authorize, summary, register, administer, list, end} from "./accounts.mjs";
 
 const callbackPath = "/auth/discord/callback";
 const signIn = "/auth/discord/start";
-const files = ["/","/app.js","/style.css","/matrix.svg"];
+const files = ["/","/app.js","/style.css","/matrix.svg","/privacy","/privacy.js"];
+const contact = "/api/privacy/contact";
 const mutations = [signIn,"/api/register","/api/logout","/api/delete"];
 const actions = ["approve","reject","revoke","delete","permission"];
+
+function sameOriginPost(request) {
+    check(request.headers.get("Origin") === origin
+        && request.headers.get("X-NCAM-Request") === "1",403);
+}
+
+// Only a single plain mailbox, excluding display names, URL parameters and controls.
+function validContact(value) {
+    if (typeof value !== "string" || value.length > 254) return false;
+    const [local, domain, extra] = value.split("@");
+    if (!domain || extra !== undefined || local.length > 64) return false;
+    return /^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*$/i.test(local)
+        && /\.[a-z]{2,63}$/i.test(domain)
+        && domain.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+}
+
+// Public even while closed. Never read a cookie, a session or an identity binding.
+async function privacyContact(request, env) {
+    check(request.method === "POST",405);
+    sameOriginPost(request);
+    exact(await jsonBody(request,1024));
+    const email = env.PRIVACY_CONTACT_EMAIL;
+    check(env.DB && validContact(email),503);
+    const time = now();
+    await limit(env.DB,request,"privacy",120,10,time);
+    await expiredLimits(env.DB,time).run();
+    return Response.json({email});
+}
 
 async function route(request, env, url) {
     const path = url.pathname;
@@ -16,6 +45,10 @@ async function route(request, env, url) {
     check(request.url.length <= 2048, 414);
     if (path === "/health" && request.method === "GET") return Response.json({ok:true});
     if (files.includes(path) && request.method === "GET") return env.ASSETS.fetch(request);
+    if (path === contact) {
+        check(!url.search);
+        return privacyContact(request,env);
+    }
     const callback = path === callbackPath;
     const action = actions.find(a => path === "/api/admin/" + a);
     const moduleRoute = /^\/api\/modules\/([a-z0-9-]+)(\/edit-check)?$/.exec(path);
@@ -27,8 +60,7 @@ async function route(request, env, url) {
     check(snowflake(env.DISCORD_CLIENT_ID)
         && typeof env.DISCORD_CLIENT_SECRET === "string" && env.DISCORD_CLIENT_SECRET.trim()
         && env.DB && (env.NCAM_OPEN === "true" || path === "/api/logout"),503);
-    if (post) check(request.headers.get("Origin") === origin
-        && request.headers.get("X-NCAM-Request") === "1",403);
+    if (post) sameOriginPost(request);
     const identity = await identityContext(env.IDENTITY_HMAC_SECRET,env.OWNER_DISCORD_ID);
     const time = now();
     const policy = callback || path === signIn ? ["auth",120,20]
@@ -82,6 +114,8 @@ export default {
                 ? finish() : Response.json({error:"Request unavailable"}, {status});
         }
         const response = new Response(result.body, result);
+        if (url.pathname === contact && response.status === 429)
+            response.headers.set("Retry-After","60");
         response.headers.set("Cache-Control","no-store");
         response.headers.set("Referrer-Policy","no-referrer");
         response.headers.set("X-Content-Type-Options","nosniff");

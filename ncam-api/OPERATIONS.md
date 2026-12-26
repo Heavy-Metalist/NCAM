@@ -88,3 +88,51 @@ backups. No remote command is required to review this change.
 
 If an earlier 0001 has reached a real database, **stop**. The local reset
 procedure must never be used on production. Plan a separate data migration.
+
+## Phase 2.2 privacy contact and closed-mode release
+
+This procedure requires separate operator approval. No schema change,
+new service, OAuth change or account opening is part of this release.
+
+1. Complete the [privacy review](PRIVACY.md) and confirm a monitored mailbox.
+   Record the previous compatible Worker version and matching assets. Verify
+   `NCAM_OPEN = "false"`, `run_worker_first = true`, the existing EU D1 binding
+   and the current logging restrictions. Disable request and response
+   capture, payload tracing, exception exports and debug logs. Do not copy
+   mailboxes, tokens, cookies or identities into tickets or monitoring.
+2. Confirm that the existing Phase 2.1 schema is present, including
+   `limits` and its expiry index. This feature adds no migration. If 0001
+   has never been applied, complete that separately approved prerequisite
+   before relying on contact retrieval. Do not replay 0001. Without working
+   counters the page still loads and the button reports temporary failure.
+3. On the existing `ncam-api` Worker, use Settings → Variables and Secrets
+   to set **PRIVACY_CONTACT_EMAIL** as an encrypted secret. Enter only the
+   designated plain mailbox directly into the protected form. Use a single
+   ASCII address without display name, whitespace, query or message fields.
+   Do not add a value to source, Wrangler vars, test fixtures, shell arguments
+   or CI. Preserve all existing bindings. A secret update may create a new
+   Worker version. Verify the binding by name and keep authentication closed.
+4. Run the [local checks](README.md#local-review) and review a Wrangler
+   deployment dry run with the approved private configuration. Release the
+   reviewed Worker with all six files in `public/` as one version when
+   authorized. Keep the existing Static Assets HTML handling so `/privacy`
+   serves `privacy.html`. Do not deploy the NCME or Discord applications.
+5. Without signing in, check the 12px link at `/`, the direct notice,
+   keyboard access and the reveal button on mobile and desktop. Confirm
+   the intended recipient without logging the response. Confirm `no-store`,
+   no new cookie, existing CSP and the closed login and session routes.
+   Test throttling only with synthetic local data. Verify the operator can
+   receive and handle enquiries without requiring a Discord session.
+6. If contact retrieval fails, check the binding name and format, service
+   health and D1 schema before retrying. Monitor aggregate 429 and 503
+   counts and D1 usage. Arrange another verified contact channel during a
+   prolonged incident. For a regression, restore the previous compatible
+   Worker and assets together with the gate closed. Preserve the same
+   identity secret and database. A rollback to Phase 2.1 removes the public
+   notice and contact route, so keep registration closed until repaired.
+
+The contact is public once requested. Origin checks and an explicit click
+reduce incidental harvesting. A determined client can reproduce the request.
+The separate fixed window limits repeated requests but shared addresses or
+a global burst may temporarily affect others. Do not rely on this mechanism
+to keep the mailbox confidential.
