@@ -1,4 +1,4 @@
-# NCAM Phase 2 · Identity service
+# NCAM Phase 2.1 · Identity service
 
 **Closed by default.** This separate Worker serves the NCAM shell and its API at
 `https://ncam-api.espyros1997.workers.dev`. There is no Pages session, CORS
@@ -16,17 +16,49 @@ directory.
 | ASSETS | Workers Static Assets binding | Local shell directory packaged with this Worker |
 | DISCORD_CLIENT_ID | Existing text variable | OAuth application identifier |
 | DISCORD_CLIENT_SECRET | Existing encrypted secret | Confidential authorization code exchange |
-| OWNER_DISCORD_ID | Existing encrypted secret | Sole owner identity, compared as a string |
+| OWNER_DISCORD_ID | Existing encrypted secret | Sole owner ID, derived into the same key space as a verified login |
+| IDENTITY_HMAC_SECRET | New encrypted secret | Dedicated 32-byte random key encoded as 64 lowercase hex characters |
 | NCAM_OPEN | New text variable | Only the exact value `true` enables authentication, registration and protected API access |
 
 The Worker requires the exact origin above and the registered callback
 `https://ncam-api.espyros1997.workers.dev/auth/discord/callback`. The ID
-bindings must be decimal Discord snowflakes. Credentials stay in Cloudflare.
+bindings must be decimal Discord snowflakes. Keep runtime secrets in Cloudflare.
 The public OAuth application identifier is necessarily included in Discord's
 authorization URL. The owner ID and secret are never returned to the browser.
 Missing configuration fails closed. Static assets and a minimal liveness check
 remain available. Closing the gate still permits authenticated logout when
 the other bindings are valid. Closing alone does not erase existing sessions.
+
+## Pseudonymous identity
+
+The OAuth callback validates the verified user ID as a decimal snowflake
+string. It never converts it to a JavaScript number. Workers Web Crypto
+imports the decoded secret as a non-extractable HMAC-SHA256 signing key.
+The persisted identity is the full lowercase hex MAC over the UTF-8 bytes
+of `ncam:discord:v1:` followed by the decimal string. Use the same key,
+prefix and encoding for every login in one environment. These are part of
+the storage format.
+
+Both `users.identity_key` and `sessions.identity_key` require unique 64-digit
+lowercase hex values. A session can precede registration. A separate random
+account ID links permissions and identifies the account in administrative
+requests. The Worker derives the owner's key from the encrypted owner ID
+on each request and checks the session association against it. No client
+field, username, role or database grant can designate the owner. The
+session and admin APIs omit the identity key. No raw Discord user ID goes
+into a SQL parameter, application log, response or cookie.
+
+At the first enabled OAuth start on an empty database, the Worker pins a
+separate HMAC of the fixed string `ncam:identity-key-check:v1` in the
+singleton `identity_config` row. This value contains no user input. A
+different secret cannot overwrite it. Sign-in, callback and authenticated
+requests fail closed on mismatch. A missing row cannot be initialized over
+existing sessions or accounts. This protects against accidental key changes.
+It assumes trusted D1 write access. Treat the check value and database as
+sensitive. A low-entropy secret could be guessed against the check value.
+
+See [key custody, recovery and local D1 reset](OPERATIONS.md) before any
+migration or secret change. The revised 0001 is only for a fresh database.
 
 ## Protocol
 
@@ -43,10 +75,10 @@ the other bindings are valid. Closing alone does not erase existing sessions.
 - GET `/auth/discord/callback` atomically consumes the matching unexpired
   state before exchange. The browser cookie supplies the PKCE verifier.
   Each of the two fixed Discord calls rejects redirects, times out after
-  five seconds and accepts at most 16 KiB of JSON. Only the authenticated
-  user ID survives. The OAuth protocol requires transient state and code
-  parameters. The callback always redirects to a fixed clean path on this
-  host, with a generic failure fragment if needed. No code, session token
+  five seconds and accepts at most 16 KiB of JSON. The callback derives the
+  identity key immediately and discards the raw ID, profile and tokens.
+  The OAuth protocol requires transient state and code parameters.
+  The callback always redirects to a fixed clean path on this host, with a generic failure fragment if needed. No code, session token
   or identity is placed in application links. Keep callback logging off.
 - Session IDs use 256 random bits. D1 stores SHA-256 digests. Both cookies
   are host-only, Secure, HttpOnly, SameSite=Lax, Path=/ with the __Host-
@@ -64,7 +96,8 @@ the other bindings are valid. Closing alone does not erase existing sessions.
   The owner bypasses registration. POST `/api/logout` and POST `/api/delete`
   accept empty objects. Self-deletion is for registered non-owners only.
 - GET `/api/admin/users?page=1` returns up to 20 ordinary accounts plus a
-  continuation flag. The owner is excluded. No Discord IDs are returned.
+  continuation flag. The owner is excluded. Only random account handles,
+  usernames, approval state, revision and permissions are returned.
   POST `/api/admin/{approve,reject,revoke,delete,permission}` takes the
   opaque account id and revision from the listing. Permission also takes
   module and level (No access, Viewer or Editor). The Worker checks owner
@@ -144,23 +177,27 @@ See [verification notes](TESTING.md) for additional local runtime checks.
    in this folder. Supply only the existing D1 resource identifier locally.
    Confirm the CLI will reuse the existing database and preserve variables
    and encrypted secrets. Never rely on automatic provisioning or put
-   credentials into the template. Keep NCAM_OPEN false. Review
+   credentials into the template. Keep NCAM_OPEN false. Follow the
+   [key setup and backup procedure](OPERATIONS.md). Verify the three
+   encrypted bindings by name without retrieving values. Review
    `wrangler deploy --dry-run --config wrangler.toml` before proceeding.
-3. Rehearse on disposable local D1 first. Check for conflicting tables,
+3. Rehearse on disposable local D1 first. Stop if the target already
+   contains identity tables or an applied 0001. For a fresh database,
    record a D1 recovery bookmark and review pending migrations on the
    intended account. Only after separate authorization use
    `wrangler d1 migrations apply ncam-db --remote --config wrangler.toml`.
-   Confirm migration 0001 and foreign key enforcement. Never replay a
-   partially applied migration by hand.
+   Confirm migration 0001, both `identity_key` columns and foreign key
+   enforcement. Never replay a partially applied migration by hand.
 4. Only after approval release the Worker and its four static assets together
    with the gate still closed. Check liveness, CSP, no-store, closed routes
    and that unrelated NCME endpoints are unchanged. Separately authorize
    opening the gate for a supervised end-to-end verification before public
    availability. Check both owner and ordinary flows, logout and revocation.
 5. On rollback close the gate, invalidate outstanding sessions and OAuth
-   states under operator approval, then restore the last reviewed Worker
-   and matched assets with the gate closed. Leave the additive schema in
-   place if compatible. Prefer a reviewed forward repair. If a database
+   states under operator approval, then restore only a compatible Worker,
+   matching HMAC secret and assets with the gate closed. The Phase 2 raw-ID
+   Worker is incompatible. If no compatible release exists, keep NCAM closed
+   and prepare a reviewed forward repair. If a database
    restore is unavoidable, assess intervening writes and user deletions
    before restoring the verified bookmark. Reapply deletions and revocations,
    clear restored sessions and states, verify access and only then reopen.

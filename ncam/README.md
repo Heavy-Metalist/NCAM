@@ -54,7 +54,10 @@ installation, credentials or Cloudflare configuration are needed.
   directory outside the Pages allowlist. Do not publish this preview as a
   production authorization system.
 
-## Proposed production architecture · future work only
+## Production boundary
+
+The separate [Phase 2.1 Worker](../ncam-api/README.md) implements the
+identity service. This local preview never connects to it.
 
 1. **Discord OAuth2.** A separate Cloudflare Worker should start an
    authorization-code flow with the minimum `identify` scope, an exact
@@ -63,9 +66,10 @@ installation, credentials or Cloudflare configuration are needed.
    using a Worker secret. Read the stable Discord snowflake as text and
    discard OAuth tokens once the identity is established. Never accept an
    identity, owner role or callback destination asserted by the client.
-2. **Registration and D1.** Store unique Discord ID, normalized Minecraft
-   name, approval status and timestamps in users. Enforce uniqueness and
-   define a separate ownership verification policy for Minecraft accounts.
+2. **Registration and D1.** Store a unique HMAC pseudonym for the verified
+   Discord ID, a self-reported Minecraft name, approval status and timestamps.
+   Enforce uniqueness and define a separate ownership verification policy
+   for Minecraft accounts.
    Store grants keyed by (user ID, module ID) with constrained viewer/editor
    roles and foreign keys. A missing row denies access. Use bound statements
    and atomic updates for approval changes, grant removal and session
@@ -78,9 +82,9 @@ installation, credentials or Cloudflare configuration are needed.
    or revocation. Check origin and anti-CSRF tokens on state changes. Use
    no-store for private responses. Redact cookies, callback parameters,
    credentials and user data from logs and traces.
-4. **Authorization.** Match a separately configured owner Discord ID on
-   every admin request. Reject attempts to mutate the owner, including
-   through batch operations. Resolve session, approval, known module,
+4. **Authorization.** Match the pseudonym derived from the encrypted owner
+   Discord ID on every admin request. Reject attempts to mutate the owner,
+   including through batch operations. Resolve session, approval, known module,
    current grant, permitted operation and resource scope on the server for
    every read and write. Viewers may read, editors may read and edit within
    scope. Neither can administer accounts. Fail closed on missing policy or
