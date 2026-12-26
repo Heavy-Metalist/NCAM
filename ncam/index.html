@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>New Constance Architects Matrix · Local preview</title>
+  <link rel="icon" href="matrix.svg">
+  <link rel="stylesheet" href="preview.css">
+  <script type="module" src="preview.mjs"></script>
+</head>
+<body>
+  <aside><span>Local development preview</span><nav aria-label="Preview screens">
+    <a href="#welcome">Welcome</a><a href="#register">Registration</a><a href="#pending">Pending</a><a href="#admin">Owner preview</a>
+  </nav></aside>
+  <main id="welcome" class="center" hidden>
+    <img src="matrix.svg" alt="" width="76">
+    <h1>Welcome to New Constance Architects Matrix.</h1>
+    <a href="#register" class="discord">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.32 4.37A19.79 19.79 0 0 0 15.44 2.85l-.61 1.24a18 18 0 0 0-5.65 0l-.63-1.24a19.74 19.74 0 0 0-4.88 1.52C.59 8.97-.25 13.46.16 17.88a19.85 19.85 0 0 0 5.99 3.03l1.22-2a12.8 12.8 0 0 1-1.89-.91l.46-.36c3.95 1.82 8.23 1.82 12.13 0l.46.36a12 12 0 0 1-1.89.91l1.21 2a19.8 19.8 0 0 0 6-3.03c.49-5.13-.84-9.58-3.53-13.51ZM8.02 15.16c-1.19 0-2.16-1.1-2.16-2.45s.95-2.46 2.16-2.46 2.18 1.11 2.16 2.46-1 2.45-2.16 2.45Zm7.97 0c-1.19 0-2.16-1.1-2.16-2.45s.95-2.46 2.16-2.46 2.18 1.11 2.16 2.46-1 2.45-2.16 2.45Z"/></svg>
+      Connect with Discord
+    </a>
+    <p>Preview only. No Discord connection will be made.</p>
+  </main>
+  <main id="register" class="center" hidden>
+    <form autocomplete="off">
+      <img src="matrix.svg" alt="" width="46">
+      <h1>Registration</h1>
+      <p>Use a fictional name to preview a request.</p>
+      <label for="username">Minecraft username</label>
+      <input id="username" required pattern="[a-zA-Z0-9_]{3,16}" maxlength="16" placeholder="Example_Builder" title="3–16 letters, numbers or underscores" aria-describedby="hint">
+      <small id="hint">3–16 letters, numbers or underscores</small>
+      <button class="primary">Continue</button>
+    </form>
+  </main>
+  <main id="pending" class="center" hidden>
+    <img src="matrix.svg" alt="" width="58">
+    <h1>Awaiting confirmation by the admin.</h1>
+    <p>Preview only. No request has been sent.</p>
+    <a href="#welcome">Back to welcome</a>
+  </main>
+  <main id="workspace" hidden>
+    <header>
+      <a class="brand" href="#admin"><img src="matrix.svg" width="38" alt="">NCAM</a>
+      <nav id="modules" aria-label="Owner workspace"></nav>
+      <span class="owner">Owner</span>
+    </header>
+    <section id="admin">
+      <div class="heading"><h1>Administration</h1><button id="reset">Reset preview</button></div>
+      <p>Synthetic users only. Select an approved user’s module tag to cycle access.</p>
+      <div id="stats"></div>
+      <div class="tools">
+        <nav id="filters" aria-label="Filter users">
+          <button aria-pressed="true">All users</button><button aria-pressed="false">Pending</button><button aria-pressed="false">Approved</button>
+        </nav>
+        <input type="search" placeholder="Search Minecraft usernames" aria-label="Search Minecraft usernames">
+      </div>
+      <div id="list"></div>
+      <p role="status"></p>
+    </section>
+    <section id="component" hidden></section>
+  </main>
+  <p id="offline">Open the local preview on localhost with JavaScript enabled.</p>
+</body>
+</html>
