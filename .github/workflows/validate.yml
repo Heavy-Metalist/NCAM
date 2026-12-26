@@ -30,5 +30,9 @@ jobs:
         run: |
           for file in app.js assets/*.js tests/*.js tests/*.mjs discord-worker/*.mjs; do node --check "$file"; done
           node --test discord-worker/worker.test.mjs
+      - name: NCAM registry and offline authentication tests
+        run: |
+          for file in ncam/*.mjs ncam-api/*.mjs ncam-api/public/*.js; do node --check "$file"; done
+          node --test ncam/*.test.mjs ncam-api/tests/*.test.mjs
       - name: Desktop and mobile Chrome with synthetic data
         run: python tests/browser_ci.py

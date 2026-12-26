@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>New Constance Architects Matrix</title>
+  <link rel="icon" href="/matrix.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <header><img src="/matrix.svg" width="48" alt="">NCAM</header>
+    <section id="welcome" hidden>
+      <h1>Welcome to New Constance Architects Matrix.</h1>
+      <button id="login"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.32 4.37A19.79 19.79 0 0 0 15.44 2.85l-.61 1.24a18 18 0 0 0-5.65 0l-.63-1.24a19.74 19.74 0 0 0-4.88 1.52C.59 8.97-.25 13.46.16 17.88a19.85 19.85 0 0 0 5.99 3.03l1.22-2a12.8 12.8 0 0 1-1.89-.91l.46-.36c3.95 1.82 8.23 1.82 12.13 0l.46.36a12 12 0 0 1-1.89.91l1.21 2a19.8 19.8 0 0 0 6-3.03c.49-5.13-.84-9.58-3.53-13.51ZM8.02 15.16c-1.19 0-2.16-1.1-2.16-2.45s.95-2.46 2.16-2.46 2.18 1.11 2.16 2.46-1 2.45-2.16 2.45Zm7.97 0c-1.19 0-2.16-1.1-2.16-2.45s.95-2.46 2.16-2.46 2.18 1.11 2.16 2.46-1 2.45-2.16 2.45Z"/></svg> Connect with Discord</button>
+      <p>Discord provides your account ID. We use it to manage access.</p>
+    </section>
+    <section id="account" hidden>
+      <h1></h1>
+      <form hidden autocomplete="off">
+        <label for="username">Minecraft username</label>
+        <input id="username" required pattern="[a-zA-Z0-9_]{3,16}" maxlength="16" placeholder="Minecraft username">
+        <p>Self-reported. Ownership is unverified. Use 3–16 letters, numbers or underscores.</p>
+        <button>Continue</button>
+      </form>
+      <div id="modules"></div>
+      <div id="admin" hidden>
+        <h2>Administration</h2>
+        <div id="users"></div>
+        <nav><button id="prev">Previous</button><span id="page"></span><button id="next">Next</button></nav>
+      </div>
+      <footer><button id="logout">Sign out</button><button id="erase" hidden>Delete my account</button></footer>
+    </section>
+    <p role="status">Checking access…</p>
+  </main>
+</body>
+</html>
