@@ -58,6 +58,9 @@ def run():
                                     f"http://127.0.0.1:{server.server_port}{prefix}", profile],
                                    timeout=50, check=True, env={**os.environ, "HOME": profile})
                 server.shutdown()
+    with tempfile.TemporaryDirectory() as profile:
+        subprocess.run(["node", str(ROOT / "ncam-api/tests/browser.mjs"), chrome, profile],
+                       timeout=50, check=True, env={**os.environ, "HOME": profile})
 
 
 if __name__ == "__main__":

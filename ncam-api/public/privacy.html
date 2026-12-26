@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy notice · NCAM</title>
+  <link rel="icon" href="/matrix.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/privacy.js"></script>
+</head>
+<body>
+  <main class="privacy">
+    <header><img src="/matrix.svg" width="48" alt="">NCAM</header>
+    <h1>Privacy notice</h1>
+    <article>
+      <p>New Constance Architects Matrix (NCAM) uses account information to verify sign-ins, manage access to modules and protect the service. You can read this notice and contact the operator without signing in.</p>
+      <section class="contact" aria-labelledby="contact-title">
+        <h2 id="contact-title">Privacy enquiries</h2>
+        <p>Email the operator with your question or request. Include only what is needed to understand it. Never send a password, sign-in code, token or session cookie.</p>
+        <button id="reveal" type="button" aria-controls="contact" disabled>Show privacy contact</button>
+        <p id="contact" role="status"></p>
+        <noscript>Enable JavaScript to reveal the contact address.</noscript>
+      </section>
+
+      <h2>Signing in with Discord</h2>
+      <p>NCAM uses Discord OAuth2 with the <code>identify</code> permission to verify your Discord account. Discord handles your sign-in. NCAM does not request your email address, messages, friends or server list from Discord.</p>
+      <p>During sign-in, the Worker briefly processes your Discord ID. It uses HMAC-SHA256 with a private key to create a stable identifier. It discards the raw ID, profile and Discord tokens after processing. The owner's Discord ID is held separately as an encrypted secret to verify owner access.</p>
+      <p><strong>This is pseudonymous personal data.</strong> The identifier links your visits. Someone with the secret and your Discord ID could match it to your records. Your Minecraft username may also identify you.</p>
+
+      <h2>Registration and access</h2>
+      <p>When you register, NCAM stores your identifier, a random account ID, your chosen Minecraft username, approval status, module permissions, a revision and the time of the last change. NCAM does not verify Minecraft account ownership. The owner can see usernames, statuses and permissions to review requests and manage access.</p>
+
+      <h2>Cookies and sessions</h2>
+      <p>Two secure, first-party, HttpOnly cookies support sign-in. The sign-in cookie lasts up to five minutes. The session cookie lasts up to 12 hours. Sessions expire after 30 minutes of inactivity or 12 hours in total. Signing out, signing in again or changes to your access can end a session sooner.</p>
+      <p>NCAM stores SHA-256 digests of the sign-in state, verifier and session token. The session record also contains the pseudonymous identifier and expiry times, even before registration. Viewing this notice and revealing the contact do not require a session.</p>
+
+      <h2>Security and retention</h2>
+      <p>To limit abuse, including repeated contact requests, NCAM counts requests in one-minute windows. It uses a temporary salted hash of your network address. The application database does not store the raw address. Security audit records contain only the action and time of account administration or deletion and are kept for 30 days. Expired records are removed in batches during requests, so removal can take longer during quiet periods.</p>
+      <p>Registration records remain until you or the owner delete the account or the owner rejects the request. Revoking access clears permissions and returns the account to pending.</p>
+
+      <h2>Deleting your account</h2>
+      <p>When signed in with a registered account, choose <strong>Delete my account</strong> to remove your registration, permissions and active session from the live database. If you cannot sign in, use the privacy contact above. Signing in again creates the same identifier with the same secret. It does not restore your registration.</p>
+      <p>Recovery copies may retain deleted data until they expire. The applicable backup period has not been confirmed.</p>
+
+      <h2>Service providers and location</h2>
+      <p>Cloudflare hosts the Worker and processes requests. NCAM specifies EU jurisdiction for its Cloudflare D1 database. This setting covers the database only. Cloudflare may process traffic elsewhere, and Discord processes sign-ins under its own policies. Email enquiries also pass through mail providers.</p>
+
+      <h2>Your rights</h2>
+      <p>Depending on applicable law, you may have rights to access, correct, erase or obtain a portable copy of your data, restrict processing or object to it. You may also be able to complain to a data protection authority. Use the <a href="#contact-title">privacy contact</a> to ask about your rights or make a request. The operator may need to verify your identity before acting.</p>
+    </article>
+    <a class="back" href="/">Back to NCAM</a>
+  </main>
+</body>
+</html>

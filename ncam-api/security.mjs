@@ -81,13 +81,19 @@ export async function limit(db, request, group, maximum, perSource, time) {
     await take(await digest(salt + ":" + source), perSource);
 }
 
+// Public contact requests may prune expired counters without touching identity data.
+export function expiredLimits(db, time) {
+    return db.prepare("DELETE FROM limits WHERE rowid IN (SELECT rowid FROM limits WHERE expires <= ? LIMIT 32)")
+        .bind(time);
+}
+
 export async function cleanup(db, time) {
     // All identifiers here are constants. Each deletion has a bounded batch size.
     const tasks = [
-        ["states","expires",time], ["sessions","idle",time], ["limits","expires",time],
+        ["states","expires",time], ["sessions","idle",time],
         ["audit","at",time - 30 * 86400]
     ].map(([table, column, cutoff]) => db.prepare(
         `DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${column} <= ? LIMIT 32)`
     ).bind(cutoff));
-    await db.batch(tasks);
+    await db.batch([...tasks, expiredLimits(db,time)]);
 }

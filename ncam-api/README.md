@@ -1,4 +1,4 @@
-# NCAM Phase 2.1 · Identity service
+# NCAM Phase 2.2 · Identity service and privacy notice
 
 **Closed by default.** This separate Worker serves the NCAM shell and its API at
 `https://ncam-api.espyros1997.workers.dev`. There is no Pages session, CORS
@@ -17,8 +17,9 @@ directory.
 | DISCORD_CLIENT_ID | Existing text variable | OAuth application identifier |
 | DISCORD_CLIENT_SECRET | Existing encrypted secret | Confidential authorization code exchange |
 | OWNER_DISCORD_ID | Existing encrypted secret | Sole owner ID, derived into the same key space as a verified login |
-| IDENTITY_HMAC_SECRET | New encrypted secret | Dedicated 32-byte random key encoded as 64 lowercase hex characters |
-| NCAM_OPEN | New text variable | Only the exact value `true` enables authentication, registration and protected API access |
+| IDENTITY_HMAC_SECRET | Existing encrypted secret | Dedicated 32-byte random key encoded as 64 lowercase hex characters |
+| PRIVACY_CONTACT_EMAIL | Encrypted Worker secret | Designated public contact, returned only on explicit request |
+| NCAM_OPEN | Text variable | Only the exact value `true` enables authentication, registration and protected API access |
 
 The Worker requires the exact origin above and the registered callback
 `https://ncam-api.espyros1997.workers.dev/auth/discord/callback`. The ID
@@ -28,6 +29,26 @@ authorization URL. The owner ID and secret are never returned to the browser.
 Missing configuration fails closed. Static assets and a minimal liveness check
 remain available. Closing the gate still permits authenticated logout when
 the other bindings are valid. Closing alone does not erase existing sessions.
+
+## Public privacy notice
+
+The static notice at `/privacy` is reachable without an account or D1, even
+with the gate closed. The 12px link appears below the Discord button. Sign-in
+remains disabled on a closed or unavailable service. The page has no account
+script, consent prompt, acceptance tracking or automatic contact fetch.
+
+**Show privacy contact** sends an empty JSON object to
+`POST /api/privacy/contact` on this origin with `X-NCAM-Request: 1`.
+The browser omits credentials, refuses redirects and displays only a
+copyable email link after success. The endpoint requires no session or
+OAuth configuration. It rejects query parameters, foreign origins, extra
+fields and invalid bindings. It uses only the existing D1 rate counters.
+A missing or invalid contact or unavailable database gives a generic 503
+without blocking the notice or affecting the identity routes. A 429
+includes `Retry-After: 60`. All responses use `Cache-Control: no-store`.
+
+Read the [privacy review](PRIVACY.md) and [release steps](OPERATIONS.md#phase-22-privacy-contact-and-closed-mode-release)
+before configuring the contact. No new D1 migration is needed.
 
 ## Pseudonymous identity
 
@@ -43,7 +64,7 @@ Both `users.identity_key` and `sessions.identity_key` require unique 64-digit
 lowercase hex values. A session can precede registration. A separate random
 account ID links permissions and identifies the account in administrative
 requests. The Worker derives the owner's key from the encrypted owner ID
-on each request and checks the session association against it. No client
+on each protected request and checks the session association against it. No client
 field, username, role or database grant can designate the owner. The
 session and admin APIs omit the identity key. No raw Discord user ID goes
 into a SQL parameter, application log, response or cookie.
@@ -137,6 +158,7 @@ lets clients set this header.
 | OAuth starts and callbacks combined | 120 | 20 |
 | Registration | 60 | 6 |
 | Administration | 240 | 90 |
+| Public contact reveals | 120 | 10 |
 | Other API requests | 600 | 120 |
 
 The 5,000-account ceiling includes pending registrations. Review inactive
@@ -144,10 +166,11 @@ requests manually. Limits protect storage but cannot prevent exhaustion
 of Worker or D1 request quotas. Shared networks may see throttling.
 Watch aggregate CPU, Worker requests, D1 row reads/writes, storage and
 rate-limit errors. Review these initial limits before wider use.
-Every admitted API request prunes at most 32 expired rows per maintenance
+Each admitted contact request prunes only expired rate counters.
+Other admitted API requests prune at most 32 expired rows per maintenance
 table. Expiry checks apply even before pruning. During inactivity physical
 deletion can lag. Audit events contain only action and time, retained for
-30 days plus cleanup lag. See the [draft notice](PRIVACY.md).
+30 days plus cleanup lag. See the [privacy review](PRIVACY.md).
 
 ## Local review
 
@@ -178,7 +201,7 @@ See [verification notes](TESTING.md) for additional local runtime checks.
    Confirm the CLI will reuse the existing database and preserve variables
    and encrypted secrets. Never rely on automatic provisioning or put
    credentials into the template. Keep NCAM_OPEN false. Follow the
-   [key setup and backup procedure](OPERATIONS.md). Verify the three
+   [key setup and backup procedure](OPERATIONS.md). Verify the four
    encrypted bindings by name without retrieving values. Review
    `wrangler deploy --dry-run --config wrangler.toml` before proceeding.
 3. Rehearse on disposable local D1 first. Stop if the target already
@@ -188,7 +211,7 @@ See [verification notes](TESTING.md) for additional local runtime checks.
    `wrangler d1 migrations apply ncam-db --remote --config wrangler.toml`.
    Confirm migration 0001, both `identity_key` columns and foreign key
    enforcement. Never replay a partially applied migration by hand.
-4. Only after approval release the Worker and its four static assets together
+4. Only after approval release the Worker and its six static assets together
    with the gate still closed. Check liveness, CSP, no-store, closed routes
    and that unrelated NCME endpoints are unchanged. Separately authorize
    opening the gate for a supervised end-to-end verification before public
