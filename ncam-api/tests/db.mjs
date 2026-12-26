@@ -1,0 +1,35 @@
+// SQLite-backed subset of D1 for deterministic, offline tests on Node 24.
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync} from "node:fs";
+
+export function database() {
+    const sql = new DatabaseSync(":memory:");
+    sql.exec("PRAGMA foreign_keys = ON");
+    sql.exec(readFileSync(new URL("../migrations/0001_identity.sql",import.meta.url),"utf8"));
+    return {
+        sql,
+        prepare(query) {
+            const stmt = sql.prepare(query);
+            return {
+                bind(...values) { this.args = values; return this; },
+                first() { return stmt.all(...this.args)[0] ?? null; },
+                run() {
+                    const results = stmt.all(...this.args);
+                    return {results,meta:sql.prepare("SELECT changes() AS changes").get()};
+                },
+                all() { return this.run(); }
+            };
+        },
+        batch(statements) {
+            sql.exec("BEGIN");
+            try {
+                const results = statements.map(s => s.run());
+                sql.exec("COMMIT");
+                return results;
+            } catch (error) {
+                sql.exec("ROLLBACK");
+                throw error;
+            }
+        }
+    };
+}

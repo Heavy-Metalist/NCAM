@@ -1,0 +1,173 @@
+# NCAM Phase 2 · Identity service
+
+**Closed by default.** This separate Worker serves the NCAM shell and its API at
+`https://ncam-api.espyros1997.workers.dev`. There is no Pages session, CORS
+allowlist, cross-site cookie dependency, bot, guild access or production
+deployment job. The Phase 1 preview remains local. Only its trusted module
+definitions and registry helpers are imported by the Worker build. Public
+assets are limited to `public/`. Never use the repository root as the assets
+directory.
+
+## Configuration
+
+| Binding | Type | Purpose |
+| --- | --- | --- |
+| DB | Existing D1 binding | ncam-db in the EU |
+| ASSETS | Workers Static Assets binding | Local shell directory packaged with this Worker |
+| DISCORD_CLIENT_ID | Existing text variable | OAuth application identifier |
+| DISCORD_CLIENT_SECRET | Existing encrypted secret | Confidential authorization code exchange |
+| OWNER_DISCORD_ID | Existing encrypted secret | Sole owner identity, compared as a string |
+| NCAM_OPEN | New text variable | Only the exact value `true` enables authentication, registration and protected API access |
+
+The Worker requires the exact origin above and the registered callback
+`https://ncam-api.espyros1997.workers.dev/auth/discord/callback`. The ID
+bindings must be decimal Discord snowflakes. Credentials stay in Cloudflare.
+The public OAuth application identifier is necessarily included in Discord's
+authorization URL. The owner ID and secret are never returned to the browser.
+Missing configuration fails closed. Static assets and a minimal liveness check
+remain available. Closing the gate still permits authenticated logout when
+the other bindings are valid. Closing alone does not erase existing sessions.
+
+## Protocol
+
+- POST requests use same-origin JSON objects up to 1 KiB, the exact Origin
+  and `X-NCAM-Request: 1`. Every authenticated POST also sends
+  `X-NCAM-CSRF` from the session response. The value is domain-separated
+  from the stored session digest and held only in page memory. There are no
+  CORS grants. State-changing OAuth callbacks use single-use state instead.
+- POST `/auth/discord/start` accepts an empty object. The shell navigates
+  to a fixed Discord authorization endpoint with only identify. A new
+  256-bit verifier goes in an HttpOnly flow cookie. Only its S256 challenge
+  and a digest of a separate random state are stored in D1 for five minutes.
+  [Discord documents S256 for confidential clients](https://docs.discord.com/developers/topics/oauth2#authorization-code-grant-pkce).
+- GET `/auth/discord/callback` atomically consumes the matching unexpired
+  state before exchange. The browser cookie supplies the PKCE verifier.
+  Each of the two fixed Discord calls rejects redirects, times out after
+  five seconds and accepts at most 16 KiB of JSON. Only the authenticated
+  user ID survives. The OAuth protocol requires transient state and code
+  parameters. The callback always redirects to a fixed clean path on this
+  host, with a generic failure fragment if needed. No code, session token
+  or identity is placed in application links. Keep callback logging off.
+- Session IDs use 256 random bits. D1 stores SHA-256 digests. Both cookies
+  are host-only, Secure, HttpOnly, SameSite=Lax, Path=/ with the __Host-
+  prefix. Idle expiry is 30 minutes and absolute expiry is 12 hours from
+  authentication. Only one session is active per identity. Login replaces
+  any presented session and all previous sessions for that identity.
+  Registration rotates the token without extending absolute expiry.
+  Approval, grant changes and revocation invalidate the target's sessions.
+  Reauthenticate after an owner decision. No background polling occurs.
+- GET `/api/session` returns status, own username, owner flag, authorized
+  modules and CSRF value. POST `/api/register` accepts only username
+  (3–16 ASCII letters, digits or underscores). A verified Discord identity
+  may register once. Minecraft ownership is self-reported. Case-insensitive
+  duplicates return a generic conflict. Pending users start without grants.
+  The owner bypasses registration. POST `/api/logout` and POST `/api/delete`
+  accept empty objects. Self-deletion is for registered non-owners only.
+- GET `/api/admin/users?page=1` returns up to 20 ordinary accounts plus a
+  continuation flag. The owner is excluded. No Discord IDs are returned.
+  POST `/api/admin/{approve,reject,revoke,delete,permission}` takes the
+  opaque account id and revision from the listing. Permission also takes
+  module and level (No access, Viewer or Editor). The Worker checks owner
+  identity on every request and again inside mutations. A D1 batch claims
+  a unique revision, checks status, invalidates sessions via triggers,
+  applies the change and records a minimal audit event. Stale writers
+  receive 409 and must reload. Revoke returns an approved account to
+  Pending and clears grants. Reject deletes a pending request. Delete
+  removes the account. Neither operation creates a permanent ban.
+- GET `/api/modules/{id}` checks Viewer access. POST
+  `/api/modules/{id}/edit-check` takes module matching the path and checks
+  Editor access without writing domain data. These are capability probes.
+  No protected market, trading or plot resources are connected. Future
+  handlers must load resource scope from trusted storage and check it in
+  the same transaction as the action. Never use a successful probe or a
+  client-supplied scope as authority for another operation.
+- The trusted registry is code-backed. Unknown modules fail closed.
+  Approved ordinary accounts need explicit grants. A viewer-only module
+  cannot receive Editor. The configured owner has every supported capability,
+  including future modules. Changing the owner configuration requires an
+  operator review and invalidation of existing sessions before reopening.
+- GET `/health` returns only a liveness flag. It makes no D1 or OAuth call.
+  Typical failures include 400 malformed, 401 signed out, 403 forbidden,
+  404 unknown, 405 wrong method, 409 conflict, 413 oversized, 415 non-JSON,
+  429 rate limited and 503 closed or unavailable. Responses use no-store.
+
+## Limits and retention
+
+Fixed one-minute windows apply globally and per network address using
+Cloudflare's trusted CF-Connecting-IP. No raw address is stored. Each
+group/window uses a fresh random salt to hash the address. These temporary
+buckets are pseudonymous. Do not expose this Worker behind a proxy which
+lets clients set this header.
+
+| Group | Global/min | Per address/min |
+| --- | ---: | ---: |
+| OAuth starts and callbacks combined | 120 | 20 |
+| Registration | 60 | 6 |
+| Administration | 240 | 90 |
+| Other API requests | 600 | 120 |
+
+The 5,000-account ceiling includes pending registrations. Review inactive
+requests manually. Limits protect storage but cannot prevent exhaustion
+of Worker or D1 request quotas. Shared networks may see throttling.
+Watch aggregate CPU, Worker requests, D1 row reads/writes, storage and
+rate-limit errors. Review these initial limits before wider use.
+Every admitted API request prunes at most 32 expired rows per maintenance
+table. Expiry checks apply even before pruning. During inactivity physical
+deletion can lag. Audit events contain only action and time, retained for
+30 days plus cleanup lag. See the [draft notice](PRIVACY.md).
+
+## Local review
+
+From the repository root, use Node 24, Python 3.12 and Chrome.
+
+    node --test ncam/*.test.mjs ncam-api/tests/*.test.mjs
+    node --test discord-worker/worker.test.mjs
+    python3 -m unittest discover -s tests
+    python3 tests/browser_ci.py
+
+The required **NCME security and regression tests** check runs all suites.
+The isolated tests use Node's in-memory SQLite with the actual migration,
+synthetic IDs and intercepted Discord requests. No credentials or external
+services are needed. Do not use a production redirect for local testing.
+The exact origin restriction intentionally rejects browser requests sent
+to a localhost API. For visual-only demos see the [Phase 1 preview](../ncam/README.md).
+See [verification notes](TESTING.md) for additional local runtime checks.
+
+## Future controlled launch and rollback
+
+1. Obtain separate review and deployment approval. Finalize the privacy
+   notice, contact, retention and deletion procedures. Confirm encrypted
+   bindings, callback, D1 jurisdiction and the current Worker version.
+   Keep Workers Logs, invocation logs, Issues, tracing, tails, exception
+   exports and URL analytics off. Verify provider settings separately.
+2. Use a private local copy of `wrangler.example.toml` named `wrangler.toml`
+   in this folder. Supply only the existing D1 resource identifier locally.
+   Confirm the CLI will reuse the existing database and preserve variables
+   and encrypted secrets. Never rely on automatic provisioning or put
+   credentials into the template. Keep NCAM_OPEN false. Review
+   `wrangler deploy --dry-run --config wrangler.toml` before proceeding.
+3. Rehearse on disposable local D1 first. Check for conflicting tables,
+   record a D1 recovery bookmark and review pending migrations on the
+   intended account. Only after separate authorization use
+   `wrangler d1 migrations apply ncam-db --remote --config wrangler.toml`.
+   Confirm migration 0001 and foreign key enforcement. Never replay a
+   partially applied migration by hand.
+4. Only after approval release the Worker and its four static assets together
+   with the gate still closed. Check liveness, CSP, no-store, closed routes
+   and that unrelated NCME endpoints are unchanged. Separately authorize
+   opening the gate for a supervised end-to-end verification before public
+   availability. Check both owner and ordinary flows, logout and revocation.
+5. On rollback close the gate, invalidate outstanding sessions and OAuth
+   states under operator approval, then restore the last reviewed Worker
+   and matched assets with the gate closed. Leave the additive schema in
+   place if compatible. Prefer a reviewed forward repair. If a database
+   restore is unavoidable, assess intervening writes and user deletions
+   before restoring the verified bookmark. Reapply deletions and revocations,
+   clear restored sessions and states, verify access and only then reopen.
+   Do not drop tables as a routine rollback.
+
+A future custom domain can serve this entire shell and API on one host or
+route both through a single same-origin gateway. Update the exact origin,
+callback registration, cookie and CSRF tests together. Reauthenticate on
+the new host and retire the old callback after the transition. A Pages link
+can navigate to NCAM at the top level without sharing any credentials.
