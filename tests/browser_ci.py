@@ -43,17 +43,21 @@ def run():
     if not chrome:
         raise SystemExit("Chrome required")
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp) / "site"
+        root = Path(tmp) / "NCAM"
         root.mkdir()
         prepare(root)
-        handler = partial(QuietHandler, directory=root)
-        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
-            threading.Thread(target=server.serve_forever, daemon=True).start()
-            with tempfile.TemporaryDirectory() as profile:
-                subprocess.run(["node", str(ROOT / "tests/chrome.mjs"), chrome,
-                                f"http://127.0.0.1:{server.server_port}", profile],
-                               timeout=50, check=True, env={**os.environ, "HOME": profile})
-            server.shutdown()
+        # Isolate the project site so an accidental /assets or /data request
+        # cannot succeed against a second copy at the origin root.
+        for directory in (root, root.parent):
+            prefix = "" if directory == root else "/" + root.name
+            handler = partial(QuietHandler, directory=directory)
+            with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                with tempfile.TemporaryDirectory() as profile:
+                    subprocess.run(["node", str(ROOT / "tests/chrome.mjs"), chrome,
+                                    f"http://127.0.0.1:{server.server_port}{prefix}", profile],
+                                   timeout=50, check=True, env={**os.environ, "HOME": profile})
+                server.shutdown()
 
 
 if __name__ == "__main__":

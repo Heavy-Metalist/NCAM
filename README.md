@@ -1,5 +1,15 @@
-# NCME
-Commodity market analytics platform for New Constance
+# NCAM · New Constance Architects Matrix
+
+NCAM is the parent platform. **NCME (New Constance Market Exchange)** is
+the market module. Its public website, Python market engine and
+[Discord application](discord-worker/README.md) share the same public prices.
+GitHub Pages publishes only the market site. The [NCAM preview](ncam/README.md)
+and [closed identity service](ncam-api/README.md) stay separate.
+
+The target repository is `Heavy-Metalist/NCAM`. After the rename the market
+site will be at `https://heavy-metalist.github.io/NCAM/`. Follow the
+[transition and rollback plan](docs/REPOSITORY_RENAME.md) before updating
+bookmarks or releasing the Discord Worker.
 
 ## Market prices and freshness
 
@@ -65,6 +75,9 @@ valid data in memory. Discord reads Pages for each market view.
 
 ## Compatible release order
 
+**During the repository rename**, follow the [cutover sequence](docs/REPOSITORY_RENAME.md)
+first. The Discord Worker in this revision requires the new Pages path.
+
 Review the [security and recovery runbook](SECURITY.md) before release.
 The v2 wire format and valuation calculations are unchanged.
 
@@ -118,8 +131,11 @@ This bypasses only the change check.
 
 The Pages workflow runs `python -m unittest discover -s tests -v`
 before downloading data. The runner compares the source with the currently
-published NCME snapshot. A failed download, test, validation or build stops
-the job before Pages upload. The dependent deployment job requires success.
+published NCME snapshot. The workflow takes the case-sensitive project path
+from GitHub's `GITHUB_REPOSITORY` and restricts the host to
+`heavy-metalist.github.io`. Both downloads require a direct HTTP 200.
+A failed download, test, validation or build stops the job before Pages
+upload. The dependent deployment job requires success.
 
 For local runs, set `NCME_SOURCE` to the private Settlers v1 JSON path
 (default `/tmp/market.json`). Set `NCME_PREVIOUS` to a copy of the deployed

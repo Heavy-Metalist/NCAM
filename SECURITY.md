@@ -1,5 +1,8 @@
 # NCME release and recovery runbook
 
+For the NCAM repository rename, use the [transition and rollback plan](docs/REPOSITORY_RENAME.md).
+Keep the baseline and redirect checks in force throughout the move.
+
 ## Review gates
 
 After the first successful PR run, require **NCME security and regression tests**
@@ -14,9 +17,11 @@ Run from the root with Python 3.12, Node 24 and installed Chrome or Chromium.
 
     python -m unittest discover -s tests -v
     node --test discord-worker/worker.test.mjs
+    node --test ncam/*.test.mjs ncam-api/tests/*.test.mjs
     python tests/browser_ci.py
 
-Browser tests serve temporary synthetic fixtures on loopback. CI also runs
+Browser tests serve temporary synthetic fixtures on loopback at both the
+site root and the `/NCAM/` project path. CI also runs
 Node syntax checks. No test needs upstream market access. Review weekly
 Dependabot action updates against the signed release, full commit SHA,
 transitive actions and permission changes before accepting them.

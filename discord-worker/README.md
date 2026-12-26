@@ -1,5 +1,9 @@
 # NCME Discord market application
 
+**Repository rename gate.** Release this revision only after the
+[Pages cutover checks](../docs/REPOSITORY_RENAME.md) pass. Keep the current
+Worker serving the old path until then. No dashboard update is required.
+
 Deploy **only `worker.mjs`** to the existing `ncme-discord` Cloudflare Worker.
 It is a standalone ES module using Web Crypto and Fetch. There is no Gateway
 connection, database, scheduled job, public publish route or bot credential on
@@ -137,7 +141,7 @@ There is no replay database. A valid replay inside that window can repeat
 a read but cannot publish or edit a dashboard.
 
 The only Worker data source is
-`https://heavy-metalist.github.io/NCME/data/market.json`. Redirects are
+`https://heavy-metalist.github.io/NCAM/data/market.json`. Redirects are
 rejected. The Worker accepts legacy v1 and VWAP v2 with a 30D primary quote and uses the
 last published snapshot, which may be old while scheduled collection is
 disabled. The fetch has a 1.5-second timeout to leave time within Discord's

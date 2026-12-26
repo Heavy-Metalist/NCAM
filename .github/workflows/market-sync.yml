@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - name: Checkout NCME repository
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -53,12 +53,17 @@ jobs:
           trap 'rm -rf -- "$private"' EXIT
           export NCME_SOURCE="$private/source.json"
           export NCME_PREVIOUS="$private/previous.json"
+          # Keep the trusted Pages origin fixed and preserve the project's case.
+          [[ "${GITHUB_REPOSITORY,,}" =~ ^heavy-metalist/[a-z0-9_][a-z0-9_.-]*$ ]] || exit 1
+          project=${GITHUB_REPOSITORY#*/}
           download() {
-            curl --fail --silent --show-error --retry 2 \
+            local status
+            status=$(curl --disable --fail --silent --show-error --retry 2 \
               --connect-timeout 10 --max-time 30 --max-filesize 33554432 \
-              --output "$2" "$1"
+              --write-out '%{http_code}' --output "$2" "$1")
+            [[ "$status" == 200 ]]
           }
-          download "https://heavy-metalist.github.io/NCME/data/market.json" "$NCME_PREVIOUS"
+          download "https://heavy-metalist.github.io/$project/data/market.json" "$NCME_PREVIOUS"
           download "https://wiki.settlers-mc.org/data/market.json" "$NCME_SOURCE"
           python market_engine.py
           python market_publish.py >> "$GITHUB_OUTPUT"
