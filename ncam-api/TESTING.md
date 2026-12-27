@@ -1,4 +1,53 @@
-# Phase 2.1 verification report
+# NCAM verification
+
+## Phase 2.3 access modes
+
+Based on main `43c9f97`. The [offline suite](README.md#local-review)
+used synthetic credentials and intercepted Discord responses. No remote
+D1, live Discord, production secrets, settings changes or deployment.
+
+| Local checks | Result |
+| --- | --- |
+| Python market, privacy, staging and workflow tests | 31 passed |
+| NCME Discord Worker and publisher | 37 passed |
+| NCAM registry | 5 passed |
+| NCAM identity, authorization and access modes | 29 passed |
+| NCAM privacy, contact and closed configuration | 9 passed |
+| Syntax and whitespace | Passed |
+| Chrome at 1280 and 360 px | All three NCAM modes and 12 existing market checks passed |
+
+The new regressions exercise conflicting settings and legacy vetoes, denied
+OAuth data handling, one-use state, owner administration, CSRF, a mismatched
+session identity, retired cookies, closed logout and transitions including
+reopening without intervening traffic. Browser fixtures pass requests through
+the Worker with a test-only loopback adapter. They check closed login,
+restricted messaging, generic denial, the owner workspace, public sign-in and
+registration, and keyboard navigation and retry for contact reveal. The
+container's local Chromium wrapper disabled its sandbox for these offline
+fixtures. The hosted CI launcher is unchanged.
+
+Additional checks used the installed Wrangler 4.177.0 tools in an isolated
+local workspace, outside repository dependencies.
+
+- Applied unchanged 0001 to disposable local D1. Quick check returned
+  `ok` and foreign key check returned no violations.
+- Local workerd/Miniflare exercised the native version metadata binding,
+  synthetic OAuth, registration, pending denial, grants, revocation,
+  deletion, closed assets and contact rate limiting. A separate local
+  harness used four Worker instances with distinct synthetic version IDs
+  sharing one disposable D1 database. It verified that old callbacks and
+  sessions fail across releases, only the owner can sign in during testing
+  and a CSRF-authenticated logout can retire an old session while closed.
+- The example-config dry run packaged six assets, the native version
+  binding and `NCAM_ACCESS_MODE = "closed"`. Its multipart upload metadata
+  included `logpush: false`, `tail_consumers: []` and disabled observability,
+  logs and traces. Preview URLs remain disabled in the template. The
+  [logging verification steps](OPERATIONS.md#logging-controls-and-verification)
+  still require operator confirmation. Local tests do not establish remote
+  settings, propagation times, delivery of real callbacks, backup readiness
+  or provider retention.
+
+## Historical Phase 2.1 verification
 
 Baseline main was `7ca6ddf`. All tests used synthetic inputs. No production
 database, Cloudflare account, OAuth credentials or real Discord exchange

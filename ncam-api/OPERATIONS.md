@@ -1,8 +1,124 @@
-# NCAM identity key operations
+# NCAM access, privacy and identity operations
+
+Use Wrangler **4.177.0** for the reviewed procedure. All remote steps require
+separate operator authorization. Do not change any other Worker or account-wide
+setting. Authentication must stay closed throughout the initial release.
+
+## Closed deployment and legacy migration
+
+1. Confirm the current `ncam-api` release is closed with legacy
+   `NCAM_OPEN = "false"`. Keep it that way. Record the version, matching
+   assets, binding names, callback and protected recovery references. Check
+   the existing `ncam-db` EU jurisdiction and applied schema. Phase 2.3
+   needs no new migration. Stop if the identity schema is absent, partial
+   or incompatible. Never edit or replay an applied migration.
+2. Run the [offline checks](README.md#local-review). Review the pinned
+   Wrangler dry run with `wrangler deploy --dry-run --config wrangler.example.toml`
+   in this folder. Prepare an ignored private `wrangler.toml` from the
+   reviewed example and supply only the existing D1 identifier locally.
+   Confirm `DB`, `ASSETS`, `NCAM_VERSION`, the existing Discord application
+   ID and all four encrypted bindings by name. Do not create resources,
+   retrieve secret values or change identity material.
+3. Check [logging controls](#logging-controls-and-verification) and the
+   [privacy contact](#phase-22-privacy-contact-and-closed-mode-release).
+   Review the private configuration with another dry run. Verify
+   `NCAM_ACCESS_MODE = "closed"` and the built-in version metadata binding.
+   Never define the version ID as an ordinary variable. Leave the existing
+   dashboard `NCAM_OPEN` false for the first deployment.
+4. Only after approval, publish the Worker and six static assets together
+   with `wrangler deploy --config wrangler.toml`. Use a new version serving
+   100% of traffic. No gradual split. `keep_vars = true` may retain the legacy
+   dashboard variable. Its presence always vetoes enabled modes.
+5. Check the version and traffic assignment, `/health`, landing page,
+   disabled sign-in, privacy notice and contact. A signed-out
+   `GET /api/session` must return 503 and `X-NCAM-Access-Mode: closed`.
+   Confirm the same security headers, no-store and no authenticated access.
+   Run the logging verification below. Liveness alone proves no access policy.
+6. With the new variable still explicitly closed, remove **only** the
+   legacy `NCAM_OPEN` variable from the Worker and private configuration.
+   Preserve the Discord ID variable and secrets. Verify the resulting new
+   version, absence of the legacy name and all closed checks again. Complete
+   transient invalidation below. Stop here until separate testing approval.
+
+## Access mode transitions
+
+A fresh Worker version has a different platform ID. The backend tags both
+session digests and OAuth challenges with mode and ID, so a previous session
+cannot return even if no requests occurred while closed. A callback received
+by a new version must match its current mode and ID. Rejected callbacks clear
+the flow cookie. In closed mode they skip the exchange entirely. Retired rows
+can remain until cleanup. Login after any release requires fresh OAuth.
+
+**Closure and transient invalidation.** For planned transitions between
+enabled modes go through closed first. For emergency closure immediately
+publish a fresh version with `NCAM_ACCESS_MODE = "closed"` to 100% of
+traffic. Confirm no split, older route or old version is accepting traffic.
+Repeat the closed checks above. Allow in-flight requests to finish and
+review their effects. Do not assume a configuration change cancels a
+request already executing. Keep access closed if propagation is uncertain.
+
+With approval, on the verified existing database during this closed window,
+use a transactional D1 batch containing only the two deletes below. Verify
+the two counts are zero after the batch. Never clear `identity_config`,
+users, grants, audit events or counters to switch modes. No schema changes
+are involved. If the batch fails or counts rise, remain closed and investigate.
+
+```sql
+DELETE FROM states;
+DELETE FROM sessions;
+SELECT count(*) FROM states;
+SELECT count(*) FROM sessions;
+```
+
+**Opening a mode.** After a confirmed closed window, transient invalidation,
+privacy review and explicit approval for that mode, set the exact target
+value in the private configuration. Keep the repository example closed.
+Check that the legacy name is absent and review the dry run. Publish a
+fresh version to 100% of traffic. Confirm its new ID, effective mode header,
+public privacy access, security headers and logging settings. A signed-out
+session request should now return 401. On any mismatch close immediately.
+
+| Transition | Required sequence |
+| --- | --- |
+| closed → owner_only | Complete closed checks and invalidation. Open `owner_only` and perform the supervised checks below. |
+| owner_only → closed | Close immediately, drain and invalidate. Keep closed. |
+| owner_only → public | Close, drain and invalidate. Complete public launch prerequisites. Open `public` only with separate public approval. |
+| public → owner_only | Close, drain and invalidate all sessions including the owner. Open `owner_only` for the approved test. |
+| public → closed | Close immediately, drain and invalidate. Keep closed. |
+
+**Supervised owner test.** Anyone can initiate the real Discord flow in
+this mode. Review provider processing and quota exposure before enabling it.
+Verify the restricted label and hidden registration controls. Only the
+configured owner should complete a supervised sign-in, using the existing
+identify-only callback. Verify a clean redirect, the owner workspace,
+read-only inspection of existing controls and module checks, then sign out.
+Do not modify real registrations for a smoke test. Use synthetic fixtures
+for denial and replay testing. Close, drain and invalidate after testing.
+
+**Public launch prerequisites.** Complete the [privacy decisions](PRIVACY.md),
+verify contact and deletion handling, and confirm an independently recoverable
+encrypted backup of the original HMAC key through a controlled recovery test.
+Backup completion is unverified. Confirm the expected public registration,
+pending denial, manual approval and explicit module grants with synthetic
+tests first. Owner-only testing is not authorization for a public release.
+
+## Rollback
+
+Close, drain and invalidate as above. Rebuild reviewed compatible source and
+matching assets into a **fresh closed version** with the same HMAC key and DB.
+Do not route back to a previously enabled version. Its original version ID
+could revalidate unexpired records. For a Phase 2.2 fallback explicitly
+supply legacy `NCAM_OPEN = "false"`, keep the new mode closed and repeat
+closed verification before considering a forward fix. Never restore the old
+raw-ID implementation. Verify logging independently after rollback because
+some settings are not versioned. No D1 restore is required for a code rollback.
+If a separate incident requires a restore, reconcile subsequent deletions
+and revocations, invalidate restored states and sessions and confirm the
+matching identity key before seeking approval to reopen.
 
 ## First setup after separate approval
 
-Keep `NCAM_OPEN = "false"` through review, migration and deployment. The
+Keep `NCAM_ACCESS_MODE = "closed"` through review, migration and deployment. The
 example configuration contains no identity key. Never reuse the Discord
 client secret or a session token for this purpose.
 
@@ -96,7 +212,7 @@ new service, OAuth change or account opening is part of this release.
 
 1. Complete the [privacy review](PRIVACY.md) and confirm a monitored mailbox.
    Record the previous compatible Worker version and matching assets. Verify
-   `NCAM_OPEN = "false"`, `run_worker_first = true`, the existing EU D1 binding
+   `NCAM_ACCESS_MODE = "closed"`, `run_worker_first = true`, the existing EU D1 binding
    and the current logging restrictions. Disable request and response
    capture, payload tracing, exception exports and debug logs. Do not copy
    mailboxes, tokens, cookies or identities into tickets or monitoring.
@@ -136,3 +252,50 @@ reduce incidental harvesting. A determined client can reproduce the request.
 The separate fixed window limits repeated requests but shared addresses or
 a global burst may temporarily affect others. Do not rely on this mechanism
 to keep the mailbox confidential.
+
+## Logging controls and verification
+
+The [operator observations](PRIVACY.md#provider-observations-and-limits-of-evidence)
+describe a point-in-time dashboard review. This repository does not establish
+the current remote state.
+
+| Setting in Wrangler 4.177.0 | Intended effect and boundary |
+| --- | --- |
+| `preview_urls = false` | Disable version preview URLs. The existing workers.dev service stays available. This is separate from authentication and logging. |
+| `observability.enabled = false` and nested logs and traces disabled | Request disabled Worker observability, application logs and traces. This does not erase historical data, remove external accounts or control all infrastructure telemetry. |
+| `logpush = false` | Explicitly opt this Worker out of Workers Trace Events Logpush. No account Logpush jobs or destinations are deleted. |
+| `tail_consumers = []` | Explicitly request an empty ordinary Tail Worker consumer list on this producer. This can detach existing consumers. It does not delete consumer Workers, address separate streaming tail bindings or prevent authorized live tail sessions. |
+
+For the pinned CLI, verify with an isolated example-config dry run and
+`--outfile` in a private temporary directory. The multipart metadata must
+include boolean false for Logpush, an empty array for ordinary tails and
+the three disabled observability flags. Omission would not express the
+same intent. Preview URL handling is separate from that upload metadata.
+The versioned deploy path in Wrangler 4.177.0 can activate a version
+**before** patching non-versioned settings. That patch can fail with a
+warning. A dry run proves local serialization only. A successful upload,
+version-only operation or rollback does not prove remote configuration.
+
+**Before and after any approved release**, verify independently.
+
+1. In Workers & Pages select the exact account and `ncam-api`. Check the
+   current deployment, routes, preview URLs, observability, application
+   and invocation logs, tracing, Issues and configured export destinations.
+   Keep callback URLs, bodies, cookies and identifying fields out of logs.
+2. Check ordinary and streaming tail consumers on the producer. If the
+   dashboard is inconclusive, have an authorized operator inspect only
+   the relevant fields of the Worker settings via the read-only Cloudflare
+   API or obtain provider confirmation. Do not record binding values or
+   whole settings responses. Verify no live tails are running. Stop before
+   detaching an unexpected integration and obtain independent review.
+3. Confirm the Worker Logpush flag independently of account-level jobs and
+   destinations. A subscription prompt cannot confirm all export paths.
+   Do not modify account-wide jobs. If any setting is unknown, record the
+   gap and keep authentication closed pending review.
+4. Separately inspect the HTTP logging surface and response headers using
+   benign requests without credentials. Verify `NEL` and `Report-To` on
+   the wire. No current per-Worker opt-out was identified. Do not rely on
+   Worker header removal, application logging settings or EU D1 jurisdiction
+   to suppress edge logs or browser network reports. Confirm provider
+   retention, access controls and international processing independently.
+   Never capture real callback URLs or enable debugging for these checks.

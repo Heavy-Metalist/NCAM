@@ -10,6 +10,8 @@ async function request(path, body) {
         method:body ? "POST" : "GET", headers, mode:"same-origin", redirect:"error",
         cache:"no-store", body:body ? JSON.stringify(body) : undefined
     });
+    if (path === "/api/session")
+        $("#owner-testing").hidden = response.headers.get("X-NCAM-Access-Mode") !== "owner_only";
     if (!response.ok) throw response.status;
     return response.json();
 }
@@ -107,7 +109,7 @@ async function load() {
     $("#account h1").textContent = user.owner ? "Owner workspace"
         : user.status === "Pending" ? "Awaiting confirmation by the admin."
         : user.status === "Unregistered" ? "Registration" : user.username;
-    $("form").hidden = user.status !== "Unregistered";
+    $("form").hidden = !$("#owner-testing").hidden || user.status !== "Unregistered";
     $("#erase").hidden = user.owner || user.status === "Unregistered";
     for (const module of user.modules) {
         $("#modules").append(button(module.name + " · " + module.level, async () => {

@@ -2,17 +2,30 @@ import {validIdentity} from "./identity.mjs";
 import {modules} from "../ncam/modules.mjs";
 import {check, exact, now, digest, valid, random, readCookie, cookie, sessionCookie, idle} from "./security.mjs";
 
-export async function authenticate(request, db, identity) {
+export async function authenticate(request, db, identity, access, logout) {
     const token = readCookie(request, sessionCookie);
     check(token, 401);
     await identity.verify(db);
-    const key = await digest(token);
+    const hash = await digest(token);
     const time = now();
-    const session = await db.prepare(`UPDATE sessions SET idle=min(expires,?)
-        WHERE digest=? AND idle>? AND expires>? RETURNING identity_key,expires`)
-        .bind(time + idle, key, time, time).first();
-    check(session && validIdentity(session.identity_key), 401);
     const csrf = await digest("csrf:" + token);
+    if (logout) {
+        // Only logout accepts a legacy or retired digest. The hash is base64url,
+        // so it contains no GLOB metacharacters. Never renew a retired session.
+        const row = await db.prepare(`SELECT digest,identity_key FROM sessions
+            WHERE (digest=? OR digest GLOB ?) AND idle>? AND expires>?`)
+            .bind(hash,hash + ":*",time,time).first();
+        check(row && validIdentity(row.identity_key),401);
+        check(request.headers.get("X-NCAM-CSRF") === csrf,403);
+        return {key:row.digest};
+    }
+    check(access.scope,503);
+    const key = hash + ":" + access.scope;
+    const session = await db.prepare(`UPDATE sessions SET idle=min(expires,?)
+        WHERE digest=? AND idle>? AND expires>? AND (?='public' OR identity_key=?)
+        RETURNING identity_key,expires`)
+        .bind(time + idle, key, time, time, access.mode, identity.ownerKey).first();
+    check(session && validIdentity(session.identity_key), 401);
     if (request.method === "POST") check(request.headers.get("X-NCAM-CSRF") === csrf, 403);
     return {key, csrf, expires:session.expires, owner:session.identity_key === identity.ownerKey};
 }
@@ -43,7 +56,7 @@ export function summary(user, csrf) {
     return Response.json({owner:user.owner, status:user.status, username:user.username, modules:available, csrf});
 }
 
-export async function register(db, session, body) {
+export async function register(db, session, body, access) {
     exact(body, "username");
     check(!session.owner, 403);
     check(typeof body.username === "string" && /^[A-Za-z0-9_]{3,16}$/.test(body.username));
@@ -58,7 +71,7 @@ export async function register(db, session, body) {
             .bind(random(), body.username, revision, time, session.key, time),
         db.prepare(`UPDATE sessions SET digest=? WHERE digest=? AND EXISTS
             (SELECT 1 FROM users WHERE users.identity_key=sessions.identity_key AND revision=?)`)
-            .bind(await digest(token), session.key, revision)
+            .bind(await digest(token) + ":" + access.scope, session.key, revision)
     ]);
     check(insert.meta.changes === 1, 409);
     return Response.json({status:"Pending"}, {status:201, headers:{

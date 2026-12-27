@@ -1,4 +1,4 @@
-# NCAM Phase 2.2 · Identity service and privacy notice
+# NCAM Phase 2.3 · Controlled sign-in and privacy
 
 **Closed by default.** This separate Worker serves the NCAM shell and its API at
 `https://ncam-api.espyros1997.workers.dev`. There is no Pages session, CORS
@@ -19,7 +19,8 @@ directory.
 | OWNER_DISCORD_ID | Existing encrypted secret | Sole owner ID, derived into the same key space as a verified login |
 | IDENTITY_HMAC_SECRET | Existing encrypted secret | Dedicated 32-byte random key encoded as 64 lowercase hex characters |
 | PRIVACY_CONTACT_EMAIL | Encrypted Worker secret | Designated public contact, returned only on explicit request |
-| NCAM_OPEN | Text variable | Only the exact value `true` enables authentication, registration and protected API access |
+| NCAM_ACCESS_MODE | Text variable | Exact value `closed` (default), `owner_only` or `public` |
+| NCAM_VERSION | Built-in Worker Version Metadata | Wrangler binds a platform-generated version ID automatically |
 
 The Worker requires the exact origin above and the registered callback
 `https://ncam-api.espyros1997.workers.dev/auth/discord/callback`. The ID
@@ -28,7 +29,35 @@ The public OAuth application identifier is necessarily included in Discord's
 authorization URL. The owner ID and secret are never returned to the browser.
 Missing configuration fails closed. Static assets and a minimal liveness check
 remain available. Closing the gate still permits authenticated logout when
-the other bindings are valid. Closing alone does not erase existing sessions.
+the other bindings are valid. Closing denies access immediately on the new
+version. Retired rows may remain until expiry cleanup or operator invalidation.
+
+## Access modes
+
+| Mode | Discord and sessions | Protected operations |
+| --- | --- | --- |
+| `closed` | Start denied, callbacks fail with a clean redirect, session checks return 503 | Denied, except authenticated logout |
+| `owner_only` | Anyone may start OAuth. Only the verified configured owner can establish a session | Owner administration and supported module capabilities. Registration disabled |
+| `public` | Verified Discord users can sign in. The owner still bypasses ordinary registration | New registrations are pending. Manual approval and explicit grants still apply |
+
+The landing page, privacy notice, rate-limited contact and health check remain
+public. The shell reads `X-NCAM-Access-Mode` on the session response for its
+testing label. Client values cannot set policy. [The Worker](access.mjs)
+accepts exact enabled modes only with a valid built-in version ID and **no**
+legacy `NCAM_OPEN` binding. Missing, mistyped, conflicting or legacy-only
+settings close authentication. This includes legacy `"true"` and `"false"`.
+
+A new Worker version retires **all** existing logins and in-progress OAuth
+flows, even on an ordinary code update. The Worker appends mode and version
+to the session token digest and to the stored PKCE challenge, using existing
+text columns. It checks both before accepting a session or exchanging a code.
+Old untagged records cannot authenticate. Logout alone can match an unexpired
+retired digest by token, after origin, HMAC configuration and CSRF checks.
+The stable HMAC identity and grants survive. No migration is required.
+
+Use a fresh version with 100% traffic for each transition and for rollback.
+Reactivating an earlier enabled version could make its unexpired credentials
+valid again. Follow the [transition runbook](OPERATIONS.md#access-mode-transitions).
 
 ## Public privacy notice
 
@@ -90,7 +119,7 @@ migration or secret change. The revised 0001 is only for a fresh database.
   CORS grants. State-changing OAuth callbacks use single-use state instead.
 - POST `/auth/discord/start` accepts an empty object. The shell navigates
   to a fixed Discord authorization endpoint with only identify. A new
-  256-bit verifier goes in an HttpOnly flow cookie. Only its S256 challenge
+  256-bit verifier goes in an HttpOnly flow cookie. Its version-tagged S256 challenge
   and a digest of a separate random state are stored in D1 for five minutes.
   [Discord documents S256 for confidential clients](https://docs.discord.com/developers/topics/oauth2#authorization-code-grant-pkce).
 - GET `/auth/discord/callback` atomically consumes the matching unexpired
@@ -105,7 +134,7 @@ migration or secret change. The revised 0001 is only for a fresh database.
   are host-only, Secure, HttpOnly, SameSite=Lax, Path=/ with the __Host-
   prefix. Idle expiry is 30 minutes and absolute expiry is 12 hours from
   authentication. Only one session is active per identity. Login replaces
-  any presented session and all previous sessions for that identity.
+  any presented current session and all previous sessions for that identity.
   Registration rotates the token without extending absolute expiry.
   Approval, grant changes and revocation invalidate the target's sessions.
   Reauthenticate after an owner decision. No background polling occurs.
@@ -189,42 +218,14 @@ The exact origin restriction intentionally rejects browser requests sent
 to a localhost API. For visual-only demos see the [Phase 1 preview](../ncam/README.md).
 See [verification notes](TESTING.md) for additional local runtime checks.
 
-## Future controlled launch and rollback
+## Deployment and recovery
 
-1. Obtain separate review and deployment approval. Finalize the privacy
-   notice, contact, retention and deletion procedures. Confirm encrypted
-   bindings, callback, D1 jurisdiction and the current Worker version.
-   Keep Workers Logs, invocation logs, Issues, tracing, tails, exception
-   exports and URL analytics off. Verify provider settings separately.
-2. Use a private local copy of `wrangler.example.toml` named `wrangler.toml`
-   in this folder. Supply only the existing D1 resource identifier locally.
-   Confirm the CLI will reuse the existing database and preserve variables
-   and encrypted secrets. Never rely on automatic provisioning or put
-   credentials into the template. Keep NCAM_OPEN false. Follow the
-   [key setup and backup procedure](OPERATIONS.md). Verify the four
-   encrypted bindings by name without retrieving values. Review
-   `wrangler deploy --dry-run --config wrangler.toml` before proceeding.
-3. Rehearse on disposable local D1 first. Stop if the target already
-   contains identity tables or an applied 0001. For a fresh database,
-   record a D1 recovery bookmark and review pending migrations on the
-   intended account. Only after separate authorization use
-   `wrangler d1 migrations apply ncam-db --remote --config wrangler.toml`.
-   Confirm migration 0001, both `identity_key` columns and foreign key
-   enforcement. Never replay a partially applied migration by hand.
-4. Only after approval release the Worker and its six static assets together
-   with the gate still closed. Check liveness, CSP, no-store, closed routes
-   and that unrelated NCME endpoints are unchanged. Separately authorize
-   opening the gate for a supervised end-to-end verification before public
-   availability. Check both owner and ordinary flows, logout and revocation.
-5. On rollback close the gate, invalidate outstanding sessions and OAuth
-   states under operator approval, then restore only a compatible Worker,
-   matching HMAC secret and assets with the gate closed. The Phase 2 raw-ID
-   Worker is incompatible. If no compatible release exists, keep NCAM closed
-   and prepare a reviewed forward repair. If a database
-   restore is unavoidable, assess intervening writes and user deletions
-   before restoring the verified bookmark. Reapply deletions and revocations,
-   clear restored sessions and states, verify access and only then reopen.
-   Do not drop tables as a routine rollback.
+Follow [closed installation, migration and rollback](OPERATIONS.md).
+Use Wrangler 4.177.0 and the existing EU D1 database. Phase 2.3 adds no
+tables or migration. Do not edit or replay an applied 0001. Keep authentication
+closed during legacy removal, configuration review and recovery. Public launch
+requires a verified, independently recoverable encrypted backup of the original
+HMAC key and completion of the [privacy review](PRIVACY.md).
 
 A future custom domain can serve this entire shell and API on one host or
 route both through a single same-origin gateway. Update the exact origin,

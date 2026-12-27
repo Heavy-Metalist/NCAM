@@ -11,7 +11,7 @@ const mailbox = "requests+test@example.invalid";
 const asset = path => readFileSync(new URL("../public/" + path,import.meta.url),"utf8");
 let env,sql;
 beforeEach(() => {
-    env = {NCAM_OPEN:"false", DB:database(), PRIVACY_CONTACT_EMAIL:mailbox, ASSETS:{
+    env = {NCAM_ACCESS_MODE:"closed", DB:database(), PRIVACY_CONTACT_EMAIL:mailbox, ASSETS:{
         fetch(request) {
             const path = new URL(request.url).pathname;
             const name = path === "/" ? "index.html" : path === "/privacy" ? "privacy.html" : path.slice(1);
@@ -38,7 +38,7 @@ function reveal(headers = {}, body = "{}", path = contact) {
 }
 
 test("closed notice is a stand-alone public page even without D1, OAuth or the contact binding",async () => {
-    env = {NCAM_OPEN:"false",ASSETS:env.ASSETS};
+    env = {NCAM_ACCESS_MODE:"closed",ASSETS:env.ASSETS};
     assert.match(await (await call("/")).text(),/href="\/privacy">Privacy notice<\/a>/);
     const page = await call("/privacy");
     assert.equal(page.status,200);
@@ -145,4 +145,33 @@ test("per-address and aggregate caps, minute reset and bounded counter-only clea
     assert.equal((await reveal()).status,200);
     assert.equal(sql.prepare("SELECT count(*) n FROM limits WHERE expires<=?").get(now()).n,previous-32);
     assert.equal(sql.prepare("SELECT count(*) n FROM audit").get().n,1);
+});
+
+test("every mode keeps landing, privacy, contact and health public with security headers",async () => {
+    for (const mode of ["closed","owner_only","public"]) {
+        env.NCAM_ACCESS_MODE = mode;
+        env.NCAM_VERSION = {id:crypto.randomUUID()};
+        assert.equal((await call("/")).status,200);
+        const notice = await (await call("/privacy")).text();
+        assert.match(notice,/Show privacy contact/);
+        assert.match(notice,/raw source IP address/);
+        assert.match(notice,/Cloudflare may still process or retain query parameters/);
+        assert.match(notice,/exact retention period is unknown/);
+        assert.match(notice,/Network Error Logging.*Report-To/);
+        assert.deepEqual(await (await reveal()).json(),{email:mailbox});
+        assert.deepEqual(await (await call("/health")).json(),{ok:true});
+    }
+});
+
+test("the reviewed Wrangler template defaults closed with logging controls explicit",() => {
+    const config = readFileSync(new URL("../wrangler.example.toml",import.meta.url),"utf8");
+    const top = config.split(/^\[/m)[0];
+    assert.match(top,/^logpush = false$/m);
+    assert.match(top,/^tail_consumers = \[\]$/m);
+    assert.match(top,/^preview_urls = false$/m);
+    for (const section of ["observability","observability.logs","observability.traces"])
+        assert.ok(config.includes("[" + section + "]\nenabled = false\n"));
+    assert.match(config,/\[vars\]\nNCAM_ACCESS_MODE = "closed"/);
+    assert.match(config,/\[version_metadata\]\nbinding = "NCAM_VERSION"/);
+    assert.doesNotMatch(config,/^\s*NCAM_OPEN\s*=/m);
 });

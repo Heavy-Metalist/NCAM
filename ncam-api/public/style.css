@@ -22,7 +22,7 @@ article { padding:16px; margin:10px 0 }
 select { margin-left:6px }
 nav,footer { margin-top:22px }
 #erase { color:#f4adaf }
-[role=status] { color:#d9b76e }
+[role=status],#owner-testing { color:#d9b76e }
 
 a { color:#d9b76e; text-underline-offset:3px }
 a:focus-visible,button:focus-visible { outline:2px solid #d9b76e; outline-offset:4px }

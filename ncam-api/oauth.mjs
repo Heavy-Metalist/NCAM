@@ -1,12 +1,12 @@
 import {origin, callback, flow, sessionCookie, stateCookie, absolute, idle, random, valid,
     digest, readCookie, cookie, check, jsonBody, now} from "./security.mjs";
 
-export async function start(env) {
+export async function start(env, access) {
     const state = random();
     const verifier = random();
     const challenge = await digest(verifier);
     await env.DB.prepare("INSERT INTO states(digest,binding,expires) VALUES(?,?,?)")
-        .bind(await digest(state), challenge, now() + flow).run();
+        .bind(await digest(state), challenge + ":" + access.scope, now() + flow).run();
     const url = new URL("https://discord.com/oauth2/authorize");
     url.search = new URLSearchParams({
         client_id: env.DISCORD_CLIENT_ID, response_type:"code", scope:"identify",
@@ -51,26 +51,30 @@ export function finish(success = false) {
     }});
 }
 
-export async function exchange(request, env, url, derive) {
+export async function exchange(request, env, url, identity, access) {
     const params = url.searchParams;
     const verifier = readCookie(request, stateCookie);
     const state = params.get("state");
     const code = params.get("code");
     check(verifier && valid(state) && params.getAll("state").length === 1);
+    const challenge = await digest(verifier);
+    // Consume a browser-matched attempt once, even if its version has retired.
     const consumed = await env.DB.prepare(`DELETE FROM states
-        WHERE digest=? AND binding=? AND expires>? RETURNING expires`)
-        .bind(await digest(state), await digest(verifier), now()).first();
-    check(consumed && !params.has("error") && params.getAll("code").length === 1
+        WHERE digest=? AND substr(binding,1,43)=? AND expires>? RETURNING binding`)
+        .bind(await digest(state), challenge, now()).first();
+    check(consumed?.binding === challenge + ":" + access.scope && !params.has("error") && params.getAll("code").length === 1
         && /^[A-Za-z0-9._~-]{1,512}$/.test(code));
-    const identityKey = await identify(env, code, verifier, derive);
+    const identityKey = await identify(env, code, verifier, identity.derive);
+    // Do this before generating a token or passing the derived key to D1.
+    check(access.mode === "public" || (access.mode === "owner_only" && identityKey === identity.ownerKey),403);
     const token = random();
     const time = now();
     const old = readCookie(request, sessionCookie);
     await env.DB.batch([
         env.DB.prepare("DELETE FROM sessions WHERE digest=? OR identity_key=?")
-            .bind(old ? await digest(old) : "", identityKey),
+            .bind(old ? await digest(old) + ":" + access.scope : "", identityKey),
         env.DB.prepare("INSERT INTO sessions(digest,identity_key,expires,idle) VALUES(?,?,?,?)")
-            .bind(await digest(token), identityKey, time + absolute, time + idle)
+            .bind(await digest(token) + ":" + access.scope, identityKey, time + absolute, time + idle)
     ]);
     const result = finish(true);
     result.headers.append("Set-Cookie", cookie(sessionCookie, token, absolute));

@@ -17,7 +17,7 @@ const users = "/api/admin/users";
 const realFetch = globalThis.fetch;
 let env,sql,identity,exchangeError,requests;
 beforeEach(() => {
-    env = {NCAM_OPEN:"true", IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
+    env = {NCAM_ACCESS_MODE:"public", NCAM_VERSION:{id:crypto.randomUUID()}, IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
         DISCORD_CLIENT_ID:"100000000000000004",
         DISCORD_CLIENT_SECRET:"fixture-only", OWNER_DISCORD_ID:owner, DB:database()};
     sql = env.DB.sql;
@@ -108,7 +108,7 @@ test("browser-bound S256 flow, fixed endpoints, opaque cookie and minimal retent
     assert.equal(requests[1].init.headers.Authorization,"Bearer fixture-access");
     const stored = sql.prepare("SELECT * FROM sessions").get();
     assert.equal(stored.identity_key,keyFor(alice));
-    assert.equal(stored.digest,await digest(current.cookie.split("=")[1]));
+    assert.equal(stored.digest,await digest(current.cookie.split("=")[1]) + ":public:" + env.NCAM_VERSION.id);
     assert.doesNotMatch(JSON.stringify([current,stored]), /fixture-|private-profile|discard/);
 });
 
@@ -144,10 +144,10 @@ test("exchange errors, redirects and invalid profile give clean failure with no 
 });
 
 test("gate and malformed owner fail closed, health is minimal, errors stay generic",async () => {
-    delete env.NCAM_OPEN;
+    delete env.NCAM_ACCESS_MODE;
     assert.equal((await call(auth,{},{})).status,503);
     assert.deepEqual(await (await call("/health")).json(),{ok:true});
-    env.NCAM_OPEN = "true";
+    env.NCAM_ACCESS_MODE = "public";
     for (env.OWNER_DISCORD_ID of ["",undefined,123,"18446744073709551616"]) {
         assert.equal((await call(auth,{},{})).status,503);
     }
@@ -473,4 +473,164 @@ test("verified identities stay out of SQL parameters, persisted data, logs and p
     for (const value of [...forbidden,...keys,tag,"identity_key","key_tag"])
         assert.ok(!JSON.stringify(responses).includes(value),"private field in response");
     assert.ok(loggers.every(mock => !mock.mock.callCount()));
+});
+
+// A binding change creates a new immutable Cloudflare Worker version.
+function release(mode) {
+    env.NCAM_VERSION = {id:crypto.randomUUID()};
+    env.NCAM_ACCESS_MODE = mode;
+}
+
+test("missing, ambiguous, conflicting and legacy configuration can only close access",async () => {
+    const version = env.NCAM_VERSION;
+    for (const settings of [
+        {},{NCAM_OPEN:"false"},{NCAM_OPEN:"true"},
+        ...["closed","",null,true,"PUBLIC","public ","owner_only,public","open",["public"]]
+            .map(NCAM_ACCESS_MODE => ({NCAM_ACCESS_MODE})),
+        ...["false","true","",false,null].flatMap(NCAM_OPEN =>
+            ["public","owner_only"].map(NCAM_ACCESS_MODE => ({NCAM_OPEN,NCAM_ACCESS_MODE}))),
+        ...[undefined,{},null,{id:"invalid"}].map(NCAM_VERSION => ({NCAM_ACCESS_MODE:"public",NCAM_VERSION}))
+    ]) {
+        delete env.NCAM_ACCESS_MODE;
+        delete env.NCAM_OPEN;
+        Object.assign(env,{NCAM_VERSION:version},settings);
+        const result = await call(me);
+        assert.equal(result.status,503);
+        assert.equal(result.headers.get("X-NCAM-Access-Mode"),"closed");
+        assert.equal((await call(auth,{},{})).status,503);
+    }
+    assert.equal(sql.prepare("SELECT count(*) n FROM identity_config").get().n,0);
+    assert.equal(requests.length,0);
+});
+
+test("restricted OAuth consumes a non-owner attempt without a session, account or identity write",async t => {
+    release("owner_only");
+    const logs = ["log","info","warn","error","debug"].map(k => t.mock.method(console,k,() => {}));
+    const bindings = [];
+    const prepare = env.DB.prepare;
+    env.DB.prepare = query => {
+        const statement = prepare(query);
+        const bind = statement.bind;
+        statement.bind = (...values) => { bindings.push(values); return bind.call(statement,...values); };
+        return statement;
+    };
+    const signedOut = await call(me);
+    assert.equal(signedOut.status,401);
+    assert.equal(signedOut.headers.get("X-NCAM-Access-Mode"),"owner_only");
+    const f = await begin();
+    const denied = await call(f.path,f,undefined,{"X-Discord-ID":owner});
+    assert.equal(requests.length,2);
+    assert.equal(denied.status,303);
+    assert.equal(denied.headers.get("Location"),origin + "/#signin-failed");
+    assert.equal(cookie(denied),undefined);
+    assert.match(denied.headers.get("Set-Cookie"),/^__Host-ncam-flow=; .*Max-Age=0; Secure; HttpOnly; SameSite=Lax/);
+    assert.equal(denied.headers.get("Referrer-Policy"),"no-referrer");
+    assert.equal(denied.headers.get("Cache-Control"),"no-store");
+    assert.equal(await denied.text(),"");
+    identity = owner;
+    assert.equal(cookie(await call(f.path,f)),undefined);
+    assert.equal(requests.length,2);
+    assert.equal((await call("/api/register",{}, {username:"Test_Craft"})).status,401);
+    assert.equal((await call(users)).status,401);
+    for (const table of ["users","sessions","states","grants","audit"])
+        assert.equal(sql.prepare("SELECT count(*) n FROM " + table).get().n,0);
+    const rows = ["identity_config","limits"].flatMap(table => sql.prepare("SELECT * FROM " + table).all());
+    for (const secret of [keyFor(alice),alice,owner,"private-profile","fixture-access","fixture-refresh","fixture-code"])
+        assert.ok(!JSON.stringify([bindings,rows,[...denied.headers]]).includes(secret));
+    assert.ok(logs.every(mock => !mock.mock.callCount()));
+});
+
+test("owner testing permits verified administration and module access with existing CSRF checks",async () => {
+    await join();
+    release("owner_only");
+    const admin = await login(owner);
+    assert.equal(admin.owner,true);
+    assert.equal((await call("/api/register",admin,{username:"Imposter"})).status,403);
+    assert.equal((await call("/api/delete",admin,{})).status,403);
+    const target = await first(admin);
+    assert.equal((await mutate({...admin,csrf:""}, "approve",target)).status,403);
+    assert.equal((await mutate(admin,"approve",target)).status,200);
+    await grant(admin,"Viewer");
+    assert.equal((await first(admin)).grants.ncme,"Viewer");
+    assert.equal((await call("/api/modules/ncme/edit-check",admin,{module:"ncme"})).status,200);
+    assert.equal((await call("/api/modules/ncme/edit-check",admin,{module:"ncpa"})).status,403);
+    assert.equal((await call("/api/logout",admin,{})).status,200);
+    assert.equal((await call(me,admin)).status,401);
+});
+
+test("owner-only checks identity even for a current-scope non-owner cookie",async () => {
+    const ordinary = await login();
+    release("owner_only");
+    const hash = await digest(ordinary.cookie.split("=")[1]);
+    sql.prepare("UPDATE sessions SET digest=?").run(hash + ":owner_only:" + env.NCAM_VERSION.id);
+    for (const [path,body] of [[me],[users],["/api/register",{username:"Claim"}],
+        ["/api/modules/ncme"],["/api/delete",{}],["/api/admin/approve",{}]]) {
+        assert.equal((await call(path,ordinary,body,{"X-Discord-ID":owner})).status,401);
+    }
+    assert.equal(sql.prepare("SELECT count(*) n FROM users").get().n,0);
+});
+
+test("retired and legacy cookies cannot gain access across restrictions or a quiet round trip",async () => {
+    const pending = await join();
+    const admin = await login(owner);
+    const target = await first(admin);
+    const legacy = await login(bob);
+    sql.prepare("UPDATE sessions SET digest=? WHERE identity_key=?")
+        .run(await digest(legacy.cookie.split("=")[1]),keyFor(bob));
+    assert.equal((await call(me,legacy)).status,401);
+    release("owner_only");
+    for (const [path,body] of [[me],[users],["/api/register",{username:"Other"}],
+        ["/api/admin/delete",target],["/api/delete",{}],["/api/modules/ncme"],["/api/modules/ncme/edit-check",{module:"ncme"}]])
+        assert.equal((await call(path,pending,body)).status,401);
+    assert.equal((await call(users,admin)).status,401);
+    const freshOwner = await login(owner);
+    release("closed");
+    assert.equal((await call(users,freshOwner)).status,503);
+    assert.equal((await call(me,pending)).status,503);
+    assert.equal((await call("/api/modules/ncme",freshOwner)).status,503);
+    assert.equal((await call("/api/register",pending,{})).status,503);
+    release("public");
+    for (const stale of [freshOwner,pending,legacy])
+        assert.equal((await call(me,stale)).status,401);
+    const restored = await login();
+    assert.equal(restored.status,"Pending");
+    assert.equal((await call("/api/modules/ncme",restored)).status,403);
+    release("closed");
+    release("public"); // no request at all while closed
+    assert.equal((await call(me,restored)).status,401);
+});
+
+test("closed logout still requires origin, session and CSRF and removes only that session",async () => {
+    const ordinary = await login();
+    await login(owner);
+    release("closed");
+    for (const headers of [{Origin:"https://other.invalid"},{"X-NCAM-CSRF":"bad"},{"X-NCAM-Request":""}])
+        assert.equal((await call("/api/logout",ordinary,{},headers)).status,403);
+    const out = await call("/api/logout",ordinary,{});
+    assert.equal(out.status,200);
+    assert.match(out.headers.get("Set-Cookie"),/^__Host-ncam=; .*Max-Age=0/);
+    assert.equal((await call("/api/logout",ordinary,{})).status,401);
+    assert.equal(sql.prepare("SELECT count(*) n FROM sessions").get().n,1);
+});
+
+test("OAuth attempts cannot cross a version or mode boundary in either direction",async () => {
+    identity = owner;
+    for (const [from,to] of [["public","owner_only"],["owner_only","public"],
+        ["public","closed"],["owner_only","closed"],["public","public"]]) {
+        release(from);
+        const f = await begin();
+        release(to);
+        const failure = await call(f.path,f);
+        assert.equal(failure.headers.get("location"),origin + "/#signin-failed");
+        assert.match(failure.headers.get("set-cookie"),/Max-Age=0/);
+        assert.equal(cookie(failure),undefined);
+        release(from);
+        assert.equal(cookie(await call(f.path,f)),undefined);
+    }
+    const f = await begin();
+    env.NCAM_ACCESS_MODE = "owner_only"; // even a reused version ID cannot cross modes
+    assert.equal(cookie(await call(f.path,f)),undefined);
+    assert.equal(requests.length,0);
+    assert.equal(sql.prepare("SELECT count(*) n FROM sessions").get().n,0);
+    assert.equal(sql.prepare("SELECT count(*) n FROM states").get().n,0);
 });
