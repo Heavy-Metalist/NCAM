@@ -34,7 +34,7 @@ def prepare(root, *, module=False):
     source = feed(now)
     if module:
         # Keep the existing Iron Ingot fixture intact. Populate the other charts.
-        for i, name in enumerate(("diamond", "coal", "gold_ingot")):
+        for i, name in enumerate(("diamond", "coal", "copper_ingot")):
             key = "minecraft:" + name
             source["items"][key] = name
             for day, price in enumerate((16, 14, 17, 15, 11, 12, 14, 10, 13, 9, 8, 11, 7, 9)):

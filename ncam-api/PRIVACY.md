@@ -103,3 +103,7 @@ already applies to the supervised test.
   copies. Document how deletions survive a restore.
 - [ ] Update the public notice with verified decisions and obtain separate
   launch approval. This checklist makes no legal determination.
+
+## Municipal records
+
+Plot Editor stores Minecraft resident names independently of platform accounts. Authorized Plot Editor users can read assignments and history, including event times, property names and actor roles. The database retains an internal actor reference. Removing a resident, deleting a property or deleting an NCAM account does not erase this separate history. Retention duration is unresolved. Contact the operator for review or correction.

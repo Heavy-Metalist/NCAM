@@ -21,6 +21,17 @@ Keep the terminal open. To choose a browser yourself, add `--no-browser`.
 Press **Ctrl+C** to stop. Restarting creates a new database and resets all
 changes. A Node SQLite experimental warning on some releases is expected.
 
+## Optional published market data
+
+```powershell
+py -3 -B .\preview.py --live-market
+py -3 -B .\preview.py --live-market --terrain "$HOME\Downloads\2026-12-27_18.17.25_x-2624_z14048.zip"
+```
+
+**Synthetic preview** is the offline default. **Live · published snapshot** means the launcher downloaded the existing aggregate export once from https://heavy-metalist.github.io/NCAM/data/market.json. GitHub Pages receives that HTTPS request. No Settlers or Discord requests are made. The timestamp shows the actual age of the published data. The five-minute browser checks read the same temporary local copy. Restart to retrieve another snapshot.
+
+The launcher rejects redirects, oversized or invalid responses and stops on download failure. Retry or omit the flag for fixtures. Both modes use synthetic sign-in, a local in-memory database and the same protected market interface. CI never needs the live feed.
+
 ## Private Caeldun terrain
 
 Keep the original Xaero ZIP or PNG outside this checkout. From the extracted
@@ -30,7 +41,7 @@ NCAM project, run this instead of the plain launcher if the ZIP is in Downloads.
 py -3 -B .\preview.py --terrain "$HOME\Downloads\2026-12-27_18.17.25_x-2624_z14048.zip"
 ```
 
-Choose **Owner** or **CopperFox** and open **Plot Arrangement**. Use
+Choose **Owner** or **CopperFox** and open **Plot Editor**. Use
 **EmberQuill** for read-only inspection. The terrain is local to this run.
 Keep the preview on a trusted PC. Anyone who can reach the loopback preview
 can select a synthetic Owner and download the image. Never tunnel it or share
@@ -43,9 +54,9 @@ private screenshots. [Terrain replacement and bounds](ncam-api/NCPA.md).
    change their module permissions. No real Discord sign-in occurs.
 2. Use the sidebar to open **Market Exchange**. Use the menu button to
    collapse it on desktop or open it on mobile. Test the four charts, commodity table, trends
-   and calculator. The engine builds a synthetic snapshot at startup.
+   and calculator. Check the connection indicator for the selected data source.
    Refresh checks read that same snapshot until restart.
-3. Open **Plot Arrangement**. Right-drag across free chunks, then Shift +
+3. Open **Plot Editor**. Right-drag across free chunks, then Shift +
    right-drag to erase. On touch choose **Draft shape** and **Paint** or
    **Erase**. Use **Create property**, name it, choose a classification and
    save. Reload, select the property and open **Tools** to edit or delete.
@@ -86,3 +97,10 @@ the browser requested the authorized workspace. The second confirms the
 market script requested data. Failed asset requests also print a status.
 If navigation fails, report just these status lines, your browser and
 the address bar path. Never share cookies, headers or page source.
+
+### Residents
+
+Use Owner or CopperFox to select a private property and choose **Manage residents**.
+Add fictional usernames such as River_01 and Birch, then remove them individually.
+Check **Ownership history** as EmberQuill. The local preview gives each synthetic
+session a separate simulated client rate budget. Records last until shutdown.

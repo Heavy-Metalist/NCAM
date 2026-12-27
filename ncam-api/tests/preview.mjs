@@ -2,8 +2,8 @@ import {propertyPath,propertyLimit} from "../properties.mjs";
 // Test-only adapter. No Worker entry point imports this file.
 import {loadTerrain} from "./private-terrain.mjs";
 import {createServer} from "node:http";
-import {randomBytes} from "node:crypto";
-import {readFileSync} from "node:fs";
+import {createHash,randomBytes} from "node:crypto";
+import {existsSync,readFileSync} from "node:fs";
 import {join} from "node:path";
 import {database} from "./db.mjs";
 import {members} from "./members.mjs";
@@ -21,7 +21,9 @@ if (process.argv[3]) {
         process.exit(1);
     }
 }
-const snapshot = readFileSync(join(temp,"data","market.json"));
+const published = join(temp,"data","published.json");
+const live = existsSync(published);
+const snapshot = readFileSync(live ? published : join(temp,"data","market.json"));
 const market = buildMarket(join(temp,"market"));
 const localCookie = "ncam_preview_"+randomBytes(8).toString("hex");
 const accounts = ["Owner", ...members.map(([name]) => name), "New member"];
@@ -66,6 +68,15 @@ function asset(request) {
     const name = path.endsWith("/") ? path+"index.html" : path === "/privacy" ? "/privacy.html" : path;
     const file = name.startsWith("/market/") ? join(market,name.slice(8)) : new URL("../public"+name,import.meta.url);
     let body = readFileSync(file);
+    if (path === "/market/") {
+        const label = live ? "Live · published snapshot" : "Synthetic preview";
+        body = body.toString().replace(/(<div id="market-status" role="status">)([^<]+)<\/div>/,
+            '$1<strong>'+label+'</strong><br><span id="preview-state">$2</span></div>');
+    }
+    if (path === "/market/app.js") {
+        body = body.toString().replace('document.getElementById("market-status")',
+            'document.getElementById("preview-state")');
+    }
     if (path === "/") {
         const choices = accounts.map((name,i) => `<option value="${i}">${name}</option>`).join("");
         body = body.toString().replace('<section id="welcome" hidden>',
@@ -124,7 +135,11 @@ const server = createServer(async (req,res) => {
             if (req.headers[name]) headers.set(name,req.headers[name]);
         if (post) headers.set("Origin",origin);
         const token = readCookie({headers:new Headers({cookie:req.headers.cookie || ""})},localCookie);
-        if (token) headers.set("Cookie",sessionCookie+"="+token);
+        if (token) {
+            headers.set("Cookie",sessionCookie+"="+token);
+            // Simulate independent clients in the loopback preview. Never trust a forwarded IP.
+            headers.set("CF-Connecting-IP",createHash("sha256").update(token).digest("hex"));
+        }
         let body;
         if (post) {
             const chunks = [];

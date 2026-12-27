@@ -114,4 +114,53 @@ test("adjacent long labels yield to an inspected multiline box and return after 
     assert.ok(render(lower,160,-80).includes(lower.name+"Private"));
     assert.deepEqual(render(lower,20),[lower.name]);
     assert.deepEqual(render(lower,120,-500),["DepotPrivate"]);
+
+    const original=lower.name;
+    lower.occupied=1;
+    lower.residents=["Red_Fox"];
+    render(lower,180);
+    assert.deepEqual(boxes[0].lines,["Red_Fox","Taken private land"]);
+    lower.residents.push("MiXeD_Builder_02");
+    upper.occupied=1;
+    upper.residents=["North_Fox","North_Oak"];
+    render(lower);
+    assert.deepEqual(boxes[0].lines,[...lower.residents,"Taken private land"]);
+    assert.ok(!boxes.some(b=>b.lines.includes("North_Fox")));
+    render(upper,180);
+    assert.deepEqual(boxes[0].lines,[...upper.residents,"Taken private land"]);
+    lower.residents.pop();
+    render(lower);
+    assert.deepEqual(boxes[0].lines,["Red_Fox","Taken private land"]);
+    lower.residents.pop();
+    assert.equal(render(lower)[0],original+"Taken private land");
+    lower.occupied=0;
+    assert.equal(render(lower)[0],original+"Private");
+    assert.equal(lower.name,original);
+    lower.residents=Array.from({length:20},(_,i)=>"Builder_"+i);
+    for(const kind of ["private","government","industrial","public","harbor","landmark"]) {
+        lower.kind=kind;
+        assert.ok(render(lower)[0].startsWith(original));
+    }
+    lower.kind="private";
+    lower.occupied=1;
+    render(lower,180);
+    assert.ok(boxes[0].lines.includes("+14 more"));
+    assert.equal(lower.residents.length,20);
+});
+
+test("NCPE zoom out ignores pointer and restores the terrain overview",()=>{
+    const home={x:-2216,z:14456,scale:0.5}, view={x:-2100,z:14300,scale:2};
+    const next=zoom(view,90,120,0.5,home.scale,home);
+    assert.deepEqual(next,zoom(view,-30,50,0.5,home.scale,home));
+    assert.ok(next.x>home.x && next.x<view.x && next.z<home.z && next.z>view.z);
+    assert.deepEqual(zoom(next,20,30,0.5,home.scale,home),home);
+    assert.deepEqual(zoom(view,45,50,2,home.scale,home),zoom(view,45,50,2));
+});
+
+import {readFileSync} from "node:fs";
+import {createHash} from "node:crypto";
+test("NCPE serves the approved map PNG byte for byte",()=>{
+    const bytes=readFileSync(new URL("../public/ncpe-logo.png",import.meta.url));
+    assert.equal(createHash("sha1").update("blob "+bytes.length+"\0").update(bytes).digest("hex"),
+        "54d98f954b76a74fafa4b4f7e0c824fb555125dc");
 });

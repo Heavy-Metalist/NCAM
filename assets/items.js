@@ -73,7 +73,7 @@ const commodityIcons = new Map([
     ["fruit", "9e53b5", "melon_slice#red grapes"],
     ["fruit", "c4da67", "melon_slice#white grapes"],
     ["food", "da9144", "bread|baked_potato|potato|cookie|pumpkin_pie"],
-    ["food", "b95d38", "cooked_beef|cooked_porkchop|cooked_chicken|rotten_flesh|leather"],
+    ["food", "b95d38", "cooked_beef|cooked_mutton|cooked_porkchop|cooked_chicken|rotten_flesh|leather"],
     ["food", "ef8183", "beef|porkchop"],
     ["food", "ffbd42", "popped_chorus_fruit#cheese|honeycomb"],
     ["food", "f4e3bf", "cake|brown_egg"],

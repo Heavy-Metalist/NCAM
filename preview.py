@@ -1,5 +1,6 @@
 """Start the loopback-only NCAM sandbox. Requires Python 3 and Node.js 24."""
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -12,6 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "tests"))
 from browser_ci import prepare
+from market_input import MAX_MARKET_BYTES, read_json
+from market_engine import validate_aggregate_bounds
 
 
 def terrain_path(source, directory):
@@ -41,16 +44,42 @@ def terrain_path(source, directory):
         return target
 
 
+def prepare_preview(directory, node, live_market=False):
+    if not live_market:
+        prepare(directory, module=True)
+        return
+    target = directory / "data" / "published.json"
+    target.parent.mkdir(parents=True)
+    downloader = ROOT / "ncam-api" / "tests" / "published-market.mjs"
+    subprocess.run([node, str(downloader), str(target)], check=True, timeout=22,
+                   env={**os.environ, "NODE_USE_ENV_PROXY": "1"})
+    # Reject duplicate keys and unsafe aggregate numbers before starting the server.
+    market = read_json(target, MAX_MARKET_BYTES)
+    validate_aggregate_bounds(market)
+    if set(market) != {"version", "source", "generated", "currency", "reference_quantity",
+                       "valuation_days", "methodology", "summary", "items", "history",
+                       "period_valuations", "listing_averages", "trends"}:
+        raise ValueError("Unexpected export schema")
+    print(f"Live published snapshot loaded ({len(market['items'])} commodities). Restart to update.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--live-market", action="store_true",
+                        help="Download the published NCME aggregate snapshot once at startup")
     parser.add_argument("--terrain", type=Path, help="Private Caeldun PNG or single-image ZIP outside this repository")
     args = parser.parse_args()
     node = shutil.which("node")
     if not node or int(subprocess.check_output([node, "-p", "process.versions.node.split('.')[0]"])) < 24:
         parser.error("Install Node.js 24 LTS and reopen PowerShell.")
     with tempfile.TemporaryDirectory(prefix="ncam-") as directory:
-        prepare(Path(directory), module=True)
+        try:
+            prepare_preview(Path(directory), node, args.live_market)
+        except (ValueError, OSError, subprocess.SubprocessError, RecursionError):
+            if not args.live_market:
+                raise
+            parser.error("Published NCME snapshot unavailable or invalid. Retry or omit --live-market for synthetic data.")
         script = ROOT / "ncam-api" / "tests" / "preview.mjs"
         command = [node, str(script), directory]
         if args.terrain:

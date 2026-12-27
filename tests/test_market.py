@@ -212,5 +212,29 @@ class MarketTests(unittest.TestCase):
         self.assertNotEqual(before.pop("listing_averages"), after.pop("listing_averages"))
         self.assertEqual(before, after)
 
+    def test_reviewed_custom_names_preserve_ids_and_do_not_guess_variants(self):
+        from market_input import public_item, PUBLIC_ITEMS
+        cider = "minecraft:potion#apple cider"
+        self.assertEqual(public_item(cider), (cider, "Apple Cider"))
+        key = "minecraft:potion#fixture_variant"
+        stable, placeholder = public_item(key)
+        self.assertTrue(placeholder.startswith("Custom item "))
+        self.assertNotEqual(public_item(key.upper())[0], stable)
+        with patch.dict(PUBLIC_ITEMS, {stable: "Reviewed fixture"}):
+            self.assertEqual(public_item(key), (stable, "Reviewed fixture"))
+            self.assertNotEqual(public_item(key+"2")[1], "Reviewed fixture")
+
+    def test_hidden_commodity_keeps_history_and_totals_but_not_rankings(self):
+        source = feed()
+        source["trades"].append([NOW//1000, "mod:item1", 1, "s", 128, 9, SECRET])
+        data = validate_market(source, NOW)
+        periods = engine.build_period_valuations(data)
+        values = engine.build_market_valuations(data, periods)
+        ranks = engine.build_market_trends(periods, values)
+        self.assertEqual([x["id"] for x in ranks["most_traded"]], [IRON])
+        hidden = next(x for x in values if x["id"]!=IRON and x["transactions_7d"])
+        self.assertEqual(hidden["volume_7d"],128)
+        self.assertTrue(engine.build_price_history(data)[hidden["id"]])
+
     def test_currency_calculations(self):
         engine.test_calculations()

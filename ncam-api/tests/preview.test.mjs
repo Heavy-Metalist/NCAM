@@ -10,10 +10,11 @@ import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {createInterface} from "node:readline";
 
-test("local preview isolates cookies, fixtures, role checks and login origin",{timeout:15000},async t => {
+for (const published of [false,true]) test("local preview isolates cookies, role checks and login origin with "+(published ? "mock published data" : "fixtures"),{timeout:15000},async t => {
     const dir = mkdtempSync(join(tmpdir(),"ncam-test-"));
     mkdirSync(join(dir,"data"));
     writeFileSync(join(dir,"data","market.json"),'{"fixture":true}');
+    if (published) writeFileSync(join(dir,"data","published.json"),'{"mockPublished":true}');
     const script = fileURLToPath(new URL("./preview.mjs",import.meta.url));
     const file = join(dir,"map_x-2624_z14048.png");
     const wrong = join(dir,"map_x-2623_z14048.png");
@@ -77,10 +78,11 @@ test("local preview isolates cookies, fixtures, role checks and login origin",{t
         assert.equal(page.status,200);
         const html = await page.text();
         assert.match(html,/data-tab="history"[\s\S]*data-tab="items"[\s\S]*data-tab="trending"/);
+        assert.ok(html.includes(published ? "Live · published snapshot" : "Synthetic preview"));
         assert.match(html,/<canvas /);
         assert.match(html,/id="market-table-body"/);
         assert.doesNotMatch(html,/Connect with Discord|id="(?:admin|welcome|username|greeting|login)"/);
     }
-    assert.deepEqual(await (await get("market/data/market.json",member)).json(),{fixture:true});
+    assert.deepEqual(await (await get("market/data/market.json",member)).json(),published ? {mockPublished:true} : {fixture:true});
     assert.equal((await (await get("api/admin/users",owner)).json()).registered,6);
 });

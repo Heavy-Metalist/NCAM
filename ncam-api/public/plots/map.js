@@ -1,6 +1,6 @@
 import {workspace} from "/workspace.js";
 import {terrain as area} from "./terrain.js";
-import {classification,kinds,validPropertyName} from "./land.js";
+import {classification,kinds,validPropertyName,generatedResidence,validResident} from "./land.js";
 import {labels} from "./labels.js";
 import {stroke,fit,inside,chunk,locate,outline,size,zoom} from "./geometry.js";
 
@@ -130,6 +130,181 @@ function summary(count) {
     return count+" chunk"+(count===1 ? "" : "s")+" · "+count*size*size+" blocks²";
 }
 
+const directory = $("#directory");
+const entries = $("#entries");
+const username = $("#resident");
+function showResidents() {
+    $("#people").hidden = !inspected;
+    $("#manage").hidden = !editor || inspected?.kind!=="private";
+    $("#assigned").textContent = inspected?.residents.join(", ") || "No residents assigned";
+}
+
+function entry(text) {
+    const row = document.createElement("li");
+    row.textContent = text;
+    entries.append(row);
+    return row;
+}
+function listResidents() {
+    entries.replaceChildren();
+    for (const name of inspected.residents) {
+        const row = entry(name);
+        row.className = "entry";
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "danger";
+        remove.textContent = "Remove";
+        remove.setAttribute("aria-label","Remove "+name);
+        remove.onclick = () => changeResident("remove",name);
+        row.append(remove);
+    }
+    if (!inspected.residents.length) entry("No residents assigned");
+}
+
+async function changeResident(action,name) {
+    if (busy || !editor || inspected?.kind!=="private") return;
+    if (!validResident(name)) {
+        $("#notice").textContent = "Check the Minecraft username.";
+        return;
+    }
+    if (action==="assign" && inspected.residents.some(n=>n.toLowerCase()===name.toLowerCase())) {
+        $("#notice").textContent = "This resident is already assigned.";
+        return;
+    }
+    const {id,revision} = inspected;
+    busy = true;
+    $("#notice").textContent = "Saving…";
+    $("#assignment").inert = entries.inert = true;
+    try {
+        await request(endpoint,{action,id,revision,username:name});
+        await refresh();
+        inspected = records.find(p=>p.id===id);
+        sync();
+        if (!inspected) return directory.close();
+        username.value = "";
+        listResidents();
+        $("#notice").textContent = "";
+    } catch (error) {
+        $("#notice").textContent = "Could not confirm the change. Reload before retrying.";
+    } finally {
+        busy = false;
+        $("#assignment").inert = entries.inert = false;
+        if (directory.open) username.focus();
+    }
+}
+
+let pageToken = 0;
+async function loadHistory(id,before) {
+    const token = ++pageToken;
+    $("#older").hidden = true;
+    $("#notice").textContent = "Loading…";
+    try {
+        const path = "/api/ncpa/history/"+id+(before ? "/"+before : "");
+        const {events,next} = await request(path);
+        if (!directory.open || token!==pageToken) return;
+        for (const event of events) {
+            const row = entry(event.username+" · "+(event.event==="assign" ? "Assigned" : "Removed"));
+            const time = new Date(event.occurred*1000).toISOString().slice(0,19).replace("T"," ");
+            const details = document.createElement("small");
+            details.textContent = event.property_name+" · "+time+" UTC · "+event.actor+" · "+event.source;
+            row.append(details);
+        }
+        $("#notice").textContent = entries.childElementCount ? "" : "No assignment history.";
+        $("#older").hidden = !next;
+        $("#older").onclick = () => loadHistory(id,next);
+    } catch {
+        if (token===pageToken) $("#notice").textContent = "History unavailable.";
+    }
+}
+
+const searchForm=$("#archive-search"), query=$("#archive-query");
+const previous=$("#prev-page"), nextPage=$("#next-page"), backToArchive=$("#return-archive");
+let cursors,term;
+function archiveControls(listing,detail=false) {
+    searchForm.hidden=!listing;
+    previous.hidden=nextPage.hidden=true;
+    backToArchive.hidden=!detail;
+}
+async function archivePage() {
+    const token=++pageToken;
+    archiveControls(true);
+    $("#directory-title").textContent="Property Archive";
+    $("#parcel").textContent="Deleted properties with ownership history";
+    $("#assignment").hidden=$("#older").hidden=true;
+    $("#notice").textContent="Loading…";
+    entries.replaceChildren();
+    query.value=term;
+    query.focus();
+    try {
+        const {items,next}=await request("/api/ncpa/archive",{query:term,before:cursors.at(-1)});
+        if (!directory.open || token!==pageToken) return;
+        for (const {id,name} of items) {
+            const button=document.createElement("button");
+            button.className="archive-link";
+            button.textContent=name;
+            const key=document.createElement("small");
+            key.textContent=id;
+            button.append(key);
+            entry("").append(button);
+            button.onclick=()=>{
+                archiveControls(false,true);
+                $("#directory-title").textContent="Ownership history";
+                $("#parcel").textContent=name+" · "+id;
+                entries.replaceChildren();
+                backToArchive.focus();
+                loadHistory(id);
+            };
+        }
+        $("#notice").textContent=items.length ? "" : "No matching archived properties.";
+        nextPage.hidden=!next;
+        nextPage.onclick=()=>{ cursors.push(next); archivePage(); };
+    } catch {
+        if (token!==pageToken) return;
+        $("#notice").textContent="Archive unavailable. Search again to retry.";
+    }
+    previous.hidden=cursors.length===1;
+}
+previous.onclick=()=>{ cursors.pop(); archivePage(); };
+backToArchive.onclick=archivePage;
+searchForm.onsubmit=event=>{
+    event.preventDefault();
+    term=query.value;
+    cursors=[null];
+    archivePage();
+};
+$("#archive").onclick=()=>{
+    if (busy) return;
+    cursors=[null];
+    term="";
+    directory.showModal();
+    archivePage();
+};
+
+function openDirectory(manage) {
+    if (!inspected || busy || (manage && (!editor || inspected.kind!=="private"))) return;
+    archiveControls(false);
+    pageToken++;
+    $("#directory-title").textContent = manage ? "Manage residents" : "Ownership history";
+    $("#parcel").textContent = inspected.name;
+    $("#notice").textContent = username.value = "";
+    $("#assignment").hidden = !manage;
+    $("#older").hidden = true;
+    entries.replaceChildren();
+    directory.showModal();
+    if (manage) {
+        listResidents();
+        username.focus();
+    } else loadHistory(inspected.id);
+}
+$("#assignment").onsubmit = event => {
+    event.preventDefault();
+    changeResident("assign",username.value);
+};
+$("#manage").onclick = () => openDirectory(true);
+$("#timeline").onclick = () => openDirectory(false);
+$("#done").onclick = () => { if (!busy) directory.close(); };
+directory.oncancel = event => { if (busy) event.preventDefault(); };
+
 function sync() {
     $("#inspect").setAttribute("aria-pressed",String(!drafting));
     $("#draft").setAttribute("aria-pressed",String(drafting));
@@ -145,6 +320,7 @@ function sync() {
         ? (editing ? editing.name+" · " : "")+(brush ? "Drag to "+(brush==="add" ? "paint" : "erase")+". Tap the tool again to pan."
             : "Right-drag to paint. Hold Shift to erase. Use Paint or Erase on touch.")
         : "Click to inspect. Drag to pan. Open Tools or right-click for actions.";
+    showResidents();
     $("#result").textContent = drafting ? summary(cells.size) : inspected
         ? [inspected.name,classification(inspected)[0],summary(inspected.chunks.length)].join("\n")
         : selected ? "Chunk "+selected.join(", ")+" · 256 blocks²\nUnclassified / wilderness" : "No chunk selected";
@@ -249,9 +425,31 @@ for (const [kind,[title]] of Object.entries(kinds)) {
         $("#kind").add(new Option(taken,"taken"));
     }
 }
-$("#kind").onchange = () => {
-    $("#hint").textContent = $("#kind").value==="landmark" ? "Churches, parks, monuments and cultural sites." : "";
-};
+const initialResidents = $("#initial-residents");
+function addResidentField(first=false) {
+    const row=document.createElement("div");
+    row.className="entry";
+    const field=document.createElement("input");
+    field.autocomplete="off";
+    field.autocapitalize="none";
+    field.spellcheck=false;
+    field.required=true;
+    field.pattern="[A-Za-z0-9_]{3,16}";
+    field.placeholder="Minecraft username";
+    row.append(field);
+    if (first) field.id="first-resident";
+    else {
+        field.setAttribute("aria-label","Additional Minecraft username");
+        const remove=document.createElement("button");
+        remove.type="button";
+        remove.textContent="Remove";
+        remove.onclick=()=>{ row.remove(); $("#another").focus(); };
+        row.append(remove);
+    }
+    initialResidents.append(row);
+    if (!first) field.focus();
+}
+$("#another").onclick=()=>addResidentField();
 function form(property=null,action="create",focus="name") {
     if (!editor || busy || dialog.open) return;
     const deleting = action==="delete";
@@ -259,18 +457,43 @@ function form(property=null,action="create",focus="name") {
     $("#failure").textContent = "";
 
     $("#fields").hidden = deleting;
-    $("#name").disabled = deleting;
     $("#name").value = property?.name || "";
     $("#kind").value = property?.occupied ? "taken" : property?.kind || "private";
-    $("#kind").onchange();
+    $("#kind").disabled = !!property?.residents.length;
+    initialResidents.replaceChildren();
+    const creatingResidence = () => action==="create" && $("#kind").value==="taken";
+    function syncClassification() {
+        const residence=creatingResidence();
+        $("#failure").textContent="";
+        $("#named").hidden=residence;
+        $("#name").disabled=deleting || residence;
+        $("#name").required=!deleting && !residence;
+        $("#household").hidden=!residence;
+        if (residence && !initialResidents.childElementCount) addResidentField(true);
+        for (const input of initialResidents.querySelectorAll("input")) {
+            input.disabled=!residence;
+            input.required=residence;
+        }
+        $("#hint").textContent = $("#kind").value==="landmark" ? "Churches, parks, monuments and cultural sites." : "";
+    }
+    const kindSelect=$("#kind");
+    kindSelect.oninput=kindSelect.onchange=syncClassification;
+    syncClassification();
     $("#heading").textContent = deleting ? "Delete property?" : property ? "Edit property" : "Create property";
     $("#summary").textContent = deleting ? property.name+" · "+summary(chunks.length)+"\nThis permanently removes the property and releases its chunks." : summary(chunks.length);
     $("#confirm").className = deleting ? "danger" : "primary";
     $("#confirm").textContent = deleting ? "Delete property" : "Save";
-    $("form").onsubmit = async event => {
+    // Native validation normally runs before submit. Reconcile restored or
+    // silently changed select values first, then validate the active fields.
+    const propertyForm=dialog.querySelector("form");
+    propertyForm.noValidate=true;
+    propertyForm.onsubmit = async event => {
         event.preventDefault();
         if (busy) return;
-        if (!deleting && !validPropertyName($("#name").value)) {
+        syncClassification();
+        if (!propertyForm.reportValidity()) return;
+        const keepNumber = generatedResidence(property?.name) && property.name===$("#name").value;
+        if (!deleting && !creatingResidence() && !keepNumber && !validPropertyName($("#name").value)) {
             $("#failure").textContent = "Use 1–64 characters with a letter or number, no markup or outer spaces.";
             $("#name").focus();
             return;
@@ -280,7 +503,16 @@ function form(property=null,action="create",focus="name") {
         if (!deleting) {
             const choice = $("#kind").value;
             const kind = choice==="taken" ? "private" : choice;
-            Object.assign(body,{name:$("#name").value,kind,chunks});
+            Object.assign(body,{kind,chunks});
+            if (creatingResidence()) {
+                const names=Array.from(initialResidents.querySelectorAll("input"),field=>field.value);
+                if (!names.length || !names.every(validResident) ||
+                        new Set(names.map(n=>n.toLowerCase())).size!==names.length) {
+                    $("#failure").textContent="Enter distinct Minecraft usernames of 3–16 letters, numbers or underscores.";
+                    return;
+                }
+                body.residents=names;
+            } else body.name=$("#name").value;
             if (kind==="private") body.occupied = choice==="taken";
         }
         busy = $("#confirm").disabled = $("#back").disabled = true;
@@ -334,11 +566,13 @@ function tools(point,x,y,trigger) {
     } else if (property) {
         if (editor) {
             item("Rename property",()=>form(property,"update"));
-            item("Change plot type",()=>form(property,"update","kind"));
+            if (!property.residents.length) item("Change plot type",()=>form(property,"update","kind"));
             item("Edit boundaries",()=>begin(property));
         }
         item("Property details",()=>inspect(key));
-        if (editor) item("Delete property",()=>form(property,"delete"));
+        if (editor && property.kind==="private") item("Manage residents",()=>{ inspect(key); openDirectory(true); });
+        item("Ownership history",()=>{ inspect(key); openDirectory(false); });
+        if (editor && !property.residents.length) item("Delete property",()=>form(property,"delete"));
     } else {
         if (editor) {
             item("Create property",()=>{begin(null,[key]); form();});
@@ -366,7 +600,7 @@ document.addEventListener("pointerdown",event=>{
 });
 window.addEventListener("resize",closeMenu);
 document.addEventListener("keydown",event=>{
-    if (dialog.open) return;
+    if (dialog.open || directory.open) return;
     if (event.key==="Escape") {
         if (!menu.hidden) closeMenu();
         else if (drafting) { drag=null; reset(); }
@@ -380,7 +614,9 @@ document.addEventListener("keydown",event=>{
 
 function magnify(factor,x=0,y=0) {
     autoFit = false;
-    view = zoom(view,x,y,factor,fit(area,width,height).scale);
+    const overview = fit(area,width,height);
+    view = zoom(view,x,y,factor,overview.scale,overview);
+    autoFit = view.scale===overview.scale;
     pointer(x,y);
 }
 function offset(event) {

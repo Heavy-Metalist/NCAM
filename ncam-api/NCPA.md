@@ -1,8 +1,8 @@
-# New Constance Plot Arrangement
+# New Constance Plot Editor
 
-## Step 33.2 · New Constance Municipality, Tirwenn
+## Step 34 · New Constance Municipality, Tirwenn
 
-Open **Plot Arrangement**. The map uses Caeldun world coordinates. The export
+Open **Plot Editor**. The map uses Caeldun world coordinates. The export
 is a working extent and makes no claim about municipal jurisdiction.
 
 | Task | Mouse | Touch or keyboard |
@@ -28,7 +28,7 @@ Inspection always shows the full name. Unclassified land is the absence of
 a property. Owners and Editors can choose **Private** (#E87924) or
 **Taken private land** (#BF6666) when creating or changing a plot.
 Both store the private classification. The separate occupancy flag is
-manual and has no resident identity. Shift + right-drag without a selection
+set manually on unassigned parcels and maintained automatically for resident changes. Shift + right-drag without a selection
 does nothing. No automatic reclassification or reclamation occurs. Landmarks include churches, parks, monuments and
 cultural sites. Use fictional names and no personal information in previews.
 
@@ -40,7 +40,7 @@ CI uses generated images and synthetic properties. Keep private maps and
 screenshots off GitHub.
 
 Review [0002_properties.sql](migrations/0002_properties.sql) and [0003_private_reclamation.sql](migrations/0003_private_reclamation.sql)
-in order after 0001. Existing properties start without a reclamation hold.
+and [0004_residents.sql](migrations/0004_residents.sql) in order after 0001. Existing properties start without a reclamation hold.
 Rehearse on an isolated local database with the existing Wrangler setup:
 
 ```sh
@@ -55,8 +55,7 @@ this step.
 
 The Worker checks Viewer access on the assets and GET /api/ncpa/properties.
 POST requires the live Editor capability or owner access, same origin and
-CSRF. Only this endpoint accepts up to 64 KiB. No actor, resident or custom
-colour is stored. Only private land accepts a boolean occupied flag.
+CSRF. Only this endpoint accepts up to 64 KiB. Assignment events record a server-derived actor reference. No custom colour is stored. Only private land accepts a boolean occupied flag.
 Omitting it preserves existing private occupancy or defaults to false on creation. Names are limited to 64 characters and may include underscores, forward
 slashes, apostrophes and semicolons. Use at least one letter or number.
 Outer whitespace, control characters and markup are rejected.
@@ -94,7 +93,7 @@ or importing any guild records.
   policies or permission to collect, cache or redistribute tiles. No reusable
   licence or approved integration contract was identified in the page.
   Ordinary navigation to the original public page is the only option
-  proposed today. NCPA makes no Atlas requests and keeps NCAM's CSP intact.
+  proposed today. NCPE makes no Atlas requests and keeps NCAM's CSP intact.
 - Before a live adapter, obtain explicit authorization from the relevant
   operators for the specific terrain and territory sources, attribution,
   audience, caching, refresh limits and withdrawal. Verify projection and
@@ -152,22 +151,9 @@ Future work outside this migration:
 
 1. Keep any independently sourced territory masks separate from parcel records.
    Validate future territory policies server-side before accepting changes.
-2. Future resident assignments must use a dedicated Minecraft username field
-   separate from the property name. Preserve original spelling and case,
-   including underscores. Use case-insensitive exact comparison against
-   verified Herald usernames. Never infer identity from a property label. Keep dated assignment events
-   and actor/reason metadata under an approved retention policy. Require a
-   fresh server-side Editor check and atomic revision check for every change.
-3. Steps 34–35 will link a taken parcel to an assigned Minecraft resident.
-   Only a verified, complete and current Herald roster may establish a
-   departure. Failed, partial, unverified or stale data must leave assignments
-   untouched. Manual markers alone cannot establish an absent resident.
-4. On verified departure, atomically archive the assignment in ownership
-   history, end the active assignment, increment the revision, clear occupancy
-   and set `reclamation_required=1`. Keep the land orange **Private**.
-   Never convert it to public land automatically. Require manual reclamation
-   before reassignment. Ordinary updates and deletes cannot bypass the hold.
-   No roster processing, assignments, history or reclamation actions run yet.
+2. Apply [0004](migrations/0004_residents.sql) after 0003 before running the new API. Existing manual markers remain unchanged. Owners and Editors can open Manage residents on private parcels. Use individual Minecraft usernames, independent of NCAM accounts and property names. Identity matches exactly ignoring ASCII case. Removing the last resident manually leaves orange Private. Resolve all assignments before reclassification or deletion.
+3. Viewers can inspect residents and open Ownership history. The guarded event insert also changes membership, occupancy and revision via triggers in one statement. Read historical events after deletion with the original ID at `GET /api/ncpa/history/{id}` using the same authenticated module request headers. Append `/{next}` for older pages. Determine retention before real use.
+4. Future Step 35 must use only a verified complete current Herald roster. Never infer identity from labels or manual markers. Failed, partial or stale imports must leave records unchanged. Remove only the departed username. Extend the removal trigger to set reclamation_required atomically on final Herald removal only. Keep remaining households red, otherwise leave orange Private until manual reclamation. Never convert to public land. No synchronization is enabled.
 
 ## Local review
 
@@ -175,3 +161,30 @@ Run `PLOT_SCREENSHOTS=1 python3 tests/browser_ci.py` from the repository root
 using Node 24, Python and Chrome. The loopback harness uses synthetic accounts,
 the real Worker router and local fixtures. No production sign-in is needed.
 See the [desktop](screenshots/plots-1280.png) and [mobile](screenshots/plots-360.png) captures. They use a synthetic four-colour test image.
+
+## Property Archive
+
+Apply 0005_property_archive.sql after 0004. The inspector's **Property Archive** lists deleted parcels with retained events for all authorized NCPE roles. Choose a result to read its existing timeline. Search matches part of a name (ASCII case insensitive) or stable ID (case sensitive). Ten results per page. The read-only POST /api/ncpa/archive uses the session and CSRF header and keeps queries out of URLs.
+
+The deletion trigger records only parcel metadata and captures renames after the last resident event. Earlier deletions use the last known event name. Backfilled entries follow last-event order because deletion times were not recorded. History remains separate. Include the index in any future retention cleanup.
+
+### Map labels
+
+Taken private land uses the assigned Minecraft names on separate lines.
+Beyond six names the label shows a count of the remainder. Select the property
+for label priority and read the complete list in the inspector. Property names
+remain independent of occupants and are used again after the last removal.
+
+### Creating a residence
+
+Apply `0006_residence_sequence.sql` after 0005 before serving the updated Worker.
+Choose **Taken private land** during creation. Enter at least one Minecraft
+username, use **Add resident** for additional occupants and save. This creates
+a numbered residence and the initial manual assignment events in a single
+D1 batch. The singleton counter advances on successful creation and survives
+renaming and deletion. Keep it with the property database during recovery.
+Each assignment advances the revision. Clients reload the committed parcel.
+
+**Rename property** allows an ordinary custom name. Generated numbers are
+reserved for the allocator. Later resident changes never rewrite that name.
+Legacy parcels and existing reclassification controls remain available.

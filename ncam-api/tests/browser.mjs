@@ -4,7 +4,7 @@ import {buildMarket} from "../build-market.mjs";
 import {identityContext} from "../identity.mjs";
 // Run from tests/browser_ci.py. Only the test adapter maps loopback to the Worker's origin.
 import assert from "node:assert/strict";
-import {randomBytes} from "node:crypto";
+import {createHash,randomBytes} from "node:crypto";
 import {readFileSync,writeFileSync} from "node:fs";
 import {createServer} from "node:http";
 import {setTimeout as delay} from "node:timers/promises";
@@ -83,12 +83,13 @@ let reveals = 0;
 const server = createServer(async (req,res) => {
     if (req.url === "/api/delete") deletions++;
     const headers = new Headers(req.headers);
+    if (sessionCookie) headers.set("CF-Connecting-IP",createHash("sha256").update(sessionCookie).digest("hex"));
     if (headers.get("origin") === site) headers.set("origin",origin);
     if (req.url === "/api/privacy/contact") {
         reveals++;
         assert.ok(!headers.has("cookie") && !headers.has("x-ncam-csrf"));
     }
-    if (sessionCookie && (req.url.startsWith("/api/") || req.url.startsWith("/market/") || req.url.startsWith("/plots/") || req.url.startsWith("/trading/")) && req.url !== "/api/privacy/contact")
+    if (sessionCookie && (req.url === "/ncpe-logo.png" || req.url.startsWith("/api/") || req.url.startsWith("/market/") || req.url.startsWith("/plots/") || req.url.startsWith("/trading/")) && req.url !== "/api/privacy/contact")
         headers.set("Cookie",sessionCookie);
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -187,6 +188,7 @@ try {
         assert.ok(await evaluate(width < 801 ? "document.body.classList.contains('drawer')" : "document.body.classList.contains('compact')"));
         assert.ok(await evaluate("!document.querySelector('#member-account') && !document.querySelector('#erase')"));
         await waitFor("document.querySelector('#rail .ncme-logo')?.naturalWidth > 0 && document.querySelector('#rail .ncme-logo').width === 28");
+        await waitFor("document.querySelector('#rail .ncpa-logo')?.naturalWidth === 1254 && document.querySelector('#rail .ncpa-logo').width === 28");
         await waitFor("document.querySelector('#rail .nctc-logo')?.naturalWidth === 1024");
         assert.ok(await evaluate("document.querySelector('#rail .nctc-logo').offsetWidth === 28"));
         if (width === 360 && process.env.NCAM_SCREENSHOTS) {
@@ -278,6 +280,7 @@ try {
             }
             const expected = ids.filter((_,i) => mask & (1<<i));
             await command("Page.navigate",{url:site + "/"});
+            if (expected.includes("ncpa")) await waitFor("document.querySelector('#modules .ncpa-logo')?.naturalWidth === 1254 && document.querySelector('#modules .ncpa-logo').width === 56");
             await waitFor("document.querySelector('.member-home') && document.querySelectorAll('#modules button').length === "+expected.length);
             assert.equal(await evaluate("Array.from(document.querySelectorAll('#modules button'),b=>b.dataset.module).join()"),expected.join());
             assert.equal(await evaluate("document.querySelector('#account h1').textContent"),"Welcome, MixedGrants.");
@@ -449,7 +452,11 @@ try {
         await tap("#confirm");
         assert.ok(await evaluate("document.querySelector('dialog').open && !!document.querySelector('#failure').textContent"));
         const longName = "King's_House/West;".padEnd(64,"W");
+        await submit(longName,"private");
+        await tap("#tools");
+        await evaluate("Array.from(document.querySelectorAll('#menu button')).find(b=>b.textContent==='Change plot type').click()");
         await submit(longName,"taken");
+        await waitFor("document.querySelector('#result').textContent.includes('Taken private land')");
         // Verify actual canvas text and screen-space type at maximum zoom.
         await evaluate(`(() => {
             const ctx = document.querySelector("canvas").getContext("2d");
@@ -475,10 +482,25 @@ try {
         assert.equal(await evaluate("document.querySelector('#kind').value"),"taken");
         await submit("West House","private");
         assert.ok((await result()).includes("Private"));
+        await tap("#manage");
+        for (const name of ["River_01","Oak"]) {
+            await evaluate("document.querySelector('#resident').value='"+name+"'");
+            await tap("#assignment button");
+            await waitFor("document.querySelector('#assigned').textContent.includes('"+name+"')");
+        }
+        for (const count of [1,0]) {
+            await tap("#entries button");
+            await waitFor("document.querySelectorAll('#entries button').length==="+count);
+        }
+        await tap("#done");
+        await tap("#timeline");
+        await waitFor("document.querySelector('#entries').children.length===4");
+        await tap("#done");
         await tool("Rename property");
         await submit("Civic Park","landmark");
         await tool("Edit boundaries");
-        await key("ArrowUp");
+        // Minimum zoom now restores the overview. The draft already extends north.
+        await key("ArrowDown");
         await key("Enter");
         await tap("#save");
         await submit("Civic Park","landmark");
@@ -501,6 +523,36 @@ try {
         await tool("Delete property");
         await tap("#confirm");
         await waitFor("document.querySelector('#result').textContent==='No chunk selected' && !document.querySelector('dialog').open");
+        await tap("#archive");
+        await waitFor("document.querySelector('.archive-link')?.textContent.includes('Civic Park')");
+        await evaluate("document.querySelector('#archive-query').value='civic'");
+        await tap("#archive-search button");
+        await waitFor("!!document.querySelector('.archive-link')");
+        await tap(".archive-link");
+        await waitFor("document.querySelector('#entries').children.length===4 && document.querySelector('#assignment').hidden");
+        await tap("#return-archive");
+        await waitFor("!!document.querySelector('.archive-link') && document.querySelector('#archive-query').value==='civic'");
+        await tap("#done");
+        await tap("#home");
+        await tap("#draft");
+        await key("Enter");
+        await tap("#save");
+        await evaluate("document.querySelector('#kind').value='taken';document.querySelector('#kind').dispatchEvent(new Event('change'))");
+        assert.ok(await evaluate("document.querySelector('#name').disabled && !document.querySelector('#first-resident').checkValidity()"));
+        await evaluate("document.querySelector('#first-resident').value='River_01'");
+        await tap("#another");
+        await evaluate("document.querySelector('#initial-residents .entry:last-child input').value='river_01'");
+        await tap("#confirm");
+        assert.ok(await evaluate("document.querySelector('#failure').textContent.includes('distinct')"));
+        await evaluate("document.querySelector('#initial-residents .entry:last-child input').value='Birch'");
+        await tap("#confirm");
+        await waitFor("document.querySelector('#result').textContent.startsWith('Residence #1') && document.querySelector('#assigned').textContent==='Birch, River_01'");
+        await tool("Rename property");
+        await submit("Harbour House","taken");
+        await tap("#timeline");
+        await waitFor("document.querySelector('#entries').children.length===2 && document.querySelector('#entries').textContent.includes('Residence #1')");
+        await tap("#done");
+        await tap("#clear");
         for (const id of ["terrain","grid","labels","selection","properties","plus","minus","home","clear"])
             await tap("#"+id);
         assert.ok(await evaluate("!document.querySelector('input:checked') && document.querySelector('#clear').disabled"));

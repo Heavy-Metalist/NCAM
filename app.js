@@ -17,6 +17,7 @@ const CONFIG = {
 const state = {
     marketData: null,
     itemsById: new Map(),
+    unresolved: new Set(),
     searchIndex: [],
     rows: new Map(),
     panels: [],
@@ -320,7 +321,6 @@ function applySnapshot(data) {
         || data.items.some(({id, name}, i) => previous.items[i].id !== id || previous.items[i].name !== name);
     state.marketData = data;
     state.lastUpdated = new Date(data.generated);
-    updateOverview();
     for (const key of ["90", "all"]) {
         const available = !!data.period_valuations[key];
         document.querySelector(`[data-period="${key}"]`).disabled = !available;
@@ -331,11 +331,16 @@ function applySnapshot(data) {
         document.getElementById("calculator-period").value = "30";
     }
     if (itemsChanged) {
-        state.itemsById = new Map(data.items.map(item => [item.id, item]));
-        state.searchIndex = data.items.map(item => ({
+        // Keep the validated snapshot intact, including history and full-market totals.
+        state.unresolved = new Set(data.items.filter(item => /^Custom item [a-f0-9]{10}$/i.test(item.name))
+            .map(item => item.id));
+        const visible = data.items.filter(item => !state.unresolved.has(item.id));
+        state.itemsById = new Map(visible.map(item => [item.id, item]));
+        state.searchIndex = visible.map(item => ({
             item, name: item.name.toLowerCase(), id: item.id.toLowerCase()
         }));
     }
+    updateOverview();
     if (catalogChanged) {
         populateCalculatorSelector(!previous);
     } else {
@@ -350,12 +355,12 @@ function applySnapshot(data) {
         state.rows.clear();
         renderMarketTable();
     }
-    if (!same(previous?.trends, data.trends)) renderMarketTrends();
+    if (catalogChanged || !same(previous?.trends, data.trends)) renderMarketTrends();
     refreshHistory(catalogChanged);
 }
 
 function matchingItems(query) {
-    if (!query) return state.marketData?.items ?? [];
+    if (!query) return [...state.itemsById.values()];
     return state.searchIndex
         .filter(entry => entry.name.includes(query) || entry.id.includes(query))
         .map(entry => entry.item);
@@ -368,6 +373,10 @@ function matchingItems(query) {
 function updateOverview() {
 
     const summary = state.marketData.summary;
+    const coverage = document.getElementById("catalog-coverage");
+    coverage.hidden = !state.unresolved.size;
+    coverage.textContent = coverage.hidden ? "" :
+        `Market totals include all ${summary.registered_items} commodities. ${state.unresolved.size} unidentified commodities are hidden from listings, selectors and rankings.`;
 
     document.getElementById("total-items").textContent =
         formatNumber(summary.registered_items, 0);
@@ -535,8 +544,11 @@ function initializeMarketSearch() {
 // =========================================
 
 function refreshHistory(itemsChanged) {
+    for (const panel of state.panels) {
+        if (state.unresolved.has(panel.itemId)) panel.itemId = null;
+    }
     const ranked = state.panels.some(panel => panel.itemId == null)
-        ? [...state.marketData.items].sort((a, b) => b.transactions_7d - a.transactions_7d)
+        ? [...state.itemsById.values()].sort((a, b) => b.transactions_7d - a.transactions_7d)
         : [];
 
     state.panels.forEach((panel, index) => {
@@ -860,6 +872,7 @@ function renderTrendList(containerId, items, metric) {
 
     container.replaceChildren();
 
+    items = items?.filter(item => state.itemsById.has(item.id));
     if (!items || items.length === 0) {
 
         const message = document.createElement("p");
@@ -950,7 +963,7 @@ function populateCalculatorSelector(initial) {
         "calculator-item"
     );
 
-    const previousSelection = initial ? (state.itemsById.has("minecraft:iron_ingot") ? "minecraft:iron_ingot" : "") : selector.value;
+    const previousSelection = initial || state.unresolved.has(selector.value) ? (state.itemsById.has("minecraft:iron_ingot") ? "minecraft:iron_ingot" : "") : selector.value;
 
     selector.replaceChildren();
 
@@ -961,7 +974,7 @@ function populateCalculatorSelector(initial) {
 
     selector.appendChild(placeholder);
 
-    state.marketData.items.forEach(item => {
+    state.itemsById.forEach(item => {
 
         const option = document.createElement("option");
 

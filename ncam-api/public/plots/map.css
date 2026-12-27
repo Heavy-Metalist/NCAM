@@ -75,3 +75,26 @@ dialog small { display:block }
   .title { font-size:12px }
   .zoom button { min-height:39px }
 }
+
+#people { border-top:1px solid var(--line); margin-top:12px; padding-top:12px }
+#people button { width:100%; margin-top:6px }
+#assigned,#parcel,#entries li { overflow-wrap:anywhere }
+#assigned { max-height:9em; overflow:auto; color:#d5dfea; font-size:14px }
+#directory { width:min(440px,94vw); max-height:90dvh; overflow:auto }
+#directory h2 { margin:0 }
+#parcel { color:var(--gold); margin-top:4px }
+#entries { list-style:none; margin:16px 0; padding:0; max-height:36dvh; overflow:auto }
+#entries li { padding:9px 0; border-top:1px solid var(--line); font-size:14px }
+#entries small { color:#b6c4d5 }
+.entry { display:flex; gap:8px; align-items:center; justify-content:space-between }
+.entry input { margin:0; min-width:0 }
+#notice { color:#ffc09b }
+
+#archive { width:100%; margin-top:6px }
+#archive-search { margin-top:12px }
+#entries .archive-link { width:100%; text-align:left; height:auto; white-space:normal; overflow-wrap:anywhere }
+.archive-link small { margin-top:4px; font-family:monospace }
+
+#initial-residents { max-height:30dvh; overflow:auto }
+#household .entry, #household small { margin-bottom:8px }
+#household small { margin-top:6px }

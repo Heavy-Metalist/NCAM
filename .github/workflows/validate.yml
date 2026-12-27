@@ -34,6 +34,13 @@ jobs:
         run: |
           for file in ncam/*.mjs ncam-api/*.mjs ncam-api/public/*.js; do node --check "$file"; done
           node --test ncam/*.test.mjs ncam-api/tests/*.test.mjs
+      - name: Rehearse local migrations and bundle the closed Worker
+        working-directory: ncam-api
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          npx --yes wrangler@4.177.0 d1 migrations apply ncam-db --local --persist-to "$RUNNER_TEMP/ncpe" --config wrangler.example.toml
+          npx --yes wrangler@4.177.0 deploy --dry-run --config wrangler.example.toml --outdir "$RUNNER_TEMP/ncpe-build"
       - name: Desktop and mobile Chrome with synthetic data
         run: python tests/browser_ci.py
 
