@@ -5,6 +5,17 @@ user-facing text. It is available before login and while access is closed.
 Keep policy changes in that file and check them against the implementation
 below. No consent, acceptance or notice-view record is created by NCAM.
 
+## Operator and proposed basis
+
+**Heavy_Metalist** is the public-facing operator of NCAM, an independently
+operated, non-commercial New Constance community platform. The legal
+controller remains to be identified. Legitimate interests in managing
+access and preventing abuse are the proposed lawful basis, subject to
+applicable law and a documented assessment of purpose, necessity and the
+balance with users’ rights. Assess each purpose separately. The complaint
+authority, international transfer arrangements and retention requirements
+remain unresolved.
+
 ## Implementation and retention
 
 | Processing | What the application does |
@@ -37,10 +48,11 @@ inspection. No live account inspection was performed as part of this PR.
 
 - Worker observability, application logs and traces were disabled. No
   telemetry export destinations appeared in the inspected Worker settings.
-  Account-level Logpush showed a subscription prompt. Neither observation
-  proves the absence of all exports. Remote Tail Worker configuration was
-  inconclusive. See [logging checks](OPERATIONS.md#logging-controls-and-verification).
-- Separate Cloudflare HTTP records remained available. They showed the raw
+  Worker Logpush was false and the ordinary Tail consumer list was empty.
+  Streaming Tail status remains unconfirmed. The account-level Logpush
+  subscription prompt does not establish the absence of all exports.
+  See [logging checks](OPERATIONS.md#logging-controls-and-verification).
+- Cloudflare HTTP analytics remained accessible. They showed the raw
   source IP, country, timestamp, hostname, request method, path, status,
   cache status, Ray ID and security action. D1 rate-limit hashing does
   nothing to suppress those records.
