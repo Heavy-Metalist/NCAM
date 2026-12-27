@@ -28,7 +28,7 @@ export async function history(db,id,before) {
     const cursor = before ? Number(before) : Number.MAX_SAFE_INTEGER;
     check(Number.isSafeInteger(cursor) && cursor>0);
     const {results} = await db.prepare(`SELECT sequence,property_name,username,event,occurred,source,
-        CASE WHEN actor_ref='owner' THEN 'Owner' ELSE 'Editor' END AS actor
+        CASE WHEN source='herald' THEN 'System' WHEN actor_ref='owner' THEN 'Owner' ELSE 'Editor' END AS actor
         FROM ncpa_history WHERE world=? AND property_id=? AND sequence<?
         ORDER BY sequence DESC LIMIT 51`).bind(terrain.world,id,cursor).all();
     return Response.json({events:results.slice(0,50),next:results.length>50 ? results[49].sequence : null});
@@ -42,13 +42,13 @@ function validate(body) {
         check(validResident(body.username));
         return;
     }
-    check(["create","update","delete"].includes(action));
+    check(["create","update","delete","reclaim"].includes(action));
     const keys = ["action"];
     if (action !== "create") {
         keys.push("id","revision");
         check(valid(id) && Number.isSafeInteger(revision) && revision>0);
     }
-    if (action !== "delete") {
+    if (action !== "delete" && action !== "reclaim") {
         keys.push("kind","chunks");
         if (action==="create" && body.occupied===true) {
             keys.push("residents");
@@ -78,7 +78,7 @@ function validate(body) {
 export async function properties(db,session,body) {
     const {world} = terrain;
     if (!body) {
-        const {results} = await db.prepare(`SELECT id,name,kind,occupied,revision,chunks,
+        const {results} = await db.prepare(`SELECT id,name,kind,occupied,revision,chunks,reclamation_required,
             (SELECT json_group_array(username ORDER BY username_key) FROM ncpa_residents
                 WHERE property_id=p.id) AS residents
             FROM ncpa_properties p WHERE world=? ORDER BY id`).bind(world).all();
@@ -98,7 +98,12 @@ export async function properties(db,session,body) {
     // Preserve the saved state on legacy private edits that omit the flag.
     const occupied = kind !== "private" ? 0 : body.occupied === undefined ? null : Number(body.occupied);
     let statement,assignments;
-    if (action==="assign" || action==="remove") {
+    if (action==="reclaim") {
+        statement=db.prepare(`UPDATE ncpa_properties SET reclamation_required=0,revision=revision+1
+            WHERE id=? AND world=? AND revision=? AND kind='private' AND occupied=0 AND reclamation_required=1
+            AND NOT EXISTS(SELECT 1 FROM ncpa_residents WHERE property_id=ncpa_properties.id)
+            AND ${live}`).bind(id,world,revision,...guard);
+    } else if (action==="assign" || action==="remove") {
         // Removal snapshots the original spelling, even if the request changed case.
         // Actor is the owner role or internal random account ID, never a Discord ID.
         statement = db.prepare(`INSERT INTO ncpa_history

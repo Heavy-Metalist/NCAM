@@ -181,6 +181,10 @@ try {
         await waitFor("document.querySelector('#identity img')?.naturalWidth > 0");
         await waitFor("document.querySelector('#registered').textContent === '6'");
         assert.ok(await evaluate(restricted + " && " + layout));
+        await evaluate("document.querySelector('#herald').open=true");
+        await waitFor("document.querySelector('#sync-state').textContent.includes('Disabled')");
+        assert.ok(await evaluate(layout));
+        await evaluate("document.querySelector('#herald').open=false");
         assert.ok(await evaluate("document.querySelectorAll('#users select').length === 12"));
         assert.ok(await evaluate("document.querySelector('#rail [aria-current]').textContent === 'Administration'"));
         assert.equal(await evaluate("document.querySelectorAll('#rail nav a').length"),4);

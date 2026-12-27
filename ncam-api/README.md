@@ -321,7 +321,7 @@ See [verification notes](TESTING.md) for additional local runtime checks.
 
 ## Deployment and recovery
 
-For NCPE, review [migrations 0002–0006 and the property rollout](NCPA.md#storage-authorization-and-rollout) before any release.
+For NCPE, review [migrations 0002–0007 and the property rollout](NCPA.md#storage-authorization-and-rollout) before any release.
 Follow [closed installation, migration and rollback](OPERATIONS.md).
 Use Wrangler 4.177.0 and the existing EU D1 database. Phase 2.3 adds no
 tables or migration. Do not edit or replay an applied 0001. Keep authentication
@@ -334,3 +334,4 @@ route both through a single same-origin gateway. Update the exact origin,
 callback registration, cookie and CSRF tests together. Reauthenticate on
 the new host and retire the old callback after the transition. A Pages link
 can navigate to NCAM at the top level without sharing any credentials.
+See [Herald receiver and rollout](HERALD.md) for migration 0007 and the disabled-by-default integration.

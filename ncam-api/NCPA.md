@@ -153,7 +153,7 @@ Future work outside this migration:
    Validate future territory policies server-side before accepting changes.
 2. Apply [0004](migrations/0004_residents.sql) after 0003 before running the new API. Existing manual markers remain unchanged. Owners and Editors can open Manage residents on private parcels. Use individual Minecraft usernames, independent of NCAM accounts and property names. Identity matches exactly ignoring ASCII case. Removing the last resident manually leaves orange Private. Resolve all assignments before reclassification or deletion.
 3. Viewers can inspect residents and open Ownership history. The guarded event insert also changes membership, occupancy and revision via triggers in one statement. Read historical events after deletion with the original ID at `GET /api/ncpa/history/{id}` using the same authenticated module request headers. Append `/{next}` for older pages. Determine retention before real use.
-4. Future Step 35 must use only a verified complete current Herald roster. Never infer identity from labels or manual markers. Failed, partial or stale imports must leave records unchanged. Remove only the departed username. Extend the removal trigger to set reclamation_required atomically on final Herald removal only. Keep remaining households red, otherwise leave orange Private until manual reclamation. Never convert to public land. No synchronization is enabled.
+4. [Herald reconciliation](HERALD.md) is off by default. Only the final confirmed automatic departure locks an orange private property. Inspect it as Owner or Editor and explicitly reclaim it before reassignment. Reopen the map after synchronization to refresh labels. Stale edits are rejected.
 
 ## Local review
 

@@ -104,3 +104,20 @@ Use Owner or CopperFox to select a private property and choose **Manage resident
 Add fictional usernames such as River_01 and Birch, then remove them individually.
 Check **Ownership history** as EmberQuill. The local preview gives each synthetic
 session a separate simulated client rate budget. Records last until shutdown.
+
+### Synthetic Herald rehearsal
+
+Run `py -3 -B .\preview.py` from the extracted archive with the prerequisites
+above. As Owner create two Taken private land parcels, one with Test_River and
+Test_Oak, one with Test_River alone. Return to Administration, expand New
+Constance Herald and enable synchronization. Wait for status after each click.
+
+* Full roster establishes the baseline. Omit Test_River once to see two pending
+  assignments. Full roster cancels them.
+* Omit Test_River twice more. Reopen Plot Editor to see Test_Oak still assigned
+  and the second parcel awaiting manual reclamation. Inspect history and reclaim.
+* Population drop opens owner review. Reject or approve it. Incomplete increments
+  validation failures without advancing departures.
+
+The preview signs synthetic requests locally with an ephemeral key. The scenario
+controls exist only in the local adapter. No Herald or Settlers request is made.

@@ -156,6 +156,26 @@ try {
             await click("canvas");
             await wait("document.querySelector('#result').textContent.includes('Residence #1')");
             console.log("PASS preview NCPA saved property",name);
+            if (name==="Owner") {
+                await click("#identity");
+                await click("#herald summary");
+                await wait("!document.querySelector('#sync-toggle').disabled");
+                await click("#sync-toggle");
+                await wait("document.querySelector('#sync-toggle').textContent.startsWith('Disable')");
+                await click("[data-demo=all]");
+                await wait("document.querySelector('#sync-state').textContent.includes('Accepted members22')");
+                await click("[data-demo=absent]");
+                await wait("document.querySelector('#sync-state').textContent.includes('Pending assignments1')");
+                await click("[data-demo=absent]");
+                await wait("document.querySelector('#sync-state').textContent.includes('Test_River')");
+                await click("[data-demo=loss]");
+                await wait("!document.querySelector('#sync-reject').hidden");
+                await click("#sync-reject");
+                await wait("document.querySelector('#sync-reject').hidden");
+                console.log("PASS owner Herald baseline, absence, confirmation and quarantine review");
+            } else {
+                await wait("document.querySelector('#assigned').textContent==='Test_Oak'");
+            }
         }
         if (name !== "Owner") await click("#member-account > button");
         await click("#signout");

@@ -135,7 +135,9 @@ const entries = $("#entries");
 const username = $("#resident");
 function showResidents() {
     $("#people").hidden = !inspected;
-    $("#manage").hidden = !editor || inspected?.kind!=="private";
+    $("#hold").hidden = !inspected?.reclamation_required;
+    $("#reclaim").hidden = !editor || !inspected?.reclamation_required;
+    $("#manage").hidden = !!inspected?.reclamation_required || !editor || inspected?.kind!=="private";
     $("#assigned").textContent = inspected?.residents.join(", ") || "No residents assigned";
 }
 
@@ -299,6 +301,19 @@ function openDirectory(manage) {
 $("#assignment").onsubmit = event => {
     event.preventDefault();
     changeResident("assign",username.value);
+};
+$("#reclaim").onclick = async () => {
+    if (!editor || busy || !inspected?.reclamation_required) return;
+    if (!confirm("Confirm manual reclamation? This makes the property available for reassignment.")) return;
+    const {id,revision}=inspected;
+    busy=true;
+    try {
+        await request(endpoint,{action:"reclaim",id,revision});
+        await refresh();
+        inspected=records.find(p=>p.id===id);
+        sync();
+    } catch { $("#error").textContent="Reclamation failed. Reload before retrying."; }
+    finally { busy=false; }
 };
 $("#manage").onclick = () => openDirectory(true);
 $("#timeline").onclick = () => openDirectory(false);
@@ -564,15 +579,15 @@ function tools(point,x,y,trigger) {
         item("Redo",()=>historyStep(future,past),!future.length);
         item("Cancel draft",reset);
     } else if (property) {
-        if (editor) {
+        if (editor && !property.reclamation_required) {
             item("Rename property",()=>form(property,"update"));
             if (!property.residents.length) item("Change plot type",()=>form(property,"update","kind"));
             item("Edit boundaries",()=>begin(property));
         }
         item("Property details",()=>inspect(key));
-        if (editor && property.kind==="private") item("Manage residents",()=>{ inspect(key); openDirectory(true); });
+        if (editor && !property.reclamation_required && property.kind==="private") item("Manage residents",()=>{ inspect(key); openDirectory(true); });
         item("Ownership history",()=>{ inspect(key); openDirectory(false); });
-        if (editor && !property.residents.length) item("Delete property",()=>form(property,"delete"));
+        if (editor && !property.reclamation_required && !property.residents.length) item("Delete property",()=>form(property,"delete"));
     } else {
         if (editor) {
             item("Create property",()=>{begin(null,[key]); form();});
