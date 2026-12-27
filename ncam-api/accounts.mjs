@@ -79,14 +79,30 @@ export async function register(db, session, body, access) {
     }});
 }
 
-export async function list(db, ownerKey, params) {
-    const page = params.get("page") ?? "1";
-    check(/^[1-9]\d{0,2}$/.test(page) && params.size <= 1 && (!params.size || params.has("page")));
-    const rows = await db.prepare(`SELECT id,username,status,revision,
-        (SELECT json_group_object(module,level) FROM grants WHERE user_id=users.id) AS permissions
-        FROM users WHERE identity_key<>? ORDER BY username LIMIT 21 OFFSET ?`)
-        .bind(ownerKey, (Number(page)-1)*20).all();
-    return Response.json({more:rows.results.length > 20, users:rows.results.slice(0,20)
+export async function list(db, ownerKey, params, body) {
+    // Preserve GET pagination. Keep directory search terms out of URLs.
+    if (body) exact(body,"page","search","status");
+    const page = body ? body.page : params.get("page") ?? "1";
+    const search = body ? body.search : "";
+    const status = body ? body.status : "";
+    check(typeof page === "string" && /^[1-9]\d{0,2}$/.test(page)
+        && params.size <= 1 && (!params.size || params.has("page")));
+    check(typeof search === "string" && /^[a-zA-Z0-9_]{0,16}$/.test(search)
+        && ["","Approved","Pending"].includes(status));
+
+    const match = "instr(lower(username),lower(?))>0 AND (?='' OR status=?)";
+    const [stats,rows] = await db.batch([
+        db.prepare(`SELECT count(*) registered, count(*) FILTER (WHERE status='Approved') approved,
+            count(*) FILTER (WHERE ${match}) matched FROM users WHERE identity_key<>?`)
+            .bind(search,status,status,ownerKey),
+        db.prepare(`SELECT id,username,status,revision,
+            (SELECT json_group_object(module,level) FROM grants WHERE user_id=users.id) AS permissions
+            FROM users WHERE identity_key<>? AND ${match} ORDER BY username LIMIT 20 OFFSET ?`)
+            .bind(ownerKey,search,status,status,(Number(page)-1)*20)
+    ]);
+    const {registered,approved,matched} = stats.results[0];
+    return Response.json({registered,approved,pending:registered-approved,matched,
+        more:matched > Number(page)*20, users:rows.results
         .map(({id, username, status, revision, permissions}) =>
             ({id, username, status, revision, grants:JSON.parse(permissions)}))});
 }

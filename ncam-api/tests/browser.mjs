@@ -1,11 +1,11 @@
 // Run from tests/browser_ci.py. Only the test adapter maps loopback to the Worker's origin.
 import assert from "node:assert/strict";
 import {randomBytes} from "node:crypto";
-import {readFileSync} from "node:fs";
+import {readFileSync,writeFileSync} from "node:fs";
 import {createServer} from "node:http";
 import {setTimeout as delay} from "node:timers/promises";
 import {launch} from "../../tests/chrome-pipe.mjs";
-import {origin} from "../security.mjs";
+import {origin,random} from "../security.mjs";
 import worker from "../worker.mjs";
 import {database} from "./db.mjs";
 
@@ -22,6 +22,19 @@ const env = {NCAM_ACCESS_MODE:"closed",NCAM_VERSION:{id:crypto.randomUUID()}, DB
         const body = readFileSync(new URL("../public" + name,import.meta.url));
         return new Response(body,{headers:{"Content-Type":types[name.split(".").at(-1)]}});
     }}};
+function seedMembers() {
+    for (const [username,levels] of [
+        ["AsterVale",["Editor","Viewer",null]], ["Birchwood"], ["CopperFox",["Viewer",null,"Editor"]],
+        ["EmberQuill",["Viewer","Viewer","Viewer"]], ["FlintRiver"], ["JuniperSky",[null,"Editor","Viewer"]]
+    ]) {
+        const id = random();
+        env.DB.sql.prepare("INSERT INTO users VALUES(?,?,?,?,?,?)")
+            .run(id,randomBytes(32).toString("hex"),username,levels ? "Approved" : "Pending",random(),1);
+        levels?.forEach((level,i) => {
+            if (level) env.DB.sql.prepare("INSERT INTO grants VALUES(?,?,?)").run(id,["ncme","nctc","ncpa"][i],level);
+        });
+    }
+}
 // Only synthetic credentials are used. Do not send browser traffic to Discord.
 let sessionCookie;
 async function signIn(id) {
@@ -145,10 +158,39 @@ try {
         await waitFor("document.querySelector('[role=status]')?.textContent.includes('Discord sign-in failed')");
         assert.ok(await evaluate(restricted + " && !location.hash"));
         assert.equal(await signIn(env.OWNER_DISCORD_ID),"/");
+        if (width === 1280) seedMembers();
         await command("Page.navigate",{url:site + "/"});
         await waitFor("document.querySelector('#admin')?.offsetWidth > 0");
         await checkLogo(60);
+        await waitFor("document.querySelector('#registered').textContent === '6'");
         assert.ok(await evaluate(restricted + " && " + layout));
+        assert.ok(await evaluate("document.querySelectorAll('#users select').length === 12"));
+        if (process.env.NCAM_SCREENSHOTS) {
+            const height = await evaluate("document.documentElement.scrollHeight");
+            const {data} = await command("Page.captureScreenshot",{format:"png",captureBeyondViewport:true,
+                clip:{x:0,y:0,width,height,scale:1}});
+            writeFileSync(new URL("../screenshots/owner-"+width+".png",import.meta.url),Buffer.from(data,"base64"));
+        }
+        await evaluate("document.querySelector('[data-status=Pending]').click()");
+        await waitFor("document.querySelectorAll('#users article').length === 2");
+        await evaluate("document.querySelector('[data-status=Approved]').click()");
+        await waitFor("document.querySelectorAll('#users article').length === 4");
+        await evaluate("document.querySelector('#search').value='FOX'; document.querySelector('#search').dispatchEvent(new Event('input'))");
+        await waitFor("document.querySelectorAll('#users article').length === 1 && document.querySelector('#users strong').textContent === 'CopperFox'");
+        for (const level of ["Editor","No access","Viewer"]) {
+            await evaluate("document.querySelector('select').value='"+level+"'; document.querySelector('select').dispatchEvent(new Event('change'))");
+            await waitFor("!document.querySelector('#admin').inert && document.querySelector('select').value === '"+level+"'");
+        }
+        // Confirm only actions against the synthetic pending member.
+        await evaluate("window.confirm = message => message.includes('Birchwood')");
+        await evaluate("document.querySelector('#search').value='Birch'; document.querySelector('#filters button').click()");
+        await waitFor("document.querySelector('#users strong')?.textContent === 'Birchwood'");
+        for (const [action,approved,pending] of [["Approve",5,1],["Revoke",4,2],["Reject",4,1]]) {
+            await evaluate("document.querySelector('."+action+"').click()");
+            await waitFor("document.querySelector('#approved').textContent === '"+approved+"' && document.querySelector('#pending').textContent === '"+pending+"' && document.querySelector('#registered').textContent === '"+(approved+pending)+"'");
+        }
+        env.DB.sql.prepare("INSERT INTO users VALUES(?,?,?,'Pending',?,?)")
+            .run(random(),randomBytes(32).toString("hex"),"Birchwood",random(),1);
         env.NCAM_ACCESS_MODE = "public";
         env.NCAM_VERSION = {id:crypto.randomUUID()};
         await command("Page.navigate",{url:site + "/"});

@@ -164,9 +164,18 @@ migration or secret change. The revised 0001 is only for a fresh database.
   The owner bypasses registration. POST `/api/logout` and POST `/api/delete`
   accept empty objects. Self-deletion is for registered non-owners only.
 - GET `/api/admin/users?page=1` returns up to 20 ordinary accounts plus a
-  continuation flag. The owner is excluded. Only random account handles,
+  continuation flag. The console uses POST on the same path with CSRF
+  protection and JSON such as `{"page":"1","search":"fox","status":"Approved"}`.
+  Empty search and status strings disable those filters. Search matches literal
+  Minecraft username fragments case-insensitively across pages. Status accepts
+  Pending or Approved. Both methods return registered, approved and pending
+  totals independent of filters, plus the filtered count (matched). The owner
+  is excluded from all results and totals. Only random account handles,
   usernames, approval state, revision and permissions are returned.
-  POST `/api/admin/{approve,reject,revoke,delete,permission}` takes the
+  See the synthetic [desktop](screenshots/owner-1280.png) and
+  [mobile](screenshots/owner-360.png) views. To regenerate them locally run
+  `NCAM_SCREENSHOTS=1 python tests/browser_ci.py` from the repository root.
+- POST `/api/admin/{approve,reject,revoke,delete,permission}` takes the
   opaque account id and revision from the listing. Permission also takes
   module and level (No access, Viewer or Editor). The Worker checks owner
   identity on every request and again inside mutations. A D1 batch claims

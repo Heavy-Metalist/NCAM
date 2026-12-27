@@ -29,9 +29,21 @@
       </form>
       <div id="modules"></div>
       <div id="admin" hidden>
-        <h2>Administration</h2>
+        <div class="metrics">
+          <div><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 6 0 0 1 14 0v1M16 5a3 3 0 0 1 0 6m2 3q4 1 4 6"/></svg>Registered<strong id="registered">–</strong></div>
+          <div><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Approved<strong id="approved">–</strong></div>
+          <div><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Pending<strong id="pending">–</strong></div>
+        </div>
+        <section class="directory" aria-label="Member directory">
+        <div class="tools">
+          <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg>
+            <input id="search" type="search" aria-label="Search Minecraft usernames" placeholder="Search Minecraft usernames" maxlength="16">
+          </label>
+          <div id="filters"><button data-status="" aria-pressed="true">All members</button><button data-status="Pending">Pending</button><button data-status="Approved">Approved</button></div>
+        </div>
         <div id="users"></div>
-        <nav><button id="prev">Previous</button><span id="page"></span><button id="next">Next</button></nav>
+        <nav><button id="prev">Previous</button><span id="page" aria-live="polite"></span><button id="next">Next</button></nav>
+        </section>
       </div>
       <footer><button id="logout">Sign out</button><button id="erase" hidden>Delete my account</button></footer>
     </section>
