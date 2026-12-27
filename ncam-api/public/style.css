@@ -41,3 +41,67 @@ a:focus-visible,button:focus-visible { outline:2px solid #d9b76e; outline-offset
 .contact [role=status] { color:#d9b76e }
 #contact:empty { margin:0 }
 .back { display:inline-block; padding:10px }
+
+/* Owner console */
+.console { display:block }
+.console main { margin:auto; width:min(94%,1100px); text-align:left; padding:14px 0 }
+.console header { justify-content:start; padding-bottom:14px; border-bottom:1px solid #344151 }
+.console button,.console select,.console input { font:500 14px/1.5 system-ui; padding:8px 12px }
+.console #modules { margin:auto; gap:4px; letter-spacing:normal }
+.console #modules button { color:#b9c6d6; border-color:transparent }
+.console #modules button:hover { color:#d9b76e }
+.console #logout { margin-left:auto; color:#e5e7eb }
+.console h1 { margin:22px 0 18px; max-width:none; font-size:clamp(23px,3vw,30px) }
+.console footer { display:none }
+.console [role=status]:not(:empty) { position:sticky; bottom:10px; padding:12px; background:#19222e; border:1px solid #d9b76e }
+#admin svg { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
+.metrics { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-bottom:20px }
+.metrics div,.directory { border:1px solid #344151; background:#19222e; border-radius:12px }
+.metrics div { padding:16px 22px; color:#b9c6d6; font-size:14px }
+.metrics svg { float:right; margin-top:14px; width:30px }
+.metrics strong { display:block; font-size:30px; line-height:1.25; color:#e5e7eb }
+.metrics div:nth-child(2) svg,.Approved,.Viewer { color:#80d9b8 }
+.metrics div:last-child svg,.Pending,.Editor { color:#d9b76e }
+.tools,#users article,.directory nav { display:flex; align-items:center; justify-content:space-between; padding:16px 20px; gap:12px }
+.search { position:relative; width:min(45%,400px) }
+#admin .search svg { position:absolute; width:18px; left:12px; top:11px; color:#94a3b8 }
+#search { margin:0; padding-left:38px }
+#search::placeholder { color:#94a3b8 }
+#filters { display:flex; background:#111720; padding:3px; border-radius:8px }
+#filters button { padding:6px 12px; background:transparent; color:#b9c6d6; border-color:transparent }
+#filters button:hover { color:white }
+#filters [aria-pressed=true],#filters [aria-pressed=true]:hover,.Approve { background:#d9b76e; color:#111720 }
+#users article,.directory nav { border:0; border-top:1px solid #344151; border-radius:0; background:transparent; margin:0 }
+.member { display:grid; grid-template-columns:42px auto; column-gap:12px; align-items:center; flex:0 0 240px; overflow-wrap:anywhere }
+.avatar { grid-row:span 2; background:#273446; border-radius:50%; text-align:center; line-height:42px; color:#d9b76e; font-weight:600 }
+.member span:last-child { font-size:13px }
+.member span:last-child::before { content:""; display:inline-block; width:6px; height:6px; border-radius:50%; background:currentColor; margin:0 6px 2px 0 }
+.permissions { flex:1; display:flex; flex-wrap:wrap; gap:12px }
+.permissions label { flex:1 0 110px; max-width:160px; color:#aabbd0; font-size:11px; font-weight:600; letter-spacing:1px }
+.permissions select { display:block; width:100%; margin:4px 0 0 }
+.console .actions { margin:0 0 0 auto; gap:6px }
+.Delete,.Reject { color:#f4adaf }
+.directory nav { color:#b9c6d6; font-size:13px; text-align:center }
+
+@media (max-width:950px) {
+    .console #modules { order:3; flex:1 0 100% }
+    .console #modules button { padding:4px }
+    #users article { flex-wrap:wrap }
+    .permissions { order:3; flex:1 0 100% }
+    .permissions label { max-width:none }
+}
+@media (max-width:700px) {
+    .metrics,.permissions { gap:6px }
+    .metrics div { padding:10px 8px; font-size:12px }
+    .metrics strong { font-size:24px }
+    .metrics svg { display:none }
+    .tools { flex-direction:column }
+    .search,#filters { width:100% }
+    #filters button { flex:auto; padding:7px 2px }
+    .tools,#users article,.directory nav { padding:14px 10px; gap:8px }
+    .member { flex:1; min-width:125px; grid-template-columns:32px auto; column-gap:7px; font-size:14px }
+    .avatar { line-height:32px; font-size:12px }
+    .console button,.console select { padding:8px 5px; font-size:13px }
+    .permissions label { min-width:0; flex:1 0 80px }
+    .console select { padding-inline:2px }
+}

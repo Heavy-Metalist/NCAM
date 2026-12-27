@@ -18,7 +18,7 @@ async function request(path, body) {
 
 function run(task) {
     return async event => {
-        event.preventDefault();
+        event?.preventDefault();
         notice.textContent = "";
         try {
             await task();
@@ -40,44 +40,107 @@ function button(label, task) {
     return control;
 }
 
-async function directory(modules) {
-    const data = await request("/api/admin/users?page=" + page);
-    $("#page").textContent = "Page " + page;
-    $("#prev").disabled = page === 1;
-    $("#next").disabled = !data.more;
-    $("#users").replaceChildren(...data.users.map(user => {
-        const card = document.createElement("article");
-        card.textContent = user.username + " · " + user.status;
-        const actions = document.createElement("div");
-        actions.className = "actions";
-        const update = async (action, changes = {}) => {
+let filter = "";
+let sequence = 0;
+let timer;
+
+function memberCard(user,modules) {
+    const card = document.createElement("article");
+    const name = document.createElement("strong");
+    name.textContent = user.username;
+    const badge = document.createElement("span");
+    badge.className = user.status;
+    badge.textContent = user.status;
+    const avatar = document.createElement("span");
+    avatar.className = "avatar";
+    avatar.setAttribute("aria-hidden","true");
+    avatar.textContent = user.username.slice(0,2).toUpperCase();
+    const identity = document.createElement("div");
+    identity.className = "member";
+    identity.append(avatar,name,badge);
+    card.append(identity);
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const update = async (action, changes = {}) => {
+        $("#admin").inert = true;
+        try {
             await request("/api/admin/" + action, {id:user.id, revision:user.revision, ...changes});
             await directory(modules);
-        };
-        if (user.status === "Approved") {
-            for (const module of modules) {
-                const label = document.createElement("label");
-                label.textContent = module.id.toUpperCase();
-                const select = document.createElement("select");
-                for (const level of ["No access", ...module.capabilities]) select.add(new Option(level,level));
-                const current = user.grants[module.id] || "No access";
-                select.value = current;
-                select.onchange = run(async () => {
-                    const level = select.value;
-                    select.value = current;
-                    await update("permission", {module:module.id,level});
-                });
-                label.append(select);
-                actions.append(label);
-            }
+        } finally {
+            $("#admin").inert = false;
         }
-        const options = user.status === "Pending" ? ["Approve","Reject"] : ["Revoke","Delete"];
-        for (const action of options) actions.append(button(action, async () => {
+    };
+    if (user.status === "Approved") {
+        const permissions = document.createElement("div");
+        permissions.className = "permissions";
+        for (const module of modules) {
+            const label = document.createElement("label");
+            label.textContent = module.id.toUpperCase();
+            label.title = module.name;
+            const select = document.createElement("select");
+            select.setAttribute("aria-label",user.username + " · " + module.name);
+            select.add(new Option("No Access","No access"));
+            for (const level of module.capabilities) select.add(new Option(level,level));
+            const current = user.grants[module.id] || "No access";
+            select.value = current;
+            select.className = current === "No access" ? "" : current;
+            select.onchange = run(async () => {
+                const level = select.value;
+                select.value = current;
+                await update("permission", {module:module.id,level});
+            });
+            label.append(select);
+            permissions.append(label);
+        }
+        card.append(permissions);
+    }
+    const options = user.status === "Pending" ? ["Approve","Reject"] : ["Revoke","Delete"];
+    for (const action of options) {
+        const control = button(action,async () => {
             if (confirm(action + " " + user.username + "?")) await update(action.toLowerCase());
-        }));
-        card.append(actions);
-        return card;
-    }));
+        });
+        control.className = action;
+        actions.append(control);
+    }
+    card.append(actions);
+    return card;
+}
+
+async function directory(modules) {
+    clearTimeout(timer);
+    const id = ++sequence;
+    const search = $("#search").value.trim();
+    const users = $("#users");
+    users.inert = true;
+    $("#prev").disabled = $("#next").disabled = true;
+    $("#page").textContent = "Loading…";
+    if (/[^a-zA-Z0-9_]/.test(search)) {
+        users.replaceChildren();
+        $("#page").textContent = "Use letters, numbers or underscores.";
+        return;
+    }
+    let data;
+    try {
+        data = await request("/api/admin/users",{page:String(page),search,status:filter});
+    } catch (error) {
+        if (sequence !== id) return;
+        users.replaceChildren();
+        $("#page").textContent = "Directory unavailable. Retry with a filter.";
+        throw error;
+    }
+    if (sequence !== id) return;
+    if (!data.users.length && page > 1) {
+        page = Math.max(1,Math.ceil(data.matched/20));
+        return directory(modules);
+    }
+    for (const key of ["registered","approved","pending"]) $("#"+key).textContent = data[key];
+    $("#page").textContent = data.matched
+        ? "Page " + page + " of " + Math.ceil(data.matched/20) + " · " + data.matched + " results"
+        : "No matching members";
+    $("#prev").disabled = page === 1;
+    $("#next").disabled = !data.more;
+    users.replaceChildren(...data.users.map(user => memberCard(user,modules)));
+    users.inert = false;
 }
 
 $("#login").onclick = run(async () => {
@@ -113,7 +176,7 @@ async function load() {
     const user = await request("/api/session");
     csrf = user.csrf;
     $("#account").hidden = false;
-    $("#account h1").textContent = user.owner ? "Owner workspace"
+    $("#account h1").textContent = user.owner ? "Member administration"
         : user.status === "Pending" ? "Awaiting confirmation by the admin."
         : user.status === "Unregistered" ? "Registration" : user.username;
     $("form").hidden = !$("#owner-testing").hidden || user.status !== "Unregistered";
@@ -125,7 +188,27 @@ async function load() {
         }));
     }
     if (user.owner) {
+        document.body.classList.add("console");
+        const header = $("header");
+        header.append($("#modules"),$("#logout"));
         $("#admin").hidden = false;
+        $("#search").oninput = () => {
+            clearTimeout(timer);
+            sequence++;
+            page = 1;
+            $("#users").inert = true;
+            $("#prev").disabled = $("#next").disabled = true;
+            timer = setTimeout(run(() => directory(user.modules)),300);
+        };
+        for (const control of document.querySelectorAll("#filters button")) {
+            control.onclick = run(() => {
+                filter = control.dataset.status;
+                page = 1;
+                for (const item of control.parentElement.children)
+                    item.setAttribute("aria-pressed",String(item === control));
+                return directory(user.modules);
+            });
+        }
         $("#prev").onclick = run(() => { page--; return directory(user.modules); });
         $("#next").onclick = run(() => { page++; return directory(user.modules); });
         await directory(user.modules);

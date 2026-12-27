@@ -304,6 +304,16 @@ test("owner pagination discloses only necessary fields and rejects malformed pag
         sql.prepare("INSERT INTO users VALUES(?,?,?,'Pending',?,?)")
             .run(random(), keyFor(String(200000000000000000n+BigInt(i))), "Builder_"+i, random(), now());
     }
+    const query = {page:"1",search:"BUILDER_9",status:"Pending"};
+    assert.equal((await call(users,await login(),query)).status,403);
+    assert.equal((await call(users,admin,query,{"X-NCAM-CSRF":""})).status,403);
+    for (const invalid of [{search:"%"},{search:"a".repeat(17)},{page:1},{status:"Owner"},{extra:true}])
+        assert.equal((await call(users,admin,{...query,...invalid})).status,400);
+    const results = await (await call(users,admin,query)).json();
+    assert.deepEqual(results.users.map(u => u.username),["Builder_9"]);
+    assert.deepEqual([results.registered,results.pending,results.approved,results.matched],[21,21,0,1]);
+    const empty = await (await call(users,admin,{...query,status:"Approved"})).json();
+    assert.equal(empty.matched,0);
     const a = await (await call(users,admin)).json();
     const b = await (await call(users+"?page=2",admin)).json();
     assert.equal(a.more,true);
