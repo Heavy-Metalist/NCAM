@@ -1,6 +1,6 @@
 import {workspace} from "/workspace.js";
 import {terrain as area} from "./terrain.js";
-import {classification,kinds,validPropertyName} from "./land.js";
+import {classification,kinds,validPropertyName,generatedResidence,validResident} from "./land.js";
 import {labels} from "./labels.js";
 import {stroke,fit,inside,chunk,locate,outline,size,zoom} from "./geometry.js";
 
@@ -163,7 +163,7 @@ function listResidents() {
 
 async function changeResident(action,name) {
     if (busy || !editor || inspected?.kind!=="private") return;
-    if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) {
+    if (!validResident(name)) {
         $("#notice").textContent = "Check the Minecraft username.";
         return;
     }
@@ -425,9 +425,31 @@ for (const [kind,[title]] of Object.entries(kinds)) {
         $("#kind").add(new Option(taken,"taken"));
     }
 }
-$("#kind").onchange = () => {
-    $("#hint").textContent = $("#kind").value==="landmark" ? "Churches, parks, monuments and cultural sites." : "";
-};
+const initialResidents = $("#initial-residents");
+function addResidentField(first=false) {
+    const row=document.createElement("div");
+    row.className="entry";
+    const field=document.createElement("input");
+    field.autocomplete="off";
+    field.autocapitalize="none";
+    field.spellcheck=false;
+    field.required=true;
+    field.pattern="[A-Za-z0-9_]{3,16}";
+    field.placeholder="Minecraft username";
+    row.append(field);
+    if (first) field.id="first-resident";
+    else {
+        field.setAttribute("aria-label","Additional Minecraft username");
+        const remove=document.createElement("button");
+        remove.type="button";
+        remove.textContent="Remove";
+        remove.onclick=()=>{ row.remove(); $("#another").focus(); };
+        row.append(remove);
+    }
+    initialResidents.append(row);
+    if (!first) field.focus();
+}
+$("#another").onclick=()=>addResidentField();
 function form(property=null,action="create",focus="name") {
     if (!editor || busy || dialog.open) return;
     const deleting = action==="delete";
@@ -439,6 +461,18 @@ function form(property=null,action="create",focus="name") {
     $("#name").value = property?.name || "";
     $("#kind").value = property?.occupied ? "taken" : property?.kind || "private";
     $("#kind").disabled = !!property?.residents.length;
+    initialResidents.replaceChildren();
+    const creatingResidence = () => action==="create" && $("#kind").value==="taken";
+    $("#kind").onchange = () => {
+        const residence=creatingResidence();
+        $("#failure").textContent="";
+        $("#named").hidden=residence;
+        $("#name").disabled=deleting || residence;
+        $("#household").hidden=!residence;
+        if (residence && !initialResidents.childElementCount) addResidentField(true);
+        for (const input of initialResidents.querySelectorAll("input")) input.disabled=!residence;
+        $("#hint").textContent = $("#kind").value==="landmark" ? "Churches, parks, monuments and cultural sites." : "";
+    };
     $("#kind").onchange();
     $("#heading").textContent = deleting ? "Delete property?" : property ? "Edit property" : "Create property";
     $("#summary").textContent = deleting ? property.name+" · "+summary(chunks.length)+"\nThis permanently removes the property and releases its chunks." : summary(chunks.length);
@@ -447,7 +481,8 @@ function form(property=null,action="create",focus="name") {
     $("form").onsubmit = async event => {
         event.preventDefault();
         if (busy) return;
-        if (!deleting && !validPropertyName($("#name").value)) {
+        const keepNumber = generatedResidence(property?.name) && property.name===$("#name").value;
+        if (!deleting && !creatingResidence() && !keepNumber && !validPropertyName($("#name").value)) {
             $("#failure").textContent = "Use 1–64 characters with a letter or number, no markup or outer spaces.";
             $("#name").focus();
             return;
@@ -457,7 +492,16 @@ function form(property=null,action="create",focus="name") {
         if (!deleting) {
             const choice = $("#kind").value;
             const kind = choice==="taken" ? "private" : choice;
-            Object.assign(body,{name:$("#name").value,kind,chunks});
+            Object.assign(body,{kind,chunks});
+            if (creatingResidence()) {
+                const names=Array.from(initialResidents.querySelectorAll("input"),field=>field.value);
+                if (!names.length || !names.every(validResident) ||
+                        new Set(names.map(n=>n.toLowerCase())).size!==names.length) {
+                    $("#failure").textContent="Enter distinct Minecraft usernames of 3–16 letters, numbers or underscores.";
+                    return;
+                }
+                body.residents=names;
+            } else body.name=$("#name").value;
             if (kind==="private") body.occupied = choice==="taken";
         }
         busy = $("#confirm").disabled = $("#back").disabled = true;

@@ -452,7 +452,11 @@ try {
         await tap("#confirm");
         assert.ok(await evaluate("document.querySelector('dialog').open && !!document.querySelector('#failure').textContent"));
         const longName = "King's_House/West;".padEnd(64,"W");
+        await submit(longName,"private");
+        await tap("#tools");
+        await evaluate("Array.from(document.querySelectorAll('#menu button')).find(b=>b.textContent==='Change plot type').click()");
         await submit(longName,"taken");
+        await waitFor("document.querySelector('#result').textContent.includes('Taken private land')");
         // Verify actual canvas text and screen-space type at maximum zoom.
         await evaluate(`(() => {
             const ctx = document.querySelector("canvas").getContext("2d");
@@ -529,6 +533,26 @@ try {
         await tap("#return-archive");
         await waitFor("!!document.querySelector('.archive-link') && document.querySelector('#archive-query').value==='civic'");
         await tap("#done");
+        await tap("#home");
+        await tap("#draft");
+        await key("Enter");
+        await tap("#save");
+        await evaluate("document.querySelector('#kind').value='taken';document.querySelector('#kind').dispatchEvent(new Event('change'))");
+        assert.ok(await evaluate("document.querySelector('#name').disabled && !document.querySelector('#first-resident').checkValidity()"));
+        await evaluate("document.querySelector('#first-resident').value='River_01'");
+        await tap("#another");
+        await evaluate("document.querySelector('#initial-residents .entry:last-child input').value='river_01'");
+        await tap("#confirm");
+        assert.ok(await evaluate("document.querySelector('#failure').textContent.includes('distinct')"));
+        await evaluate("document.querySelector('#initial-residents .entry:last-child input').value='Birch'");
+        await tap("#confirm");
+        await waitFor("document.querySelector('#result').textContent.startsWith('Residence #1') && document.querySelector('#assigned').textContent==='Birch, River_01'");
+        await tool("Rename property");
+        await submit("Harbour House","taken");
+        await tap("#timeline");
+        await waitFor("document.querySelector('#entries').children.length===2 && document.querySelector('#entries').textContent.includes('Residence #1')");
+        await tap("#done");
+        await tap("#clear");
         for (const id of ["terrain","grid","labels","selection","properties","plus","minus","home","clear"])
             await tap("#"+id);
         assert.ok(await evaluate("!document.querySelector('input:checked') && document.querySelector('#clear').disabled"));

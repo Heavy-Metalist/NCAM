@@ -66,8 +66,16 @@
       <form>
         <h2 id="heading"></h2>
         <div id="fields">
-          <label for="name">Property name</label>
-          <input id="name" maxlength="64" required autocomplete="off">
+          <div id="named">
+            <label for="name">Property name</label>
+            <input id="name" maxlength="64" required autocomplete="off">
+          </div>
+          <div id="household" hidden>
+            <label for="first-resident">Minecraft username</label>
+            <div id="initial-residents"></div>
+            <button type="button" id="another">Add resident</button>
+            <small>A residence number will be assigned on save.</small>
+          </div>
           <label for="kind">Land classification</label>
           <select id="kind"></select>
           <small id="hint"></small>

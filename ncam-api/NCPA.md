@@ -174,3 +174,17 @@ Taken private land uses the assigned Minecraft names on separate lines.
 Beyond six names the label shows a count of the remainder. Select the property
 for label priority and read the complete list in the inspector. Property names
 remain independent of occupants and are used again after the last removal.
+
+### Creating a residence
+
+Apply `0006_residence_sequence.sql` after 0005 before serving the updated Worker.
+Choose **Taken private land** during creation. Enter at least one Minecraft
+username, use **Add resident** for additional occupants and save. This creates
+a numbered residence and the initial manual assignment events in a single
+D1 batch. The singleton counter advances on successful creation and survives
+renaming and deletion. Keep it with the property database during recovery.
+Each assignment advances the revision. Clients reload the committed parcel.
+
+**Rename property** allows an ordinary custom name. Generated numbers are
+reserved for the allocator. Later resident changes never rewrite that name.
+Legacy parcels and existing reclassification controls remain available.

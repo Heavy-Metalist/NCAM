@@ -94,3 +94,7 @@ dialog small { display:block }
 #archive-search { margin-top:12px }
 #entries .archive-link { width:100%; text-align:left; height:auto; white-space:normal; overflow-wrap:anywhere }
 .archive-link small { margin-top:4px; font-family:monospace }
+
+#initial-residents { max-height:30dvh; overflow:auto }
+#household .entry, #household small { margin-bottom:8px }
+#household small { margin-top:6px }

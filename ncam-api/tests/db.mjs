@@ -13,6 +13,7 @@ export function database() {
     sql.exec(readFileSync(new URL("../migrations/0003_private_reclamation.sql",import.meta.url),"utf8"));
     sql.exec(readFileSync(new URL("../migrations/0004_residents.sql",import.meta.url),"utf8"));
     sql.exec(readFileSync(new URL("../migrations/0005_property_archive.sql",import.meta.url),"utf8"));
+    sql.exec(readFileSync(new URL("../migrations/0006_residence_sequence.sql",import.meta.url),"utf8"));
     return {
         sql,
         prepare(query) {

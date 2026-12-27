@@ -965,11 +965,14 @@ test("private occupancy changes are validated, atomic and blocked for unreclaime
     for (const patch of [{occupied:1},{occupied:"false"},{occupied:null},{kind:"public"},
         {kind:"taken"},{resident:"Nobody"},{reclamation_required:0}])
         assert.equal((await call(path,admin,{...draft,...patch})).status,400);
-    const {id} = await (await call(path,admin,draft)).json();
+    assert.equal((await call(path,admin,draft)).status,400);
+    const {id} = await (await call(path,admin,{...draft,occupied:false})).json();
+    // Simulate an existing manual marker from before numbered residences.
+    sql.prepare("UPDATE ncpa_properties SET occupied=1 WHERE id=?").run(id);
     const read = () => sql.prepare("SELECT kind,occupied,revision FROM ncpa_properties WHERE id=?").get(id);
     assert.equal(read().occupied,1);
     const edit = {...draft,action:"update",revision:1,id,occupied:false};
-    assert.equal((await call(path,admin,{...draft,chunks:[[-160,880]]})).status,200);
+    assert.equal((await call(path,admin,{...draft,occupied:false,chunks:[[-160,880]]})).status,200);
     assert.equal((await call(path,admin,{...edit,chunks:[[-160,880]]})).status,409);
     assert.equal(read().occupied,1);
     assert.equal((await call(path,admin,edit)).status,200);
@@ -1125,4 +1128,66 @@ test("Archive migration recovers the latest recorded name and keeps timeline cur
     assert.equal(lastPage.events.length,2);
     assert.equal(lastPage.next,null);
     assert.ok(lastPage.events[0].sequence<firstPage.events.at(-1).sequence);
+});
+
+test("Numbered residences atomically include every assignment and never recycle names",async()=>{
+    const path="/api/ncpa/properties", admin=await login(owner);
+    const create={action:"create",kind:"private",occupied:true,residents:["Oak_1","Birch"],chunks:[[-150,890]]};
+    const read=async()=> (await call(path,admin)).json();
+    for (const patch of [{name:"Residence #99"},{residents:[]},{residents:["Abc","ABC"]},
+        {residents:["a b"]},{residents:["A"]},{residents:[7]},{kind:"public"},{occupied:false}])
+        assert.equal((await call(path,admin,{...create,...patch})).status,400);
+    assert.equal((await call(path,{...admin,csrf:""},create)).status,403);
+    sql.exec(`CREATE TRIGGER reject_second BEFORE INSERT ON ncpa_history WHEN NEW.username='Birch'
+        BEGIN SELECT RAISE(ABORT,'fixture failure'); END;`);
+    assert.ok(!(await call(path,admin,create)).ok);
+    for(const table of ["ncpa_properties","ncpa_chunks","ncpa_history","ncpa_residents"])
+        assert.equal(sql.prepare("SELECT count(*) AS n FROM "+table).get().n,0);
+    sql.exec("DROP TRIGGER reject_second");
+    const replies=await Promise.all([create,{...create,chunks:[[-151,890]]}].map(d=>call(path,admin,d)));
+    assert.deepEqual(replies.map(r=>r.status),[200,200]);
+    const rows=await read();
+    assert.deepEqual(rows.map(p=>p.name).sort(),["Residence #1","Residence #2"]);
+    const first=rows.find(p=>p.name==="Residence #1");
+    assert.deepEqual(first.residents,["Birch","Oak_1"]);
+    assert.equal(first.occupied,1);
+    const {id,revision,kind,chunks}=first;
+    const history=async()=> (await (await call("/api/ncpa/history/"+id,admin)).json()).events;
+    assert.deepEqual((await history()).map(e=>[e.username,e.property_name,e.actor]),
+        [["Birch",first.name,"Owner"],["Oak_1",first.name,"Owner"]]);
+    assert.equal((await call(path,admin,create)).status,409);
+    const edit={action:"update",id,revision,kind,chunks,name:first.name};
+    assert.equal((await call(path,admin,{...edit,name:"Residence #2"})).status,409);
+    assert.equal((await call(path,admin,edit)).status,200);
+    for(const [i,username] of first.residents.entries())
+        assert.equal((await call(path,admin,{action:"remove",id,revision:revision+i+1,username})).status,200);
+    const vacant=(await read()).find(p=>p.id===id);
+    assert.equal(vacant.name,first.name);
+    assert.equal(vacant.occupied,0);
+    assert.equal((await call(path,admin,{...edit,revision:vacant.revision,name:"West House"})).status,200);
+    assert.equal((await call(path,admin,{action:"delete",id,revision:vacant.revision+1})).status,200);
+    assert.equal((await history()).length,4);
+    assert.equal((await call(path,admin,{...create,chunks,residents:["Pine"]})).status,200);
+    assert.deepEqual((await read()).map(p=>p.name).sort(),["Residence #2","Residence #3"]);
+});
+
+test("Only a current Editor or Owner can create a household",async()=>{
+    await join();
+    const admin=await login(owner),path="/api/ncpa/properties";
+    await mutate(admin,"approve",await first(admin));
+    const set=async level=>mutate(admin,"permission",await first(admin),{module:"ncpa",level});
+    const draft={action:"create",kind:"private",occupied:true,residents:["Oak_1"],chunks:[[-150,890]]};
+    await set("Viewer");
+    assert.equal((await call(path,await login(),draft)).status,403);
+    await set("Editor");
+    const editor=await login();
+    const response=await call(path,editor,draft);
+    assert.equal(response.status,200);
+    const {id}=await response.json();
+    const {events}=await (await call("/api/ncpa/history/"+id,admin)).json();
+    assert.equal(events[0].actor,"Editor");
+    assert.equal(events[0].property_name,"Residence #1");
+    await set("Viewer");
+    assert.equal((await call(path,editor,{...draft,chunks:[[-151,890]]})).status,401);
+    assert.equal((await (await call(path,admin)).json()).length,1);
 });
