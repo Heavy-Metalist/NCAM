@@ -181,6 +181,10 @@ try {
         await waitFor("document.querySelector('#identity img')?.naturalWidth > 0");
         await waitFor("document.querySelector('#registered').textContent === '6'");
         assert.ok(await evaluate(restricted + " && " + layout));
+        await evaluate("document.querySelector('#herald').open=true");
+        await waitFor("document.querySelector('#sync-state').textContent.includes('Disabled')");
+        assert.ok(await evaluate(layout));
+        await evaluate("document.querySelector('#herald').open=false");
         assert.ok(await evaluate("document.querySelectorAll('#users select').length === 12"));
         assert.ok(await evaluate("document.querySelector('#rail [aria-current]').textContent === 'Administration'"));
         assert.equal(await evaluate("document.querySelectorAll('#rail nav a').length"),4);
@@ -447,16 +451,12 @@ try {
             await waitFor("document.querySelector('#result').textContent.startsWith("+JSON.stringify(name)+")");
         };
         const privateOptions = "Array.from(document.querySelector('#kind').options).filter(o=>['private','taken'].includes(o.value)).map(o=>o.text).join('|')";
-        assert.equal(await evaluate(privateOptions),"Private|Taken private land");
+        assert.equal(await evaluate(privateOptions),"Private");
         await evaluate("document.querySelector('#name').value='<invalid>'");
         await tap("#confirm");
         assert.ok(await evaluate("document.querySelector('dialog').open && !!document.querySelector('#failure').textContent"));
         const longName = "King's_House/West;".padEnd(64,"W");
-        await submit(longName,"private");
-        await tap("#tools");
-        await evaluate("Array.from(document.querySelectorAll('#menu button')).find(b=>b.textContent==='Change plot type').click()");
-        await submit(longName,"taken");
-        await waitFor("document.querySelector('#result').textContent.includes('Taken private land')");
+        await submit(longName,"public");
         // Verify actual canvas text and screen-space type at maximum zoom.
         await evaluate(`(() => {
             const ctx = document.querySelector("canvas").getContext("2d");
@@ -468,26 +468,28 @@ try {
             };
             for (let i=0;i<18;i++) document.querySelector("#plus").click();
         })()`);
-        await waitFor("window.drawn.some(([s,f])=>s==='Taken private land' && f.includes('12px'))");
+        await waitFor("window.drawn.some(([s,f])=>s==='Public land' && f.includes('12px'))");
         assert.equal(await evaluate("window.drawn.filter(([,f])=>f.includes('16px')).map(([s])=>s).join('').slice(0,64)"),longName);
         await evaluate("delete document.querySelector('canvas').getContext('2d').fillText");
         for (let i=0;i<18;i++) await tap("#minus");
-        assert.ok((await result()).includes("Taken private land"));
+        assert.ok((await result()).includes("Public land"));
         const tool = async title => {
             await tap("#tools");
             await evaluate("Array.from(document.querySelectorAll('#menu button')).find(b=>b.textContent==='"+title+"').click()");
         };
         await tool("Change plot type");
-        assert.equal(await evaluate(privateOptions),"Private|Taken private land");
-        assert.equal(await evaluate("document.querySelector('#kind').value"),"taken");
-        await submit("West House","private");
-        assert.ok((await result()).includes("Private"));
+        assert.equal(await evaluate(privateOptions),"Private");
+        await evaluate("document.querySelector('#kind').value='private';document.querySelector('#kind').dispatchEvent(new Event('change'))");
+        await tap("#confirm");
+        assert.ok(await evaluate("document.activeElement.id==='first-resident' && document.querySelector('#name').disabled"));
+        await evaluate("document.querySelector('#first-resident').value='River_01'");
+        await tap("#confirm");
+        await waitFor("document.querySelector('#assigned').textContent==='River_01'");
+        assert.ok((await result()).startsWith(longName+"\nPrivate"));
         await tap("#manage");
-        for (const name of ["River_01","Oak"]) {
-            await evaluate("document.querySelector('#resident').value='"+name+"'");
-            await tap("#assignment button");
-            await waitFor("document.querySelector('#assigned').textContent.includes('"+name+"')");
-        }
+        await evaluate("document.querySelector('#resident').value='Oak'");
+        await tap("#assignment button");
+        await waitFor("document.querySelector('#assigned').textContent.includes('Oak')");
         for (const count of [1,0]) {
             await tap("#entries button");
             await waitFor("document.querySelectorAll('#entries button').length==="+count);
@@ -537,7 +539,7 @@ try {
         await tap("#draft");
         await key("Enter");
         await tap("#save");
-        await evaluate("document.querySelector('#kind').value='taken';document.querySelector('#kind').dispatchEvent(new Event('change'))");
+        await evaluate("document.querySelector('#kind').value='private';document.querySelector('#kind').dispatchEvent(new Event('change'))");
         assert.ok(await evaluate("document.querySelector('#name').disabled && !document.querySelector('#first-resident').checkValidity()"));
         await evaluate("document.querySelector('#first-resident').value='River_01'");
         await tap("#another");
@@ -548,9 +550,45 @@ try {
         await tap("#confirm");
         await waitFor("document.querySelector('#result').textContent.startsWith('Residence #1') && document.querySelector('#assigned').textContent==='Birch, River_01'");
         await tool("Rename property");
-        await submit("Harbour House","taken");
+        await submit("Harbour House","private");
         await tap("#timeline");
         await waitFor("document.querySelector('#entries').children.length===2 && document.querySelector('#entries').textContent.includes('Residence #1')");
+        await tap("#done");
+        // Reopen on a confirmed final departure. Reclaim itself must stay in-page.
+        env.DB.sql.exec(`INSERT INTO ncpa_history(property_id,world,property_name,username,event,occurred,actor_ref,source)
+            SELECT p.id,p.world,p.name,r.username,'remove',1,'system','herald'
+            FROM ncpa_properties p JOIN ncpa_residents r ON r.property_id=p.id WHERE p.name='Harbour House'`);
+        await evaluate("window.beforeDeparture=true");
+        await command("Page.reload");
+        // Terrain load and API completion can both precede ResizeObserver's first paint.
+        await waitFor(`!window.beforeDeparture && document.querySelector('#draft')?.hidden===false &&
+            document.querySelector('#terrain').checked && document.querySelector('#block').textContent==='X -2216   Z 14456' &&
+            !document.querySelector('canvas').getContext('2d').imageSmoothingEnabled`);
+        await evaluate(`window.popups=0; window.alert=window.confirm=()=>++window.popups;
+            window.labelsSeen=[];
+            const ctx=document.querySelector('canvas').getContext('2d'), draw=ctx.fillText;
+            ctx.fillText=function(t,...a){window.labelsSeen.push(t);return draw.call(this,t,...a)};
+            for(let i=0;i<18;i++) document.querySelector('#plus').click();
+            document.querySelector('canvas').focus()`);
+        await key("Enter");
+        await waitFor("!document.querySelector('#reclaim').hidden");
+        await waitFor("labelsSeen.join('').replaceAll(' ','').includes('HarbourHouse')");
+        assert.ok(await evaluate("!labelsSeen.includes('Open')"));
+        await evaluate(`window.realFetch=window.fetch; window.attempts=0;
+            window.fetch=async()=>{attempts++;return new Response(null,{status:409})};
+            document.querySelector('#reclaim').click();
+            document.querySelector('#reclaim').click()`);
+        await waitFor("document.querySelector('#error').textContent.includes('Property changed')");
+        assert.ok(await evaluate("attempts===1 && !labelsSeen.includes('Open') && !document.querySelector('#hold').hidden"));
+        await evaluate("window.fetch=realFetch");
+        await tap("#reclaim");
+        await waitFor("document.querySelector('#reclaim').hidden && !document.querySelector('#manage').hidden && labelsSeen.includes('Open')");
+        assert.equal(await evaluate("window.popups"),0);
+        assert.ok((await result()).startsWith("Harbour House\nVacant private land"));
+        await tap("#manage");
+        await evaluate("document.querySelector('#resident').value='New_Oak';labelsSeen.length=0");
+        await tap("#assignment button");
+        await waitFor("labelsSeen.includes('New_Oak') && document.querySelector('#assigned').textContent==='New_Oak'");
         await tap("#done");
         await tap("#clear");
         for (const id of ["terrain","grid","labels","selection","properties","plus","minus","home","clear"])

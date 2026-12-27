@@ -14,11 +14,13 @@ export function database() {
     sql.exec(readFileSync(new URL("../migrations/0004_residents.sql",import.meta.url),"utf8"));
     sql.exec(readFileSync(new URL("../migrations/0005_property_archive.sql",import.meta.url),"utf8"));
     sql.exec(readFileSync(new URL("../migrations/0006_residence_sequence.sql",import.meta.url),"utf8"));
+    sql.exec(readFileSync(new URL("../migrations/0007_herald.sql",import.meta.url),"utf8"));
     return {
         sql,
         prepare(query) {
             const stmt = sql.prepare(query);
             return {
+                args: [],
                 bind(...values) { this.args = values; return this; },
                 first() { return stmt.all(...this.args)[0] ?? null; },
                 run() {

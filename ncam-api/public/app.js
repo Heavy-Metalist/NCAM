@@ -192,6 +192,7 @@ async function load() {
     if (user.owner) {
         document.body.classList.add("console");
         $("#admin").hidden = false;
+        setupHerald();
         $("#search").oninput = () => {
             clearTimeout(timer);
             sequence++;
@@ -226,3 +227,58 @@ load().catch(code => {
     }
     notice.textContent = "Access is temporarily unavailable.";
 });
+
+function setupHerald() {
+    const panel=$("#herald"), output=$("#sync-state");
+    const toggle=$("#sync-toggle"), approve=$("#sync-approve"), reject=$("#sync-reject");
+    const date=ms=>ms ? new Date(ms).toISOString().replace("T"," ").slice(0,19)+" UTC" : "None";
+    const line=(title,value)=>{
+        const row=document.createElement("div");
+        const label=document.createElement("strong");
+        label.textContent=title;
+        row.append(label,document.createTextNode(String(value)));
+        output.append(row);
+    };
+    let current,loading=false;
+    const update=action=>run(async()=>{
+        if (loading) return;
+        loading=true;
+        panel.inert=true;
+        try {
+            current=await request("/api/admin/herald",action ? {action,revision:current.revision} : undefined);
+            const s=current;
+            output.replaceChildren();
+            line("Synchronization",s.enabled ? "Enabled" : "Disabled");
+            line("Last signed attempt",date(s.attempt*1000));
+            line("Last success",date(s.success*1000));
+            const age=Math.floor((Date.now()-s.collected)/60000);
+            line("Collection",s.collected ? date(s.collected)+" · "+Math.max(0,age)+" min ago" : "No baseline");
+            line("Accepted members",s.count);
+            line("Pending assignments",s.pending);
+            line("Validation failures",s.failures+(s.failure ? " · "+s.failure : ""));
+            line("Quarantine",s.review ? date(s.review.time)+" · "+s.review.count+" members" : "None");
+            if (s.review) line(s.review.fresh ? "Missing from candidate" : "Expired · reject only",s.review.missing.join(", "));
+            line("Recent automatic removals",s.removals.length ? s.removals.map(r=>
+                r.username+" · "+r.property_name+" · "+date(r.occurred*1000)).join("\n") : "None");
+            toggle.disabled=false;
+            toggle.textContent=s.enabled ? "Disable synchronization" : "Enable synchronization";
+            approve.hidden=reject.hidden=!s.review || !s.enabled;
+            approve.disabled=!s.review?.fresh;
+        } catch (error) {
+            output.textContent="Status unavailable or changed. Refresh before deciding.";
+            toggle.disabled=approve.hidden=reject.hidden=true;
+            throw error;
+        } finally {
+            loading=false;
+            panel.inert=false;
+        }
+    });
+    panel.ontoggle=()=>{ if (panel.open) update()(); };
+    $("#sync-refresh").onclick=update();
+    toggle.onclick=()=>update(current.enabled ? "disable" : "enable")();
+    approve.onclick=()=>{
+        if (confirm("Accept this roster? A second confirmed absence can remove an assignment."))
+            update("approve")();
+    };
+    reject.onclick=update("reject");
+}

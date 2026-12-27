@@ -107,3 +107,16 @@ already applies to the supervised test.
 ## Municipal records
 
 Plot Editor stores Minecraft resident names independently of platform accounts. Authorized Plot Editor users can read assignments and history, including event times, property names and actor roles. The database retains an internal actor reference. Removing a resident, deleting a property or deleting an NCAM account does not erase this separate history. Retention duration is unresolved. Contact the operator for review or correction.
+
+### Optional Herald reconciliation
+
+Guild membership includes people without NCAM accounts. The restricted receiver stores
+the latest accepted lowercase roster, at most one quarantine candidate, synchronization
+metadata, replay nonces and per-assignment pending absences. Superseded roster lists
+are replaced, not archived. Expired nonces are pruned on authenticated submissions.
+Disabling pauses processing without purging state. The owner can review missing names.
+Authorized NCPE users see assignment changes and durable System / Herald history,
+never the roster. No online status, activity data or tooltips are requested.
+Before activation assess notice to guild members, lawful basis, automated decisions,
+correction and appeal procedures, retention during pauses, backup retention and
+provider processing. Keep signed requests, usernames and secret material out of logs.

@@ -940,7 +940,7 @@ test("municipal edits require live Editor access, CSRF, valid bounds and atomic 
     const result = await call(path,editor,draft);
     assert.equal(result.status,200);
     const {id} = await result.json();
-    const update = {...draft,action:"update",id,revision:1,name:"West Park",kind:"private"};
+    const update = {...draft,action:"update",id,revision:1,name:"West Park",kind:"government"};
     const other = {...draft,chunks:[[-114,928]]};
     assert.equal((await call(path,admin,other)).status,200);
     const read = async () => (await (await call(path,admin)).json()).find(p => p.id===id);
@@ -949,7 +949,7 @@ test("municipal edits require live Editor access, CSRF, valid bounds and atomic 
     assert.equal((await call(path,admin,draft)).status,409);
     const replies = await Promise.all([call(path,editor,update),call(path,admin,update)]);
     assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
-    assert.deepEqual(await read(),{id,name:update.name,kind:"private",occupied:0,residents:[],chunks:draft.chunks,revision:2});
+    assert.deepEqual(await read(),{id,name:update.name,kind:"government",occupied:0,reclamation_required:0,residents:[],chunks:draft.chunks,revision:2});
     const remove = {action:"delete",id,revision:2};
     assert.equal((await call(path,editor,{...remove,revision:1})).status,409);
     await set("Viewer");
@@ -959,42 +959,56 @@ test("municipal edits require live Editor access, CSRF, valid bounds and atomic 
     assert.equal((await call(path,admin,draft)).status,200);
 });
 
-test("private occupancy changes are validated, atomic and blocked for unreclaimed parcels",async () => {
-    const path = "/api/ncpa/properties", admin = await login(owner);
-    const draft = {action:"create",name:"West House",kind:"private",occupied:true,chunks:[[-161,880]]};
-    for (const patch of [{occupied:1},{occupied:"false"},{occupied:null},{kind:"public"},
+// Seed a pre-existing, vacant parcel without exposing that state on creation.
+function legacyParcel({name,chunks}) {
+    const id=random();
+    sql.prepare("INSERT INTO ncpa_properties(id,world,name,kind,chunks) VALUES(?,'Caeldun',?,'private',?)")
+        .run(id,name,JSON.stringify(chunks));
+    return id;
+}
+
+test("Private creation and conversion require residents, preserve names and reject stale edits",async()=>{
+    const path="/api/ncpa/properties", admin=await login(owner);
+    const draft={action:"create",name:"West House",kind:"private",chunks:[[-161,880]]};
+    for (const patch of [{},{occupied:false},{occupied:true},{occupied:1},{occupied:"false"},{occupied:null},
         {kind:"taken"},{resident:"Nobody"},{reclamation_required:0}])
         assert.equal((await call(path,admin,{...draft,...patch})).status,400);
-    assert.equal((await call(path,admin,draft)).status,400);
-    const {id} = await (await call(path,admin,{...draft,occupied:false})).json();
-    // Simulate an existing manual marker from before numbered residences.
-    sql.prepare("UPDATE ncpa_properties SET occupied=1 WHERE id=?").run(id);
-    const read = () => sql.prepare("SELECT kind,occupied,revision FROM ncpa_properties WHERE id=?").get(id);
-    assert.equal(read().occupied,1);
-    const edit = {...draft,action:"update",revision:1,id,occupied:false};
-    assert.equal((await call(path,admin,{...draft,occupied:false,chunks:[[-160,880]]})).status,200);
-    assert.equal((await call(path,admin,{...edit,chunks:[[-160,880]]})).status,409);
-    assert.equal(read().occupied,1);
-    assert.equal((await call(path,admin,edit)).status,200);
-    assert.equal(read().occupied,0);
-    assert.equal(read().kind,"private");
+    const {id}=await (await call(path,admin,{...draft,kind:"public"})).json();
+    const edit={...draft,action:"update",revision:1,id};
+    for(const patch of [{},{occupied:true},{occupied:false}])
+        assert.equal((await call(path,admin,{...edit,...patch})).status,409);
+    const convert={action:"update",id,revision:1,kind:"private",chunks:draft.chunks,occupied:true,residents:["Oak","Test_River"]};
+    for(const residents of [[],["a"],["Oak","oak"]])
+        assert.equal((await call(path,admin,{...convert,residents})).status,400);
+    const read=async()=>(await (await call(path,admin)).json())[0];
+    assert.equal((await read()).kind,"public");
+    assert.equal((await call(path,admin,convert)).status,200);
+    assert.equal((await call(path,admin,{...convert,residents:["Unexpected"]})).status,409);
+    assert.deepEqual(await read(),{id,name:draft.name,kind:"private",occupied:1,reclamation_required:0,
+        residents:convert.residents,chunks:draft.chunks,revision:4});
+    assert.equal(sql.prepare("SELECT last_number FROM ncpa_residence_sequence").get().last_number,0);
+    assert.equal(sql.prepare("SELECT count(*) n FROM ncpa_history").get().n,2);
+});
+
+test("Existing private markers survive edits and holds block manual overrides",async()=>{
+    const admin=await login(owner),path="/api/ncpa/properties";
+    const draft={name:"West House",kind:"private",chunks:[[-161,880]]};
+    const id=legacyParcel(draft);
+    const edit={...draft,action:"update",revision:1,id};
     assert.equal((await call(path,admin,{...edit,occupied:true})).status,409);
-    assert.equal((await call(path,admin,{...edit,revision:2,occupied:true})).status,200);
-    const legacy = {...edit,revision:3,name:"East House"};
-    delete legacy.occupied;
-    assert.equal((await call(path,admin,legacy)).status,200);
-    assert.equal(read().occupied,1);
+    sql.prepare("UPDATE ncpa_properties SET occupied=1 WHERE id=?").run(id);
+    assert.equal((await call(path,admin,{...edit,occupied:false})).status,409);
+    assert.equal((await call(path,admin,edit)).status,200);
+    assert.equal(sql.prepare("SELECT occupied FROM ncpa_properties").get().occupied,1);
     sql.prepare("UPDATE ncpa_properties SET occupied=0,reclamation_required=1 WHERE id=?").run(id);
-    for (const patch of [{...edit,occupied:true},{...legacy,kind:"public"},{action:"delete",id}])
-        assert.equal((await call(path,admin,{...patch,revision:4})).status,409);
-    assert.equal(read().occupied,0);
-    assert.equal(read().kind,"private");
+    for(const patch of [{...edit,occupied:true},{...edit,kind:"public"},{action:"delete",id}])
+        assert.equal((await call(path,admin,{...patch,revision:2})).status,409);
 });
 
 test("NCPA stores punctuated names literally and rejects markup and controls",async()=>{
     const session = await login(owner), path = "/api/ncpa/properties";
     const name = "King's_House/West;".padEnd(64,"x");
-    const draft = {action:"create",name,kind:"private",chunks:[[-150,890]]};
+    const draft = {action:"create",name,kind:"public",chunks:[[-150,890]]};
     for (const invalid of ["A\nB","A\u0000B","A\tB","<b>Hall</b>",name+"!","A".repeat(65)])
         assert.equal((await call(path,session,{...draft,name:invalid})).status,400);
     const {id} = await (await call(path,session,draft)).json();
@@ -1012,7 +1026,7 @@ test("Resident changes are authorized, atomic and retained after parcel deletion
     const set=async level=>mutate(admin,"permission",await first(admin),{module:"ncpa",level});
     const path="/api/ncpa/properties";
     const draft={action:"create",name:"West House",kind:"private",chunks:[[-150,890]]};
-    const {id}=await (await call(path,admin,draft)).json();
+    const id=legacyParcel(draft);
     const timeline="/api/ncpa/history/"+id;
     const read=async ()=>(await (await call(path,admin)).json())[0];
     const add={action:"assign",username:"MiX_User",revision:1,id};
@@ -1069,7 +1083,7 @@ test("Archive discovery, literal search, cursor pages and module authorization",
     const ids=[];
     for (let i=0;i<13;i++) {
         const draft={action:"create",name:"House "+i,kind:"private",chunks:[[-150,890]]};
-        const {id}=await (await call(path,admin,draft)).json();
+        const id=legacyParcel(draft);
         ids.push(id);
         const change={id,action:"assign",revision:1,username:"River_01"};
         if (i!==0) {
@@ -1109,7 +1123,7 @@ test("Archive migration recovers the latest recorded name and keeps timeline cur
     sql.exec("DROP TRIGGER ncpa_archive_deleted; DROP TABLE ncpa_archive;");
     const admin=await login(owner), path="/api/ncpa/properties";
     const draft={action:"create",name:"Original",kind:"private",chunks:[[-150,890]]};
-    const {id}=await (await call(path,admin,draft)).json();
+    const id=legacyParcel(draft);
     const event=sql.prepare(`INSERT INTO ncpa_history
         (property_id,world,property_name,username,event,occurred,actor_ref,source)
         SELECT id,world,name,'Blue_Fox',?,?, 'owner','manual' FROM ncpa_properties WHERE id=?`);
@@ -1190,4 +1204,175 @@ test("Only a current Editor or Owner can create a household",async()=>{
     await set("Viewer");
     assert.equal((await call(path,editor,{...draft,chunks:[[-151,890]]})).status,401);
     assert.equal((await (await call(path,admin)).json()).length,1);
+});
+
+const panel="/api/admin/herald", service="/api/herald/roster", parcels="/api/ncpa/properties";
+const guild=Array.from({length:18},(_,i)=>"Local_"+i);
+const full=[...guild,"River_01","Oak"];
+function signed(members,ms,patch={},stamp=now()) {
+    const body=JSON.stringify({guild:"NewConstance",complete:true,collected_at:ms,
+        member_count:members.length,members,...patch});
+    const nonce=randomBytes(16).toString("hex");
+    const mac=createHmac("sha256",Buffer.from(env.HERALD_SECRET,"hex"))
+        .update(["v1","POST",service,stamp,nonce,body].join("\n")).digest("hex");
+    return new Request(origin+service,{method:"POST",body,headers:{
+        "Content-Type":"application/json","X-Herald-Time":String(stamp),
+        "X-Herald-Nonce":nonce,"X-Herald-Signature":mac}});
+}
+const sendRoster=(...args)=>worker.fetch(signed(...args),env);
+const statusOf=async admin=>(await call(panel,admin)).json();
+const control=async(admin,action)=>call(panel,admin,{action,revision:(await statusOf(admin)).revision});
+async function heraldFixture() {
+    env.HERALD_SECRET=randomBytes(32).toString("hex");
+    const admin=await login(owner);
+    assert.equal((await control(admin,"enable")).status,200);
+    const add=async(x,residents)=>(await (await call(parcels,admin,{
+        action:"create",kind:"private",occupied:true,residents,chunks:[[x,890]]
+    })).json()).id;
+    const id=await add(-150,["River_01","Oak"]);
+    const single=await add(-151,["River_01"]);
+    const read=async key=>(await (await call(parcels,admin)).json()).find(p=>p.id===key);
+    const start=(now()+2)*1000;
+    const push=(i,names,extra)=>sendRoster(names,start+i*1000,extra);
+    const accept=async(i,names)=>{
+        const res=await push(i,names);
+        assert.equal(res.status,200);
+        assert.equal((await res.json()).status,"accepted");
+    };
+    return {admin,id,single,read,push,accept,start};
+}
+
+test("Herald service is independent, default off and protected against replay",async()=>{
+    env.HERALD_SECRET=randomBytes(32).toString("hex");
+    const t=now()*1000;
+    assert.equal((await sendRoster(full,t)).status,403);
+    const admin=await login(owner);
+    assert.equal((await call(panel)).status,401);
+    const ordinary=await join();
+    assert.equal((await call(panel,ordinary)).status,403);
+    assert.equal((await call(panel,ordinary,{action:"enable",revision:0})).status,403);
+    assert.equal((await call(panel,{...admin,csrf:""},{action:"enable",revision:0})).status,403);
+    assert.equal((await call(service,admin,{})).status,403);
+    await control(admin,"enable");
+    const forged=signed(full,t);
+    forged.headers.set("X-Herald-Signature","f".repeat(64));
+    assert.equal((await worker.fetch(forged,env)).status,401);
+    assert.equal((await sendRoster(full,t,{},now()-301)).status,401);
+    assert.equal((await sendRoster(full,t,{extra:"a".repeat(65536)})).status,413);
+    const request=signed(full,t), copy=request.clone();
+    assert.equal((await worker.fetch(request,env)).status,200);
+    assert.equal((await worker.fetch(copy,env)).status,409);
+    assert.equal((await sendRoster(full,t)).status,200);
+    assert.equal((await sendRoster(guild,t)).status,409);
+    await control(admin,"disable");
+    assert.equal((await sendRoster(full,t+1)).status,403);
+    assert.equal((await statusOf(admin)).collected,t);
+    const unavailable=signed(full,t); delete env.HERALD_SECRET;
+    assert.equal((await worker.fetch(unavailable,env)).status,503);
+});
+
+test("Rejected rosters do not advance baseline or observations",async()=>{
+    const {admin,start,accept,push}=await heraldFixture();
+    await accept(0,full);
+    for(const patch of [{member_count:22},{complete:false},{guild:"Elsewhere"},
+        {online_count:0},{collected_at:start-90000000},{collected_at:start+400000}])
+        assert.equal((await push(1,guild,patch)).status,400);
+    for(const names of [[],["River_01","river_01"],["Bad-name"]])
+        assert.equal((await push(1,names)).status,400);
+    assert.equal((await push(-1,full)).status,409);
+    const s=await statusOf(admin);
+    assert.equal(s.collected,start);
+    assert.equal(s.failures,10);
+    assert.equal(s.pending,0);
+});
+
+test("Baseline, reappearance, duplicate collection, shared occupancy, hold and manual reclamation",async()=>{
+    const {admin,id,single,read,accept}=await heraldFixture();
+    const absent=[...guild,"Oak"];
+    await accept(0,absent);
+    assert.equal((await statusOf(admin)).pending,0);
+    await accept(1,absent);
+    await accept(1,absent);
+    assert.equal((await statusOf(admin)).pending,2);
+    await accept(2,[...absent,"rIVER_01"]);
+    assert.equal((await statusOf(admin)).pending,0);
+    await accept(3,absent);
+    await accept(4,absent);
+    const shared=await read(id), vacant=await read(single);
+    assert.deepEqual(shared.residents,["Oak"]);
+    assert.equal(shared.occupied,1);
+    assert.equal(shared.reclamation_required,0);
+    assert.equal(vacant.occupied,0);
+    assert.equal(vacant.reclamation_required,1);
+    assert.equal(vacant.kind,"private");
+    assert.equal(vacant.name,"Residence #2");
+    assert.deepEqual(vacant.chunks,[[-151,890]]);
+    const {events}=await (await call("/api/ncpa/history/"+single,admin)).json();
+    assert.equal(events[0].actor,"System");
+    assert.equal(events[0].source,"herald");
+    assert.equal(events[0].username,"River_01");
+    const claim={id:single,action:"reclaim",revision:vacant.revision};
+    const assign={...claim,action:"assign",username:"New_Name"};
+    assert.equal((await call(parcels,admin,assign)).status,409);
+    assert.equal((await call(parcels,admin,{...claim,revision:1})).status,409);
+    assert.equal((await call(parcels,admin,claim)).status,200);
+    assert.equal((await call(parcels,admin,{...assign,revision:claim.revision+1})).status,200);
+    assert.equal((await statusOf(admin)).removals.length,2);
+});
+
+test("Exactly ten percent missing despite equal headcount needs revision-bound review",async()=>{
+    const {admin,id,read,push,accept}=await heraldFixture();
+    await accept(0,full);
+    const changed=[...guild,"Extra_1","Extra_2"];
+    const res=await push(1,changed);
+    assert.equal((await res.json()).status,"quarantined");
+    const s=await statusOf(admin);
+    assert.deepEqual(s.review.missing,["oak","river_01"]);
+    assert.equal(s.pending,0);
+    assert.equal((await control(admin,"reject")).status,200);
+    assert.equal((await (await push(1,changed)).json()).status,"rejected");
+    await push(2,changed);
+    assert.equal((await call(panel,admin,{action:"approve",revision:s.revision})).status,409);
+    assert.equal((await control(admin,"approve")).status,200);
+    assert.equal((await statusOf(admin)).pending,3);
+    await accept(2,changed);
+    assert.equal((await read(id)).residents.length,2);
+    await accept(3,changed);
+    assert.equal((await read(id)).reclamation_required,1);
+});
+
+test("Reassignment clears prior absence and a failed reconciliation rolls back every parcel",async()=>{
+    const {admin,id,single,read,accept,push,start}=await heraldFixture();
+    await accept(0,full);
+    const absent=[...guild,"Oak"];
+    await accept(1,absent);
+    const remove={action:"remove",id,username:"river_01",revision:3};
+    assert.equal((await call(parcels,admin,remove)).status,200);
+    assert.equal((await call(parcels,admin,{...remove,action:"assign",revision:4})).status,200);
+    sql.exec("CREATE TRIGGER broken AFTER INSERT ON ncpa_history WHEN NEW.source='herald' BEGIN SELECT RAISE(ABORT,'rollback'); END");
+    assert.equal((await push(2,absent)).status,503);
+    assert.equal((await statusOf(admin)).collected,start+1000);
+    assert.equal((await read(single)).occupied,1);
+    assert.equal((await statusOf(admin)).removals.length,0);
+    sql.exec("DROP TRIGGER broken");
+    await accept(2,absent);
+    assert.equal((await read(id)).residents.length,2);
+    assert.equal((await read(single)).reclamation_required,1);
+    await accept(3,absent);
+    assert.deepEqual((await read(id)).residents,["Oak"]);
+});
+
+test("Herald serializes a concurrent rename with confirmation and rejects stale edits",async()=>{
+    const {admin,id,read,accept}=await heraldFixture();
+    const absent=[...guild,"Oak"];
+    await accept(0,full);
+    await accept(1,absent);
+    const edit={action:"update",id,revision:3,kind:"private",name:"West House",chunks:[[-150,890]]};
+    const [,result]=await Promise.all([accept(2,absent),call(parcels,admin,edit)]);
+    assert.ok([200,409].includes(result.status));
+    const property=await read(id);
+    assert.deepEqual(property.residents,["Oak"]);
+    assert.equal(property.name,result.ok?"West House":"Residence #1");
+    assert.equal(property.revision,result.ok?5:4);
+    assert.equal((await call(parcels,admin,edit)).status,409);
 });

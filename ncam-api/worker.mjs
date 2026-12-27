@@ -1,3 +1,4 @@
+import {dashboard,receive,servicePath} from "./herald.mjs";
 import {archive,history,properties,propertyPath,propertyLimit} from "./properties.mjs";
 import {marketPath,marketResponse} from "./market.mjs";
 import {unlock, spend, gateCookie} from "./gate.mjs";
@@ -56,6 +57,11 @@ async function route(request, env, url, access) {
         check(!url.search);
         return privacyContact(request,env);
     }
+    if (path===servicePath) {
+        check(!url.search && access.mode!=="closed",403);
+        return receive(request,env);
+    }
+    const herald = path==="/api/admin/herald";
     const callback = path === callbackPath;
     const action = actions.find(a => path === "/api/admin/" + a);
     const market = marketPath(path);
@@ -65,9 +71,9 @@ async function route(request, env, url, access) {
     const plots = plotFiles.has(path);
     const trading = path === "/trading/";
     const moduleRoute = /^\/api\/modules\/([a-z0-9-]+)(\/edit-check)?$/.exec(path);
-    const admin = path === "/api/admin/users" || action;
+    const admin = herald || path === "/api/admin/users" || action;
     const search = path === "/api/admin/users" && request.method === "POST";
-    const post = archiveRead || (path === propertyPath && request.method === "POST") || search || mutations.includes(path) || action || moduleRoute?.[2];
+    const post = (herald && request.method==="POST") || archiveRead || (path === propertyPath && request.method === "POST") || search || mutations.includes(path) || action || moduleRoute?.[2];
     check(parcels || post || callback || admin || market || plots || trading || moduleRoute || path === "/api/session",404);
     check(request.method === (post ? "POST" : "GET"),405);
     const versioned = ["/market/app.js","/market/style.css"].includes(path) && /^\?v=\d+$/.test(url.search);
@@ -106,6 +112,7 @@ async function route(request, env, url, access) {
     }
     if (admin) {
         check(session.owner,403);
+        if (herald) return dashboard(env.DB,session,body);
         return action ? administer(env.DB,identity.ownerKey,session,action,body)
             : list(env.DB,identity.ownerKey,url.searchParams,body);
     }

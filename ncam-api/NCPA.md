@@ -25,10 +25,11 @@ Names wrap within the parcel where possible. Inspect a narrow parcel to
 prioritize its full label above the geometry. Neighbouring labels that would
 overlap are suppressed while inspecting. Zoom out to hide subtitles first.
 Inspection always shows the full name. Unclassified land is the absence of
-a property. Owners and Editors can choose **Private** (#E87924) or
-**Taken private land** (#BF6666) when creating or changing a plot.
-Both store the private classification. The separate occupancy flag is
-set manually on unassigned parcels and maintained automatically for resident changes. Shift + right-drag without a selection
+a property. Owners and Editors choose **Private** (#BF6666) to create or
+convert a property with one or more residents. Conversion keeps the stored name
+and saves the new assignments and history atomically. **Vacant private land**
+(#E87924) is derived from occupancy and never selectable.
+Shift + right-drag without a selection
 does nothing. No automatic reclassification or reclamation occurs. Landmarks include churches, parks, monuments and
 cultural sites. Use fictional names and no personal information in previews.
 
@@ -56,7 +57,7 @@ this step.
 The Worker checks Viewer access on the assets and GET /api/ncpa/properties.
 POST requires the live Editor capability or owner access, same origin and
 CSRF. Only this endpoint accepts up to 64 KiB. Assignment events record a server-derived actor reference. No custom colour is stored. Only private land accepts a boolean occupied flag.
-Omitting it preserves existing private occupancy or defaults to false on creation. Names are limited to 64 characters and may include underscores, forward
+Private creation and conversion require occupied=true and distinct residents. Ordinary edits preserve occupancy. Names are limited to 64 characters and may include underscores, forward
 slashes, apostrophes and semicolons. Use at least one letter or number.
 Outer whitespace, control characters and markup are rejected.
 World is server-selected. Each write rechecks the live session in SQL.
@@ -151,9 +152,9 @@ Future work outside this migration:
 
 1. Keep any independently sourced territory masks separate from parcel records.
    Validate future territory policies server-side before accepting changes.
-2. Apply [0004](migrations/0004_residents.sql) after 0003 before running the new API. Existing manual markers remain unchanged. Owners and Editors can open Manage residents on private parcels. Use individual Minecraft usernames, independent of NCAM accounts and property names. Identity matches exactly ignoring ASCII case. Removing the last resident manually leaves orange Private. Resolve all assignments before reclassification or deletion.
+2. Apply [0004](migrations/0004_residents.sql) after 0003 before running the new API. Existing manual markers remain unchanged. Owners and Editors can open Manage residents on private parcels. Use individual Minecraft usernames, independent of NCAM accounts and property names. Identity matches exactly ignoring ASCII case. Removing the last resident manually leaves orange Vacant private land. Resolve all assignments before reclassification or deletion.
 3. Viewers can inspect residents and open Ownership history. The guarded event insert also changes membership, occupancy and revision via triggers in one statement. Read historical events after deletion with the original ID at `GET /api/ncpa/history/{id}` using the same authenticated module request headers. Append `/{next}` for older pages. Determine retention before real use.
-4. Future Step 35 must use only a verified complete current Herald roster. Never infer identity from labels or manual markers. Failed, partial or stale imports must leave records unchanged. Remove only the departed username. Extend the removal trigger to set reclamation_required atomically on final Herald removal only. Keep remaining households red, otherwise leave orange Private until manual reclamation. Never convert to public land. No synchronization is enabled.
+4. [Herald reconciliation](HERALD.md) is off by default. Only the final confirmed automatic departure locks an orange private property. Inspect it as Owner or Editor and explicitly reclaim it before reassignment. Reopen the map after synchronization to refresh labels. Stale edits are rejected.
 
 ## Local review
 
@@ -170,15 +171,19 @@ The deletion trigger records only parcel metadata and captures renames after the
 
 ### Map labels
 
-Taken private land uses the assigned Minecraft names on separate lines.
+Private uses the assigned Minecraft names on separate lines.
 Beyond six names the label shows a count of the remainder. Select the property
 for label priority and read the complete list in the inspector. Property names
-remain independent of occupants and are used again after the last removal.
+remain independent of occupants. Manual final removal immediately shows **Open**.
+After the final Herald removal, the map retains the stored name until an Owner
+or Editor clicks **Reclaim property**. This acts immediately without a confirmation
+dialog. The orange label then changes to **Open**. Assigning a resident restores
+the red fill and resident labels. The inspector continues to show the stored name.
 
 ### Creating a residence
 
 Apply `0006_residence_sequence.sql` after 0005 before serving the updated Worker.
-Choose **Taken private land** during creation. Enter at least one Minecraft
+Choose **Private** during creation. Enter at least one Minecraft
 username, use **Add resident** for additional occupants and save. This creates
 a numbered residence and the initial manual assignment events in a single
 D1 batch. The singleton counter advances on successful creation and survives

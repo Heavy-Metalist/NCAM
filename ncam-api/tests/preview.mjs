@@ -2,7 +2,7 @@ import {propertyPath,propertyLimit} from "../properties.mjs";
 // Test-only adapter. No Worker entry point imports this file.
 import {loadTerrain} from "./private-terrain.mjs";
 import {createServer} from "node:http";
-import {createHash,randomBytes} from "node:crypto";
+import {createHmac,createHash,randomBytes} from "node:crypto";
 import {existsSync,readFileSync} from "node:fs";
 import {join} from "node:path";
 import {database} from "./db.mjs";
@@ -29,6 +29,7 @@ const localCookie = "ncam_preview_"+randomBytes(8).toString("hex");
 const accounts = ["Owner", ...members.map(([name]) => name), "New member"];
 const fakeId = index => String(100000000000000000n+BigInt(index));
 const env = {
+    HERALD_SECRET:randomBytes(32).toString("hex"),
     NCAM_ACCESS_MODE:"public", NCAM_VERSION:{id:crypto.randomUUID()}, DB:database(),
     DISCORD_CLIENT_ID:fakeId(100), DISCORD_CLIENT_SECRET:"fixture",
     OWNER_DISCORD_ID:fakeId(0), IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
@@ -85,6 +86,15 @@ function asset(request) {
             .replace("Connect with Discord","Connect locally")
             .replace(/<p id="identity-note".*<\/p>/,'<p id="identity-note" hidden>No Discord connection. Use fictional usernames only.</p>');
     }
+    if (path === "/") {
+        body=body.replace("</details>",`<div class="actions">
+            <strong>Local scenarios</strong>
+            <button data-demo="all">Full roster</button>
+            <button data-demo="absent">Omit Test_River</button>
+            <button data-demo="loss">Population drop</button>
+            <button data-demo="invalid">Incomplete</button>
+        </div></details>`);
+    }
     if (path === "/workspace.css") {
         body += `
 #profile small::after,#account-options small::after { content:" · Local preview"; color:#d9b76e }
@@ -93,6 +103,10 @@ function asset(request) {
     if (path === "/app.js") {
         // Append a local handler in the same module. The HTTP adapter also blocks /auth/.
         body += `
+for (const button of document.querySelectorAll("[data-demo]")) button.onclick=run(async()=>{
+    try { await request("/preview/herald",{scenario:button.dataset.demo}); }
+    finally { $("#sync-refresh").click(); }
+});
 $("#login").onclick = run(async () => {
     await request("/preview/login",{account:$("#persona").value});
     location.replace("/");
@@ -151,6 +165,7 @@ const server = createServer(async (req,res) => {
             body = Buffer.concat(chunks);
         }
         const result = post && req.url === "/preview/login" ? await login(headers,body)
+            : post && req.url==="/preview/herald" ? await simulate(headers,body)
             : await worker.fetch(new Request(origin+req.url,{method:req.method,headers,body}),env);
         const outgoing = new Headers(result.headers);
         outgoing.delete("location");
@@ -166,3 +181,28 @@ const server = createServer(async (req,res) => {
 await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
 const site = new URL("http://127.0.0.1:"+server.address().port);
 console.log(site.href);
+
+// Only in this loopback adapter. Never pass the browser's headers to the service.
+async function simulate(headers,body) {
+    const response=await worker.fetch(new Request(origin+"/api/session",{headers}),env);
+    if (!response.ok) return response;
+    const user=await response.json();
+    if (!user.owner || user.csrf!==headers.get("X-NCAM-CSRF")) return new Response(null,{status:403});
+    const {scenario}=JSON.parse(body);
+    const members=Array.from({length:20},(_,i)=>"Local_"+i);
+    for (const {username} of env.DB.sql.prepare("SELECT DISTINCT username FROM ncpa_residents").all()) {
+        if (!members.some(n=>n.toLowerCase()===username.toLowerCase()) &&
+            !(scenario==="absent" && username.toLowerCase()==="test_river")) members.push(username);
+    }
+    if (scenario==="loss") members.splice(0,6);
+    const last=env.DB.sql.prepare("SELECT seen FROM herald").get().seen;
+    const stamp=now(), nonce=randomBytes(16).toString("hex");
+    const payload=JSON.stringify({guild:"NewConstance",complete:scenario!=="invalid",
+        collected_at:Math.max((stamp+1)*1000,last+1),member_count:members.length,members});
+    const path="/api/herald/roster";
+    const signature=createHmac("sha256",Buffer.from(env.HERALD_SECRET,"hex"))
+        .update(["v1","POST",path,stamp,nonce,payload].join("\n")).digest("hex");
+    return worker.fetch(new Request(origin+path,{method:"POST",body:payload,headers:{
+        "Content-Type":"application/json","X-Herald-Time":String(stamp),
+        "X-Herald-Nonce":nonce,"X-Herald-Signature":signature}}),env);
+}
