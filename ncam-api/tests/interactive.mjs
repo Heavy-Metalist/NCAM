@@ -41,6 +41,51 @@ try {
         for (const type of ["mousePressed","mouseReleased"])
             await command("Input.dispatchMouseEvent",{type,...point.result.value,button:"left",clickCount:1});
     };
+    async function key(key,code) {
+        for (const type of ["rawKeyDown","keyUp"])
+            await command("Input.dispatchKeyEvent",{type,key,code:key,windowsVirtualKeyCode:code});
+    }
+    async function rendered(selector,visible) {
+        await wait(`(() => {
+            const field=document.querySelector('${selector}');
+            if (!field) return false;
+            const rect=field.getBoundingClientRect();
+            const style=getComputedStyle(field);
+            return Boolean(rect.width && rect.height && field.getClientRects().length &&
+                style.visibility==="visible" && Number(style.opacity)>0) === ${visible};
+        })()`);
+    }
+    async function createResidence() {
+        await click("#draft");
+        await evaluate("document.querySelector('canvas').focus()");
+        for (const [k,v] of [["Enter",13],["ArrowRight",39],["Enter",13],["ArrowDown",40],
+                ["Enter",13],["ArrowLeft",37],["Enter",13]]) await key(k,v);
+        await wait("document.querySelector('#result').textContent.startsWith('4 chunks')");
+        await click("#save");
+        await rendered("#name",true);
+        await evaluate("document.querySelector('#kind').focus()");
+        await key("ArrowDown",40);
+        await wait("document.querySelector('#kind').selectedOptions[0].text==='Taken private land'");
+        await rendered("#name",false);
+        await rendered("#first-resident",true);
+        await rendered("#another",true);
+        await key("ArrowUp",38);
+        await rendered("#name",true);
+        await rendered("#first-resident",false);
+        await rendered("#another",false);
+        await wait("document.querySelector('#name').willValidate && !document.querySelector('#first-resident').willValidate");
+        await key("ArrowDown",40);
+        await rendered("#name",false);
+        await click("#confirm");
+        await wait("document.activeElement.id==='first-resident' && !document.querySelector('#name').willValidate");
+        await click("#first-resident");
+        await command("Input.insertText",{text:"Test_River"});
+        await click("#another");
+        await command("Input.insertText",{text:"Test_Oak"});
+        await click("#confirm");
+        await wait("!document.querySelector('dialog').open && document.querySelector('#result').textContent.startsWith('Residence #1') && document.querySelector('#assigned').textContent==='Test_Oak, Test_River'");
+        console.log("PASS preview four-chunk residence, native classification switch and Save");
+    }
     await command("Page.enable");
     await command("Emulation.setDeviceMetricsOverride",{width:1280,height:840,deviceScaleFactor:1,mobile:false});
     await command("Page.navigate",{url});
@@ -83,16 +128,25 @@ try {
             await click("#rail a[href*=plots]");
             await wait("document.querySelector('#draft')?.hidden===false");
             if (name==="Owner") {
-                await click("#tools");
-                await click("#menu button");
-                await evaluate("document.querySelector('#name').value='Preview House'");
+                await createResidence();
+                // Reopen on another free chunk and isolate an input without a change event.
+                await click("#draft");
+                await evaluate("document.querySelector('canvas').focus()");
+                await key("ArrowRight",39);
+                await key("ArrowRight",39);
+                await key("Enter",13);
+                await click("#save");
+                await evaluate("document.querySelector('#kind').value='taken';document.querySelector('#kind').dispatchEvent(new Event('input',{bubbles:true}))");
                 await click("#confirm");
-                await wait("document.querySelector('#result').textContent.includes('Preview House')");
+                console.log("Input-only Save focused",await evaluate("document.activeElement.id"));
+                await rendered("#name",false);
+                await rendered("#first-resident",true);
+                await click("#back");
                 await command("Page.reload");
-                await wait("document.querySelector('#draft')?.hidden===false && !document.querySelector('#result').textContent.includes('Preview House')");
+                await wait("document.querySelector('#draft')?.hidden===false && !document.querySelector('#result').textContent.includes('Residence #1')");
             }
             await click("canvas");
-            await wait("document.querySelector('#result').textContent.includes('Preview House')");
+            await wait("document.querySelector('#result').textContent.includes('Residence #1')");
             console.log("PASS preview NCPA saved property",name);
         }
         if (name !== "Owner") await click("#member-account > button");
@@ -106,7 +160,7 @@ try {
     await wait("document.querySelector('#role')?.textContent==='Viewer'");
     await wait("document.querySelector('#help').textContent.includes('Tools')");
     await click("canvas");
-    await wait("document.querySelector('#result').textContent.includes('Preview House')");
+    await wait("document.querySelector('#result').textContent.includes('Residence #1')");
     await click("#tools");
     assert.ok(await evaluate("document.querySelector('#draft').hidden && document.querySelector('#menu').innerText.includes('Property details') && !document.querySelector('#menu').innerText.includes('Manage residents')"));
     console.log("PASS preview NCPA Viewer read only");
