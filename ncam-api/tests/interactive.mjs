@@ -137,11 +137,19 @@ try {
                 await key("Enter",13);
                 await click("#save");
                 await evaluate("document.querySelector('#kind').value='taken';document.querySelector('#kind').dispatchEvent(new Event('input',{bubbles:true}))");
-                await click("#confirm");
-                console.log("Input-only Save focused",await evaluate("document.activeElement.id"));
                 await rendered("#name",false);
                 await rendered("#first-resident",true);
+                await rendered("#another",true);
+                await click("#confirm");
+                await wait("document.activeElement.id==='first-resident'");
+                // A silent restoration must not validate the previous mode on Save.
+                await evaluate("document.querySelector('#kind').value='private'");
+                await click("#confirm");
+                await rendered("#name",true);
+                await rendered("#first-resident",false);
+                await wait("document.activeElement.id==='name'");
                 await click("#back");
+                console.log("PASS preview input-only switch and silent restoration");
                 await command("Page.reload");
                 await wait("document.querySelector('#draft')?.hidden===false && !document.querySelector('#result').textContent.includes('Residence #1')");
             }

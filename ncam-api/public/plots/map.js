@@ -457,30 +457,41 @@ function form(property=null,action="create",focus="name") {
     $("#failure").textContent = "";
 
     $("#fields").hidden = deleting;
-    $("#name").disabled = deleting;
     $("#name").value = property?.name || "";
     $("#kind").value = property?.occupied ? "taken" : property?.kind || "private";
     $("#kind").disabled = !!property?.residents.length;
     initialResidents.replaceChildren();
     const creatingResidence = () => action==="create" && $("#kind").value==="taken";
-    $("#kind").onchange = () => {
+    function syncClassification() {
         const residence=creatingResidence();
         $("#failure").textContent="";
         $("#named").hidden=residence;
         $("#name").disabled=deleting || residence;
+        $("#name").required=!deleting && !residence;
         $("#household").hidden=!residence;
         if (residence && !initialResidents.childElementCount) addResidentField(true);
-        for (const input of initialResidents.querySelectorAll("input")) input.disabled=!residence;
+        for (const input of initialResidents.querySelectorAll("input")) {
+            input.disabled=!residence;
+            input.required=residence;
+        }
         $("#hint").textContent = $("#kind").value==="landmark" ? "Churches, parks, monuments and cultural sites." : "";
-    };
-    $("#kind").onchange();
+    }
+    const kindSelect=$("#kind");
+    kindSelect.oninput=kindSelect.onchange=syncClassification;
+    syncClassification();
     $("#heading").textContent = deleting ? "Delete property?" : property ? "Edit property" : "Create property";
     $("#summary").textContent = deleting ? property.name+" · "+summary(chunks.length)+"\nThis permanently removes the property and releases its chunks." : summary(chunks.length);
     $("#confirm").className = deleting ? "danger" : "primary";
     $("#confirm").textContent = deleting ? "Delete property" : "Save";
-    $("form").onsubmit = async event => {
+    // Native validation normally runs before submit. Reconcile restored or
+    // silently changed select values first, then validate the active fields.
+    const propertyForm=dialog.querySelector("form");
+    propertyForm.noValidate=true;
+    propertyForm.onsubmit = async event => {
         event.preventDefault();
         if (busy) return;
+        syncClassification();
+        if (!propertyForm.reportValidity()) return;
         const keepNumber = generatedResidence(property?.name) && property.name===$("#name").value;
         if (!deleting && !creatingResidence() && !keepNumber && !validPropertyName($("#name").value)) {
             $("#failure").textContent = "Use 1–64 characters with a letter or number, no markup or outer spaces.";
