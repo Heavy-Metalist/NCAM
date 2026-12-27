@@ -25,10 +25,11 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 
 def prepare(root, *, module=False):
-    for name in ("index.html", "style.css", "app.js", "tests/browser.html", "tests/snapshot.js"):
-        (root / name).parent.mkdir(exist_ok=True)
-        shutil.copyfile(ROOT / name, root / name)
-    shutil.copytree(ROOT / "assets", root / "assets")
+    if not module:
+        for name in ("index.html", "style.css", "app.js", "tests/browser.html", "tests/snapshot.js"):
+            (root / name).parent.mkdir(exist_ok=True)
+            shutil.copyfile(ROOT / name, root / name)
+        shutil.copytree(ROOT / "assets", root / "assets")
     now = time.time_ns() // 1_000_000
     source = feed(now)
     if module:
@@ -70,8 +71,19 @@ def run():
     with tempfile.TemporaryDirectory() as profile:
         prepare(Path(profile), module=True)
         subprocess.run(["node", str(ROOT / "ncam-api/tests/browser.mjs"), chrome, profile],
-                       timeout=50, check=True, env={**os.environ, "HOME": profile})
+                       timeout=150, check=True, env={**os.environ, "HOME": profile})
+    interactive(chrome)
+
+
+def interactive(chrome):
+    with tempfile.TemporaryDirectory(prefix="NCAM preview #") as profile:
+        prepare(Path(profile), module=True)
+        subprocess.run(["node", str(ROOT / "ncam-api/tests/interactive.mjs"), chrome, profile],
+                       timeout=120, check=True, env={**os.environ, "HOME": profile})
 
 
 if __name__ == "__main__":
-    run()
+    if len(sys.argv) == 3 and sys.argv[1] == "--interactive":
+        interactive(sys.argv[2])
+    else:
+        run()

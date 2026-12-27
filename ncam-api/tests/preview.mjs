@@ -3,7 +3,6 @@ import {createServer} from "node:http";
 import {randomBytes} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {pathToFileURL} from "node:url";
 import {database} from "./db.mjs";
 import {members} from "./members.mjs";
 import {identityContext} from "../identity.mjs";
@@ -13,8 +12,7 @@ import worker from "../worker.mjs";
 
 const temp = process.argv[2];
 const snapshot = readFileSync(join(temp,"data","market.json"));
-const market = pathToFileURL(join(temp,"market")+"/");
-buildMarket(market);
+const market = buildMarket(join(temp,"market"));
 const localCookie = "ncam_preview_"+randomBytes(8).toString("hex");
 const accounts = ["Owner", ...members.map(([name]) => name), "New member"];
 const fakeId = index => String(100000000000000000n+BigInt(index));
@@ -48,12 +46,12 @@ globalThis.fetch = async (url,options) => {
     throw Error("Offline preview");
 };
 
-const types = {html:"text/html",css:"text/css",js:"text/javascript",svg:"image/svg+xml",png:"image/png"};
+const types = {webp:"image/webp",html:"text/html",css:"text/css",js:"text/javascript",svg:"image/svg+xml",png:"image/png"};
 function asset(request) {
     // Only the Worker's exact asset allowlists can reach this binding.
     const path = new URL(request.url).pathname;
     const name = path.endsWith("/") ? path+"index.html" : path === "/privacy" ? "/privacy.html" : path;
-    const file = name.startsWith("/market/") ? new URL(name.slice(8),market) : new URL("../public"+name,import.meta.url);
+    const file = name.startsWith("/market/") ? join(market,name.slice(8)) : new URL("../public"+name,import.meta.url);
     let body = readFileSync(file);
     if (path === "/") {
         const choices = accounts.map((name,i) => `<option value="${i}">${name}</option>`).join("");
@@ -62,6 +60,11 @@ function asset(request) {
             .replace('<button id="login"',`<p><label>Preview account <select id="persona">${choices}</select></label></p><button id="login"`)
             .replace("Connect with Discord","Connect locally")
             .replace(/<p id="identity-note".*<\/p>/,'<p id="identity-note" hidden>No Discord connection. Use fictional usernames only.</p>');
+    }
+    if (path === "/workspace.css") {
+        body += `
+#profile small::after,#account-options small::after { content:" · Local preview"; color:#d9b76e }
+`;
     }
     if (path === "/app.js") {
         // Append a local handler in the same module. The HTTP adapter also blocks /auth/.
@@ -89,6 +92,12 @@ async function login(headers,body) {
 }
 
 const server = createServer(async (req,res) => {
+    // Fixed labels only. Never print raw URLs, request headers or session data.
+    if (req.url.startsWith("/market/")) res.once("finish",() => {
+        const label = req.url === "/market/" ? "page" : req.url === "/market/data/market.json" ? "snapshot" : "asset";
+        if (label !== "asset" || res.statusCode >= 400)
+            console.error("NCME preview",label,res.statusCode);
+    });
     const reject = status => { res.writeHead(status); res.end(); };
     try {
         const post = req.method === "POST";

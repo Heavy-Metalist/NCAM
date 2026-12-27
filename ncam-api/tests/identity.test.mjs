@@ -786,7 +786,8 @@ test("NCME protects the document, assets and published snapshot independently of
     env.ASSETS = {fetch(request) {
         assert.equal(request.headers.get("cookie"),null);
         reads++;
-        return new Response("static");
+        return new Response(new URL(request.url).pathname === "/market/"
+            ? '<body data-workspace="ncme">' : "static");
     }};
     globalThis.fetch = async (url,options) => {
         if (url !== "https://heavy-metalist.github.io/NCAM/data/market.json") return original(url,options);
@@ -796,10 +797,16 @@ test("NCME protects the document, assets and published snapshot independently of
         return Response.json({fixture:true});
     };
     async function verify(session,status) {
+        const expected = status === 200 ? await (await call("/api/session",session)).json() : null;
         const before = reads;
         for (const path of paths) {
             const response = await call(path,session);
             assert.equal(response.status,status,path);
+            const html = await response.text();
+            if (path === "/market/" && expected) {
+                const encoded = html.match(/data-session="([^"]+)"/)[1];
+                assert.deepEqual(JSON.parse(decodeURIComponent(encoded)),expected);
+            } else assert.ok(!html.includes("data-session="));
             assert.equal(response.headers.get("cache-control"),"no-store");
         }
         assert.equal(reads-before,status === 200 ? paths.length : 0);
@@ -877,4 +884,32 @@ test("NCPA routes require their own grant and draft checks require Editor", asyn
     }
     env.NCAM_ACCESS_MODE = "closed";
     await verify(admin,503);
+});
+
+test("Trading Company workspace requires a live NCTC grant or owner",async () => {
+    let count = 0;
+    env.ASSETS = {fetch(request) {
+        count++;
+        assert.equal(request.headers.get("cookie"),null);
+        return new Response("fixture");
+    }};
+    const page = "/trading/";
+    assert.equal((await call(page)).status,401);
+    assert.equal((await call(page,await join())).status,403);
+    const admin = await login(owner);
+    assert.equal((await call(page,admin)).status,200);
+    await mutate(admin,"approve",await first(admin));
+    await grant(admin,"Editor");
+    assert.equal((await call(page,await login())).status,403);
+    for (const level of ["Viewer","Editor"]) {
+        await mutate(admin,"permission",await first(admin),{module:"nctc",level});
+        const member = await login();
+        assert.equal((await call(page,member)).status,200);
+        assert.equal((await call(page,member,{})).status,405);
+        await mutate(admin,"permission",await first(admin),{module:"nctc",level:"No access"});
+        assert.equal((await call(page,member)).status,401);
+    }
+    env.NCAM_ACCESS_MODE = "closed";
+    assert.equal((await call(page,admin)).status,503);
+    assert.equal(count,3);
 });

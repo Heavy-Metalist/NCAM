@@ -36,3 +36,31 @@ jobs:
           node --test ncam/*.test.mjs ncam-api/tests/*.test.mjs
       - name: Desktop and mobile Chrome with synthetic data
         run: python tests/browser_ci.py
+
+  windows-preview:
+    name: Windows market packaging and interactive preview
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Extract a clean archive and exercise the Windows preview in Chrome
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'preview.zip'
+          $folder = Join-Path $env:RUNNER_TEMP 'NCAM preview #33'
+          git archive --format=zip --output="$zip" HEAD
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Expand-Archive -LiteralPath $zip -DestinationPath $folder
+          Set-Location -LiteralPath $folder
+          node --test ncam-api/tests/packaging.test.mjs ncam-api/tests/preview.test.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/browser_ci.py --interactive "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"

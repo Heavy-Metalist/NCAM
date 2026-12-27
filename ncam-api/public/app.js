@@ -1,3 +1,4 @@
+import {workspace,routes,memberCards} from "/workspace.js";
 const $ = selector => document.querySelector(selector);
 const notice = $('[role="status"]');
 let csrf;
@@ -163,12 +164,6 @@ $("#logout").onclick = run(async () => {
     await request("/api/logout",{});
     location.replace("/");
 });
-$("#erase").onclick = run(async () => {
-    if (!confirm("Permanently delete your registration and permissions?")) return;
-    await request("/api/delete",{});
-    location.replace("/");
-});
-
 async function load() {
     const failed = location.hash === "#signin-failed";
     if (failed) history.replaceState(null,"","/");
@@ -176,23 +171,26 @@ async function load() {
     const user = await request("/api/session");
     csrf = user.csrf;
     $("#account").hidden = false;
+    const registered = user.owner || user.status !== "Unregistered";
     $("#account h1").textContent = user.owner ? "Member administration"
-        : user.status === "Pending" ? "Awaiting confirmation by the admin."
-        : user.status === "Unregistered" ? "Registration" : user.username;
-    $("form").hidden = !$("#owner-testing").hidden || user.status !== "Unregistered";
-    $("#erase").hidden = user.owner || user.status === "Unregistered";
-    for (const module of user.modules) {
-        $("#modules").append(button(module.name + " · " + module.level, async () => {
+        : registered ? "Welcome, " + user.username + "." : "Registration";
+    $("form").hidden = !$("#owner-testing").hidden || registered;
+    if (registered) {
+        $("header").hidden = true;
+        $("#logout").hidden = true;
+        workspace(user);
+    }
+    if (registered && !user.owner) {
+        document.body.classList.add("member-home");
+        $("#greeting").hidden = false;
+        if (user.status === "Pending") notice.textContent = "Awaiting confirmation by the admin.";
+        memberCards(user,$("#modules"),module => run(async () => {
             await request("/api/modules/" + module.id);
-            if (module.id === "ncpa") return location.assign("/plots/");
-            if (module.id === "ncme") return location.assign("/market/");
-            notice.textContent = module.name + " access confirmed. Workspace coming in a later phase.";
+            location.assign(routes.get(module.id));
         }));
     }
     if (user.owner) {
         document.body.classList.add("console");
-        const header = $("header");
-        header.append($("#modules"),$("#logout"));
         $("#admin").hidden = false;
         $("#search").oninput = () => {
             clearTimeout(timer);
@@ -214,8 +212,6 @@ async function load() {
         $("#prev").onclick = run(() => { page--; return directory(user.modules); });
         $("#next").onclick = run(() => { page++; return directory(user.modules); });
         await directory(user.modules);
-    } else if (user.status === "Approved" && !user.modules.length) {
-        notice.textContent = "Approved. No module access assigned.";
     }
 }
 

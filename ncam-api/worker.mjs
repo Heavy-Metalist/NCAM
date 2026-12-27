@@ -11,7 +11,7 @@ import {authenticate, account, authorize, summary, register, administer, list, e
 const callbackPath = "/auth/discord/callback";
 const gate = "/auth/owner/gate";
 const signIn = "/auth/discord/start";
-const files = ["/","/app.js","/style.css","/matrix.svg","/privacy","/privacy.js"];
+const files = ["/nctc-logo.webp","/workspace.js","/workspace.css","/","/app.js","/style.css","/matrix.svg","/privacy","/privacy.js"];
 const plotFiles = new Set(["/plots/","/plots/map.css","/plots/map.js","/plots/geometry.js","/plots/terrain.svg"]);
 const contact = "/api/privacy/contact";
 const mutations = [gate,signIn,"/api/register","/api/logout","/api/delete"];
@@ -59,11 +59,12 @@ async function route(request, env, url, access) {
     const action = actions.find(a => path === "/api/admin/" + a);
     const market = marketPath(path);
     const plots = plotFiles.has(path);
+    const trading = path === "/trading/";
     const moduleRoute = /^\/api\/modules\/([a-z0-9-]+)(\/edit-check)?$/.exec(path);
     const admin = path === "/api/admin/users" || action;
     const search = path === "/api/admin/users" && request.method === "POST";
     const post = search || mutations.includes(path) || action || moduleRoute?.[2];
-    check(post || callback || admin || market || plots || moduleRoute || path === "/api/session",404);
+    check(post || callback || admin || market || plots || trading || moduleRoute || path === "/api/session",404);
     check(request.method === (post ? "POST" : "GET"),405);
     const versioned = ["/market/app.js","/market/style.css"].includes(path) && /^\?v=\d+$/.test(url.search);
     check(callback || versioned || (!search && path === "/api/admin/users") || !url.search);
@@ -113,15 +114,15 @@ async function route(request, env, url, access) {
         return end(env.DB,identity.ownerKey,session,true);
     }
     const user = await account(env.DB,session);
-    if (market || plots || moduleRoute) {
-        const scope = market ? "ncme" : plots ? "ncpa" : moduleRoute[1];
+    if (market || plots || trading || moduleRoute) {
+        const scope = market ? "ncme" : plots ? "ncpa" : trading ? "nctc" : moduleRoute[1];
         const module = modules.find(m => m.id === scope);
         check(module,404);
         if (post) exact(body,"module");
         const required = post ? "Editor" : "Viewer";
         check(authorize(user,module,post ? body.module : module.id,required),403);
-        if (plots) return env.ASSETS.fetch(new Request(origin+path));
-        if (market) return marketResponse(env,path);
+        if (plots || trading) return env.ASSETS.fetch(new Request(origin+path));
+        if (market) return marketResponse(env,path,path === "/market/" ? summary(user,session.csrf) : null);
         // Capability check only. No domain data or editor mutations.
         return Response.json({module:module.id, permission:required});
     }

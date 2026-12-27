@@ -26,13 +26,18 @@ changes. A Node SQLite experimental warning on some releases is expected.
 1. On the real welcome screen choose **Owner** and **Connect locally**.
    Review the six members, filter the directory, approve Birchwood and
    change their module permissions. No real Discord sign-in occurs.
-2. Open **Market Exchange**. Test the four charts, commodity table, trends
+2. Use the sidebar to open **Market Exchange**. Use the menu button to
+   collapse it on desktop or open it on mobile. Test the four charts, commodity table, trends
    and calculator. The engine builds a synthetic snapshot at startup.
    Refresh checks read that same snapshot until restart.
-3. Return to the workspace. Open **Plot Arrangement** and select **Draft
+3. In the sidebar open **Plot Arrangement** and select **Draft
    shape**. Click adjacent chunks to form an L, then click one again to
    remove it. The map and temporary selection are synthetic.
-4. Sign out to switch accounts. Use a private browser window with the same
+4. Sign out and choose **EmberQuill** to see all three member cards.
+   Choose **CopperFox** for Market and Plot only. Grant CopperFox Trading
+   access as Owner, then sign in again to see the new middle card.
+5. Members can open the account dropdown using their username in the upper
+   right. Press Escape to close it. Sign out to switch accounts. Use a private browser window with the same
    local URL to test a different user alongside the owner. Grant changes
    invalidate the affected member's session. Sign in again to see updates.
 
@@ -46,7 +51,7 @@ changes. A Node SQLite experimental warning on some releases is expected.
 | Birchwood and FlintRiver | Pending |
 | New member | Registration. Use a fictional Minecraft username |
 
-Trading Centre remains a capability check. No local changes are sent to any
+Trading Company displays a permission-protected Coming Soon page. No local changes are sent to any
 service. The test process uses the Worker router, synthetic OAuth responses,
 random per-run secrets and SQLite in memory. Server fetches are intercepted
 and unknown destinations are rejected. Only the local welcome page gets the
@@ -54,3 +59,12 @@ account selector and local sign-in handler. For plain HTTP loopback the
 adapter translates session cookies to a random local HttpOnly cookie.
 Anyone on this machine with access to the preview can choose Owner.
 Do not expose it through a tunnel, deploy it or enter real data.
+
+### Checking Market Exchange
+
+After opening Market Exchange, look for `NCME preview page 200` and
+`NCME preview snapshot 200` in the launcher terminal. The first confirms
+the browser requested the authorized workspace. The second confirms the
+market script requested data. Failed asset requests also print a status.
+If navigation fails, report just these status lines, your browser and
+the address bar path. Never share cookies, headers or page source.

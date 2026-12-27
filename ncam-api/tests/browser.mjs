@@ -13,14 +13,14 @@ import worker from "../worker.mjs";
 import {database} from "./db.mjs";
 
 const [binary,profile] = process.argv.slice(2);
-buildMarket(new URL("../public/market/",import.meta.url));
+buildMarket();
 const fixture = readFileSync(profile + "/data/market.json");
 globalThis.fetch = async url => {
     assert.equal(url,"https://heavy-metalist.github.io/NCAM/data/market.json");
     return new Response(fixture,{headers:{"Content-Type":"application/json"}});
 };
 const email = "test." + "a".repeat(55) + "@example.invalid";
-const types = {png:"image/png",html:"text/html",js:"text/javascript",svg:"image/svg+xml",css:"text/css"};
+const types = {webp:"image/webp",png:"image/png",html:"text/html",js:"text/javascript",svg:"image/svg+xml",css:"text/css"};
 const env = {NCAM_ACCESS_MODE:"closed",NCAM_VERSION:{id:crypto.randomUUID()}, DB:database(), DISCORD_CLIENT_ID:"100000000000000003",
     DISCORD_CLIENT_SECRET:"fixture",OWNER_DISCORD_ID:"100000000000000004",
     OWNER_TEST_SECRET:randomBytes(32).toString("hex"),
@@ -76,15 +76,17 @@ async function signIn(id) {
         globalThis.fetch = original;
     }
 }
+let deletions = 0;
 let reveals = 0;
 const server = createServer(async (req,res) => {
+    if (req.url === "/api/delete") deletions++;
     const headers = new Headers(req.headers);
     if (headers.get("origin") === site) headers.set("origin",origin);
     if (req.url === "/api/privacy/contact") {
         reveals++;
         assert.ok(!headers.has("cookie") && !headers.has("x-ncam-csrf"));
     }
-    if (sessionCookie && (req.url.startsWith("/api/") || req.url.startsWith("/market/") || req.url.startsWith("/plots/")) && req.url !== "/api/privacy/contact")
+    if (sessionCookie && (req.url.startsWith("/api/") || req.url.startsWith("/market/") || req.url.startsWith("/plots/") || req.url.startsWith("/trading/")) && req.url !== "/api/privacy/contact")
         headers.set("Cookie",sessionCookie);
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -162,15 +164,27 @@ try {
         await command("Page.navigate",{url:"about:blank"});
         await command("Page.navigate",{url:site + failure});
         await waitFor("document.querySelector('[role=status]')?.textContent.includes('Discord sign-in failed')");
-        assert.ok(await evaluate(restricted + " && !location.hash"));
+        await waitFor(restricted + " && !location.hash");
         assert.equal(await signIn(env.OWNER_DISCORD_ID),"/");
         if (width === 1280) seedMembers();
         await command("Page.navigate",{url:site + "/"});
         await waitFor("document.querySelector('#admin')?.offsetWidth > 0");
-        await checkLogo(60);
+        await waitFor("document.querySelector('#identity img')?.naturalWidth > 0");
         await waitFor("document.querySelector('#registered').textContent === '6'");
         assert.ok(await evaluate(restricted + " && " + layout));
         assert.ok(await evaluate("document.querySelectorAll('#users select').length === 12"));
+        assert.ok(await evaluate("document.querySelector('#rail [aria-current]').textContent === 'Administration'"));
+        assert.equal(await evaluate("document.querySelectorAll('#rail nav a').length"),4);
+        await evaluate("document.querySelector('#toggle').click()");
+        assert.ok(await evaluate(width < 801 ? "document.body.classList.contains('drawer')" : "document.body.classList.contains('compact')"));
+        assert.ok(await evaluate("!document.querySelector('#member-account') && !document.querySelector('#erase')"));
+        await waitFor("document.querySelector('#rail .nctc-logo')?.naturalWidth === 1024");
+        assert.ok(await evaluate("document.querySelector('#rail .nctc-logo').offsetWidth === 28"));
+        if (width === 360 && process.env.NCAM_SCREENSHOTS) {
+            const {data} = await command("Page.captureScreenshot",{format:"png"});
+            writeFileSync(new URL("../screenshots/menu-360.png",import.meta.url),Buffer.from(data,"base64"));
+        }
+        await evaluate("document.querySelector('#toggle').click()");
         if (process.env.NCAM_SCREENSHOTS) {
             const height = await evaluate("document.documentElement.scrollHeight");
             const {data} = await command("Page.captureScreenshot",{format:"png",captureBeyondViewport:true,
@@ -197,6 +211,29 @@ try {
         }
         env.DB.sql.prepare("INSERT INTO users VALUES(?,?,?,'Pending',?,?)")
             .run(random(),randomBytes(32).toString("hex"),"Birchwood",random(),1);
+        await evaluate("document.querySelector('#toggle').click()");
+        await evaluate("document.querySelector('#rail a[href*=trading]').click()");
+        await waitFor("location.pathname === '/trading/' && document.querySelector('#rail [aria-current]')?.textContent.includes('Trading Company')");
+        if (width === 1280) {
+            assert.ok(await evaluate("document.body.classList.contains('compact')"));
+            await evaluate("document.querySelector('#toggle').click()");
+        }
+        await waitFor("document.querySelector('main .nctc-logo')?.naturalWidth === 1024");
+        assert.ok(await evaluate(`(() => {
+            const logo = document.querySelector("main .nctc-logo").getBoundingClientRect();
+            const main = document.querySelector("main").getBoundingClientRect();
+            return logo.width === ${width === 1280 ? 420 : 312} && logo.width === logo.height
+                && Math.abs(logo.left + logo.width/2 - main.left - main.width/2) < 1
+                && document.querySelector("main h1").textContent === "New Constance Trading Company";
+        })()`));
+        assert.ok(await evaluate("document.querySelector('main').textContent.includes('Coming soon') && document.documentElement.scrollWidth <= innerWidth"));
+        if (process.env.NCAM_SCREENSHOTS) {
+            const {data} = await command("Page.captureScreenshot",{format:"png"});
+            writeFileSync(new URL("../screenshots/trading-"+width+".png",import.meta.url),Buffer.from(data,"base64"));
+        }
+        if (width === 360) await evaluate("document.querySelector('#toggle').click()");
+        await evaluate("document.querySelector('#signout').click()");
+        await waitFor("document.querySelector('#login')?.disabled === false");
         env.NCAM_ACCESS_MODE = "public";
         env.NCAM_VERSION = {id:crypto.randomUUID()};
         await command("Page.navigate",{url:site + "/"});
@@ -214,13 +251,71 @@ try {
         env.DB.sql.prepare("INSERT INTO users VALUES(?,?,?,'Approved',?,?)")
             .run(id,await identity.derive(ordinary),"MixedGrants",random(),1);
         const grant = env.DB.sql.prepare("INSERT INTO grants VALUES(?,?,?)");
-        grant.run(id,"ncme","Viewer");
-        grant.run(id,"ncpa","Editor");
-        await command("Page.navigate",{url:site + "/"});
-        await waitFor("document.querySelectorAll('#modules button').length === 2");
-        assert.equal(await evaluate("Array.from(document.querySelectorAll('#modules button'),b=>b.textContent).join('|')"),
-            "Market Exchange · Viewer|Plot Arrangement · Editor");
+        async function capture(name) {
+            if (!process.env.NCAM_SCREENSHOTS) return;
+            const height = await evaluate(name === "delete" ? "innerHeight" : "document.documentElement.scrollHeight");
+            const {data} = await command("Page.captureScreenshot",{format:"png",captureBeyondViewport:true,
+                clip:{x:0,y:0,width,height,scale:1}});
+            writeFileSync(new URL("../screenshots/"+name+"-"+width+".png",import.meta.url),Buffer.from(data,"base64"));
+        }
+        const ids = ["ncme","nctc","ncpa"];
+        for (const mask of [0,1,2,3,4,6,5,7,5]) {
+            if (mask === 7) {
+                // Add Trading last to an account already holding Market and Plot grants.
+                grant.run(id,"nctc","Viewer");
+            } else {
+                env.DB.sql.prepare("DELETE FROM grants WHERE user_id=?").run(id);
+                for (let i=2;i>=0;i--) if (mask & (1<<i)) grant.run(id,ids[i],i===2?"Editor":"Viewer");
+            }
+            const expected = ids.filter((_,i) => mask & (1<<i));
+            await command("Page.navigate",{url:site + "/"});
+            await waitFor("document.querySelector('.member-home') && document.querySelectorAll('#modules button').length === "+expected.length);
+            assert.equal(await evaluate("Array.from(document.querySelectorAll('#modules button'),b=>b.dataset.module).join()"),expected.join());
+            assert.equal(await evaluate("document.querySelector('#account h1').textContent"),"Welcome, MixedGrants.");
+            assert.equal(await evaluate("document.querySelector('#greeting').textContent"),
+                "Welcome to the collective information matrix, where knowledge empowers progress and possibilities are limitless.");
+            assert.ok(await evaluate("!document.querySelector('[role=status]').textContent && document.documentElement.scrollWidth <= innerWidth"));
+            if (mask !== 7) continue;
+            await waitFor("document.querySelector('#modules .nctc-logo')?.naturalWidth === 1024 && document.querySelector('#modules .nctc-logo').width === 56");
+            await capture("member");
+            await evaluate("document.querySelector('#member-account > button').focus()");
+            async function press(key) {
+                for (const type of ["keyDown","keyUp"]) await command("Input.dispatchKeyEvent",{type,key});
+            }
+            await press("ArrowDown");
+            assert.equal(await evaluate("document.activeElement.id"),"erase");
+            await press("ArrowDown");
+            assert.equal(await evaluate("document.activeElement.id"),"signout");
+            await press("Escape");
+            assert.ok(await evaluate("document.activeElement.matches('#member-account > button') && document.querySelector('#account-options').hidden"));
+            await evaluate("document.querySelector('#member-account > button').click()");
+            assert.ok(await evaluate("document.querySelector('#account-options').innerText.includes('Approved')"));
+            await capture("account");
+            await evaluate("document.querySelector('#greeting').click()");
+            assert.ok(await evaluate("document.querySelector('#account-options').hidden"));
+            const openDialog = "document.querySelector('#member-account > button').click(); document.querySelector('#erase').click()";
+            await evaluate(openDialog);
+            assert.ok(await evaluate("document.querySelector('#delete-profile:modal') && document.activeElement.textContent === 'Cancel'"));
+            assert.ok(await evaluate("document.querySelector('#delete-profile button:last-child').disabled"));
+            await capture("delete");
+            await press("Tab");
+            assert.ok(await evaluate("document.activeElement.matches('#delete-profile input')"));
+            await evaluate("document.activeElement.click()");
+            assert.ok(await evaluate("!document.querySelector('#delete-profile button:last-child').disabled"));
+            await press("Escape");
+            await waitFor("!document.querySelector('#delete-profile') && document.activeElement.matches('#member-account > button')");
+            await evaluate(openDialog);
+            assert.ok(await evaluate("!document.querySelector('#delete-profile input').checked && document.querySelector('#delete-profile button:last-child').disabled"));
+            await evaluate("document.querySelector('#delete-profile button').click()");
+            await waitFor("!document.querySelector('#delete-profile') && document.activeElement.matches('#member-account > button')");
+            assert.equal(deletions,0);
+            await evaluate("document.querySelector('#modules [data-module=nctc]').click()");
+            await waitFor("location.pathname === '/trading/' && !!document.querySelector('#member-account')");
+        }
+        assert.equal(await evaluate("Array.from(document.querySelectorAll('#modules small'),s=>s.textContent).join()"),"Viewer,Editor");
         assert.ok(await evaluate("document.querySelector('#admin').hidden && " + layout));
+        assert.equal(await evaluate("document.querySelectorAll('#rail nav a').length"),3);
+        assert.ok(await evaluate("!document.querySelector('#rail a[href*=trading]') && !document.querySelector('#rail').textContent.includes('Administration')"));
         await evaluate("document.querySelector('#modules button').click()");
         await waitFor("location.pathname === '/market/' && state.panels.length === 4 && state.panels.every(p => p.chart instanceof Chart)");
         await waitFor("document.querySelector('.history-panel .commodity-icon use')?.getBBox().width > 0");
@@ -247,14 +342,16 @@ try {
         await evaluate("document.querySelector('#calculator-toggle').click()");
         await evaluate("document.querySelector('#calculator-quantity').value=128; document.querySelector('#calculator-quantity').dispatchEvent(new Event('input'))");
         assert.ok(await evaluate("document.querySelector('#calculator-total').textContent === formatNumber(19835 / 1568 * 128,4) + ' GN'"));
-        await evaluate("document.querySelector('.workspace-return').click()");
+        assert.ok(await evaluate("document.querySelector('#rail [aria-current]').textContent.includes('Market Exchange')"));
+        await evaluate("document.querySelector('#bar a').click()");
         await waitFor("location.pathname === '/' && document.querySelectorAll('#modules button').length === 2");
         await evaluate("document.querySelector('#modules button:last-child').click()");
         await waitFor("document.querySelector('#role')?.textContent === 'Editor'");
         await waitFor("document.querySelector('canvas').getContext('2d').getImageData(0,0,100,100).data.some(v=>v>0)");
         assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
+        const canvasLeft = await evaluate("document.querySelector('canvas').getBoundingClientRect().left");
         const mouse = (type,x) => command("Input.dispatchMouseEvent",{
-            type,x,y:260,button:"left",buttons:type === "mouseReleased" ? 0 : 1,clickCount:1
+            type,x:canvasLeft+x,y:260,button:"left",buttons:type === "mouseReleased" ? 0 : 1,clickCount:1
         });
         await mouse("mousePressed",120);
         const start = await evaluate("document.querySelector('#block').textContent");
@@ -284,13 +381,30 @@ try {
         for (const id of ["territory","grid","zones","plus","minus","home","clear"])
             await evaluate("document.querySelector('#"+id+"').click()");
         assert.ok(await evaluate("!document.querySelector('input:checked') && document.querySelector('#clear').disabled"));
-        await evaluate("document.querySelector('a[href] + a').click()");
+        await evaluate("document.querySelector('#bar a').click()");
         await waitFor("location.pathname === '/' && document.querySelectorAll('#modules button').length === 2");
         env.DB.sql.prepare("DELETE FROM users WHERE id=?").run(id);
         await evaluate("document.querySelector('#modules button').click()");
         await waitFor("document.querySelector('#welcome')?.hidden === false && !document.querySelector('#modules button')");
+        // A new synthetic session exercises cancellation and both real account endpoints.
+        env.DB.sql.prepare("INSERT INTO users VALUES(?,?,?,'Approved',?,?)")
+            .run(id,await identity.derive(ordinary),"MixedGrants",random(),1);
+        assert.equal(await signIn(ordinary),"/");
+        await command("Page.navigate",{url:site + "/"});
+        await waitFor("!!document.querySelector('#member-account')");
+        await evaluate("document.querySelector('#member-account > button').click()");
+        if (width === 360) {
+            await evaluate(`document.querySelector('#erase').click();
+                document.querySelector('#delete-profile input').click();
+                const removeButton = document.querySelector('#delete-profile button:last-child');
+                removeButton.click(); removeButton.click();`);
+        } else await evaluate("document.querySelector('#signout').click()");
+        await waitFor("document.querySelector('#login')?.disabled === false");
+        assert.equal(deletions,width === 360 ? 1 : 0);
+        assert.equal(env.DB.sql.prepare("SELECT count(*) n FROM users WHERE id=?").get(id).n,width===360?0:1);
+        env.DB.sql.prepare("DELETE FROM users WHERE id=?").run(id);
         await send("Target.closeTarget",{targetId});
-        console.log("PASS NCAM privacy, closed, restricted login/denial/owner and public login/registration, NCME and NCPA",width);
+        console.log("PASS NCAM privacy, closed, restricted login/denial/owner and public login/registration, NCME, NCTC and NCPA",width);
     }
 } finally {
     close();

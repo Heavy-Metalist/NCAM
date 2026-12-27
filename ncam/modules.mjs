@@ -16,7 +16,7 @@ export const modules = register([
         render: placeholder("The market workspace is reserved for NCME. No market data is loaded here.")
     },
     {
-        id: "nctc", name: "Trading Centre", icon: "M3 7h18l-5-5M21 17H3l5 5",
+        id: "nctc", name: "Trading Company", icon: "M3 7h18l-5-5M21 17H3l5 5",
         capabilities: ["Viewer", "Editor"],
         render: placeholder("The trading workspace is reserved for NCTC. No orders are connected.")
     },

@@ -55,7 +55,7 @@ export function summary(user, csrf) {
     const available = modules.filter(m => authorize(user,m,m.id,"Viewer")).map(m => {
         const level = effectiveLevel(user,m);
         const capabilities = m.capabilities.filter(required => authorize(user,m,m.id,required));
-        return {id:m.id, name:m.name, capabilities, level};
+        return {id:m.id, name:m.name, icon:m.icon, capabilities, level};
     });
     return Response.json({owner:user.owner, status:user.status, username:user.username, modules:available, csrf});
 }

@@ -6,12 +6,13 @@
   <title>Plot Arrangement · NCAM</title>
   <link rel="icon" href="/matrix.svg">
   <link rel="stylesheet" href="map.css">
+  <link rel="stylesheet" href="/workspace.css">
   <script type="module" src="map.js"></script>
 </head>
-<body>
-  <header><a href="/"><img src="/matrix.svg" alt="" width="44"> NCAM</a><a href="/">← Workspace</a></header>
+<body class="workspace gis">
+
   <main>
-    <div class="title"><h1>Plot Arrangement</h1><span class="badge">Synthetic map</span></div>
+    <div class="title"><strong>NCPA</strong><span>Municipal map</span><span class="badge">Synthetic map</span></div>
     <div class="layout">
       <section aria-label="Municipal map">
         <canvas tabindex="0" aria-label="Map. Arrow keys move one chunk, plus and minus zoom, Enter selects the centre."></canvas>
@@ -32,16 +33,17 @@
           <label><i class="grid"></i>Chunk grid<input id="grid" type="checkbox" checked></label>
         </div>
         <div class="card">
-          <h2>Selection <small id="role"></small></h2>
+          <h2>Inspector <small id="role"></small></h2>
           <div class="modes"><button id="inspect" aria-pressed="true">Inspect</button><button id="draft" aria-pressed="false" hidden>Draft shape</button></div>
           <p id="help">Click a chunk to inspect it. Drag to pan the map.</p>
           <output id="result">No chunk selected</output>
           <button id="clear" disabled>Clear selection</button>
           <p id="error" role="alert"></p>
         </div>
+        <p>Illustrative boundaries. Selections are temporary and stay in this tab.</p>
       </aside>
     </div>
-    <p>Illustrative terrain and boundaries only. Selections stay in this tab and are never saved.</p>
+
   </main>
 </body>
 </html>
