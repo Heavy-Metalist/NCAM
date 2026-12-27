@@ -51,7 +51,7 @@ changes. A Node SQLite experimental warning on some releases is expected.
 | Birchwood and FlintRiver | Pending |
 | New member | Registration. Use a fictional Minecraft username |
 
-Trading Centre displays a permission-protected Coming Soon page. No local changes are sent to any
+Trading Company displays a permission-protected Coming Soon page. No local changes are sent to any
 service. The test process uses the Worker router, synthetic OAuth responses,
 random per-run secrets and SQLite in memory. Server fetches are intercepted
 and unknown destinations are rejected. Only the local welcome page gets the

@@ -253,9 +253,11 @@ The top-right member menu includes status, sign-out and confirmed self-deletion.
 See the [desktop](screenshots/member-1280.png) and [mobile](screenshots/member-360.png)
 screens. The operator-supplied NCTC emblem is served locally as lossless WebP.
 
-Trading Centre at `/trading/` requires NCTC Viewer or Editor access and
+Trading Company at `/trading/` requires NCTC Viewer or Editor access and
 shows only the [Coming Soon page](screenshots/trading-1280.png). No
 monitoring, shop data or financial operations are connected.
+The functional New Constance Trading Company workspace must wait until in-game shops are operational. Keep the standard NCAM dark navy base. Use the original emblem as a large, centred, non-repeating watermark covering most of the workspace, preserving its colours and proportions. Keep that layer stationary and non-interactive at 5–8% opacity. All foreground text, panels, tables and controls must remain fully opaque and readable.
+
 
 ## NCPA workspace
 

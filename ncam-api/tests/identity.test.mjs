@@ -879,7 +879,7 @@ test("NCPA routes require their own grant and draft checks require Editor", asyn
     await verify(admin,503);
 });
 
-test("Trading Centre workspace requires a live NCTC grant or owner",async () => {
+test("Trading Company workspace requires a live NCTC grant or owner",async () => {
     let count = 0;
     env.ASSETS = {fetch(request) {
         count++;

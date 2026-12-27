@@ -126,18 +126,47 @@ export function workspace(user) {
     render();
 }
 
-if (document.body.dataset.workspace) {
-    fetch("/api/session",{mode:"same-origin",redirect:"error",cache:"no-store"})
-        .then(response => response.json()).then(user => {
-            if (!user.modules.some(m => m.id === document.body.dataset.workspace)) throw Error();
+// The Worker already checks the document and every protected resource.
+// Only a definite session or grant denial should navigate away from this page.
+async function initializeWorkspace(scope) {
+    for (let attempt=0;attempt<2;attempt++) {
+        let response;
+        try {
+            response = await fetch("/api/session",{
+                mode:"same-origin",credentials:"same-origin",redirect:"error",cache:"no-store",
+                headers:{"X-NCAM-Request":"1"},signal:AbortSignal.timeout(8000)
+            });
+        } catch { /* Retry a transient transport failure once. */ }
+        if (response?.status === 401 || response?.status === 403) return location.replace("/");
+        if (response?.ok) {
+            const user = await response.json();
+            if (!Array.isArray(user.modules)) throw Error();
+            if (!user.modules.some(m => m.id === scope)) return location.replace("/");
             workspace(user);
-        }).catch(() => location.replace("/"));
+            return;
+        }
+        if (attempt || (response && response.status < 500)) throw Error();
+        await new Promise(resolve => setTimeout(resolve,350));
+    }
+}
+
+if (document.body.dataset.workspace) {
+    initializeWorkspace(document.body.dataset.workspace).catch(() => {
+        // Do not turn a failed shell initialization into a misleading sign-out.
+        const message = document.createElement("div");
+        message.id = "workspace-failure";
+        message.setAttribute("role","alert");
+        node("p",message,"Unable to load the workspace. Try again in a moment.");
+        node("button",message,"Retry").onclick = () => location.reload();
+        node("a",message,"Back to workspace").href = "/";
+        document.body.replaceChildren(message);
+    });
     window.addEventListener("pageshow",event => { if (event.persisted) location.reload(); });
 }
 
 const descriptions = {
     ncme:"Compare commodity prices, explore trading trends and calculate trade values.",
-    nctc:"Visit the Trading Centre for a preview of the upcoming workspace.",
+    nctc:"Visit the Trading Company for a preview of the upcoming workspace.",
     ncpa:"Explore the municipal map, inspect chunks and review territory boundaries."
 };
 
@@ -163,7 +192,7 @@ export function memberCards(user,container,navigate) {
 }
 
 async function accountAction(user,button,error,erase=false) {
-    if (erase && !confirm("Permanently delete your registration and permissions?")) return;
+    if (button.disabled) return;
     button.disabled = true;
     try {
         const result = await fetch(erase ? "/api/delete" : "/api/logout",{
@@ -187,16 +216,20 @@ function memberMenu(bar,user) {
     trigger.setAttribute("aria-controls",panel.id);
     node("strong",panel,user.username);
     node("small",panel,"Account status · "+user.status);
+    const erase = action(panel,"Delete my profile","M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7");
+    erase.id = "erase";
+    node("span",erase,"Delete my profile");
+    node("hr",panel);
     const logout = action(panel,"Sign out",icons.logout);
     logout.id = "signout";
     node("span",logout,"Sign out");
-    const erase = action(panel,"Delete account","M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7");
-    erase.id = "erase";
-    node("span",erase,"Delete account");
     const error = node("div",panel);
     error.setAttribute("role","alert");
     logout.onclick = () => accountAction(user,logout,error);
-    erase.onclick = () => accountAction(user,erase,error,true);
+    erase.onclick = () => {
+        show(false);
+        deletionDialog(user,trigger);
+    };
     function show(open) {
         panel.hidden = !open;
         trigger.setAttribute("aria-expanded",String(open));
@@ -212,10 +245,65 @@ function memberMenu(bar,user) {
         if (["ArrowDown","ArrowUp"].includes(event.key)) {
             event.preventDefault();
             show(true);
-            const first = event.target === trigger ? event.key === "ArrowDown" : event.target === erase;
-            (first ? logout : erase).focus();
+            const first = event.target === trigger ? event.key === "ArrowDown" : event.target === logout;
+            (first ? erase : logout).focus();
         }
     };
     document.addEventListener("click",event => { if (!account.contains(event.target)) show(false); });
     document.addEventListener("focusin",event => { if (!account.contains(event.target)) show(false); });
+}
+
+function deletionDialog(user,trigger) {
+    const dialog = node("dialog",document.body);
+    dialog.id = "delete-profile";
+    dialog.setAttribute("aria-labelledby","delete-title");
+    dialog.setAttribute("aria-describedby","delete-description");
+    node("h2",dialog,"Permanently delete your profile?").id = "delete-title";
+    const text = node("div",dialog);
+    text.id = "delete-description";
+    node("p",text,"This action is intended for members who wish to leave NCAM and remove their account information from the platform.");
+    node("p",text,"Your registration and assigned module permissions will be permanently deleted.");
+    node("p",text,"If you simply wish to end your current session, please use Sign out instead.");
+    const label = node("label",dialog);
+    const consent = node("input",label);
+    consent.type = "checkbox";
+    node("span",label,"I understand that this permanently deletes my profile and is not the same as signing out.");
+    const error = node("div",dialog);
+    error.setAttribute("role","alert");
+    const actions = node("div",dialog);
+    const cancel = node("button",actions,"Cancel");
+    const remove = node("button",actions,"Delete my profile");
+    remove.disabled = true;
+    consent.onchange = () => { remove.disabled = !consent.checked; };
+    cancel.onclick = () => dialog.close();
+    dialog.oncancel = event => { if (consent.disabled) event.preventDefault(); };
+    dialog.onclose = () => {
+        dialog.remove();
+        trigger.focus();
+    };
+    remove.onclick = async () => {
+        if (consent.disabled || !consent.checked || remove.disabled) return;
+        consent.disabled = cancel.disabled = true;
+        await accountAction(user,remove,error,true);
+        if (!remove.disabled) {
+            consent.disabled = cancel.disabled = false;
+            cancel.focus();
+        }
+    };
+    // showModal makes the background inert. Cycle Tab within enabled controls.
+    dialog.onkeydown = event => {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            if (!consent.disabled) dialog.close();
+            return;
+        }
+        if (event.key !== "Tab") return;
+        const enabled = [consent,cancel,remove].filter(item => !item.disabled);
+        event.preventDefault();
+        if (!enabled.length) return;
+        const next = enabled.indexOf(document.activeElement)+(event.shiftKey ? -1 : 1);
+        enabled[(next+enabled.length)%enabled.length].focus();
+    };
+    dialog.showModal();
+    cancel.focus();
 }

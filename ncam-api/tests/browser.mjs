@@ -76,8 +76,10 @@ async function signIn(id) {
         globalThis.fetch = original;
     }
 }
+let deletions = 0;
 let reveals = 0;
 const server = createServer(async (req,res) => {
+    if (req.url === "/api/delete") deletions++;
     const headers = new Headers(req.headers);
     if (headers.get("origin") === site) headers.set("origin",origin);
     if (req.url === "/api/privacy/contact") {
@@ -162,7 +164,7 @@ try {
         await command("Page.navigate",{url:"about:blank"});
         await command("Page.navigate",{url:site + failure});
         await waitFor("document.querySelector('[role=status]')?.textContent.includes('Discord sign-in failed')");
-        assert.ok(await evaluate(restricted + " && !location.hash"));
+        await waitFor(restricted + " && !location.hash");
         assert.equal(await signIn(env.OWNER_DISCORD_ID),"/");
         if (width === 1280) seedMembers();
         await command("Page.navigate",{url:site + "/"});
@@ -211,12 +213,19 @@ try {
             .run(random(),randomBytes(32).toString("hex"),"Birchwood",random(),1);
         await evaluate("document.querySelector('#toggle').click()");
         await evaluate("document.querySelector('#rail a[href*=trading]').click()");
-        await waitFor("location.pathname === '/trading/' && document.querySelector('#rail [aria-current]')?.textContent.includes('Trading Centre')");
+        await waitFor("location.pathname === '/trading/' && document.querySelector('#rail [aria-current]')?.textContent.includes('Trading Company')");
         if (width === 1280) {
             assert.ok(await evaluate("document.body.classList.contains('compact')"));
             await evaluate("document.querySelector('#toggle').click()");
         }
-        await waitFor("document.querySelector('main .nctc-logo')?.naturalWidth === 1024 && document.querySelector('main .nctc-logo').width === 180");
+        await waitFor("document.querySelector('main .nctc-logo')?.naturalWidth === 1024");
+        assert.ok(await evaluate(`(() => {
+            const logo = document.querySelector("main .nctc-logo").getBoundingClientRect();
+            const main = document.querySelector("main").getBoundingClientRect();
+            return logo.width === ${width === 1280 ? 420 : 312} && logo.width === logo.height
+                && Math.abs(logo.left + logo.width/2 - main.left - main.width/2) < 1
+                && document.querySelector("main h1").textContent === "New Constance Trading Company";
+        })()`));
         assert.ok(await evaluate("document.querySelector('main').textContent.includes('Coming soon') && document.documentElement.scrollWidth <= innerWidth"));
         if (process.env.NCAM_SCREENSHOTS) {
             const {data} = await command("Page.captureScreenshot",{format:"png"});
@@ -244,7 +253,7 @@ try {
         const grant = env.DB.sql.prepare("INSERT INTO grants VALUES(?,?,?)");
         async function capture(name) {
             if (!process.env.NCAM_SCREENSHOTS) return;
-            const height = await evaluate("document.documentElement.scrollHeight");
+            const height = await evaluate(name === "delete" ? "innerHeight" : "document.documentElement.scrollHeight");
             const {data} = await command("Page.captureScreenshot",{format:"png",captureBeyondViewport:true,
                 clip:{x:0,y:0,width,height,scale:1}});
             writeFileSync(new URL("../screenshots/"+name+"-"+width+".png",import.meta.url),Buffer.from(data,"base64"));
@@ -274,9 +283,9 @@ try {
                 for (const type of ["keyDown","keyUp"]) await command("Input.dispatchKeyEvent",{type,key});
             }
             await press("ArrowDown");
-            assert.equal(await evaluate("document.activeElement.id"),"signout");
-            await press("ArrowDown");
             assert.equal(await evaluate("document.activeElement.id"),"erase");
+            await press("ArrowDown");
+            assert.equal(await evaluate("document.activeElement.id"),"signout");
             await press("Escape");
             assert.ok(await evaluate("document.activeElement.matches('#member-account > button') && document.querySelector('#account-options').hidden"));
             await evaluate("document.querySelector('#member-account > button').click()");
@@ -284,6 +293,22 @@ try {
             await capture("account");
             await evaluate("document.querySelector('#greeting').click()");
             assert.ok(await evaluate("document.querySelector('#account-options').hidden"));
+            const openDialog = "document.querySelector('#member-account > button').click(); document.querySelector('#erase').click()";
+            await evaluate(openDialog);
+            assert.ok(await evaluate("document.querySelector('#delete-profile:modal') && document.activeElement.textContent === 'Cancel'"));
+            assert.ok(await evaluate("document.querySelector('#delete-profile button:last-child').disabled"));
+            await capture("delete");
+            await press("Tab");
+            assert.ok(await evaluate("document.activeElement.matches('#delete-profile input')"));
+            await evaluate("document.activeElement.click()");
+            assert.ok(await evaluate("!document.querySelector('#delete-profile button:last-child').disabled"));
+            await press("Escape");
+            await waitFor("!document.querySelector('#delete-profile') && document.activeElement.matches('#member-account > button')");
+            await evaluate(openDialog);
+            assert.ok(await evaluate("!document.querySelector('#delete-profile input').checked && document.querySelector('#delete-profile button:last-child').disabled"));
+            await evaluate("document.querySelector('#delete-profile button').click()");
+            await waitFor("!document.querySelector('#delete-profile') && document.activeElement.matches('#member-account > button')");
+            assert.equal(deletions,0);
             await evaluate("document.querySelector('#modules [data-module=nctc]').click()");
             await waitFor("location.pathname === '/trading/' && !!document.querySelector('#member-account')");
         }
@@ -367,10 +392,15 @@ try {
         assert.equal(await signIn(ordinary),"/");
         await command("Page.navigate",{url:site + "/"});
         await waitFor("!!document.querySelector('#member-account')");
-        await evaluate("document.querySelector('#member-account > button').click(); window.confirm=message=>{window.promptText=message;return false};document.querySelector('#erase').click()");
-        assert.equal(await evaluate("window.promptText"),"Permanently delete your registration and permissions?");
-        await evaluate(width === 360 ? "window.confirm=()=>true;document.querySelector('#erase').click()" : "document.querySelector('#signout').click()");
+        await evaluate("document.querySelector('#member-account > button').click()");
+        if (width === 360) {
+            await evaluate(`document.querySelector('#erase').click();
+                document.querySelector('#delete-profile input').click();
+                const removeButton = document.querySelector('#delete-profile button:last-child');
+                removeButton.click(); removeButton.click();`);
+        } else await evaluate("document.querySelector('#signout').click()");
         await waitFor("document.querySelector('#login')?.disabled === false");
+        assert.equal(deletions,width === 360 ? 1 : 0);
         assert.equal(env.DB.sql.prepare("SELECT count(*) n FROM users WHERE id=?").get(id).n,width===360?0:1);
         env.DB.sql.prepare("DELETE FROM users WHERE id=?").run(id);
         await send("Target.closeTarget",{targetId});

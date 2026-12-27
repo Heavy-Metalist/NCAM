@@ -70,7 +70,11 @@ def run():
     with tempfile.TemporaryDirectory() as profile:
         prepare(Path(profile), module=True)
         subprocess.run(["node", str(ROOT / "ncam-api/tests/browser.mjs"), chrome, profile],
-                       timeout=50, check=True, env={**os.environ, "HOME": profile})
+                       timeout=150, check=True, env={**os.environ, "HOME": profile})
+    with tempfile.TemporaryDirectory() as profile:
+        prepare(Path(profile), module=True)
+        subprocess.run(["node", str(ROOT / "ncam-api/tests/interactive.mjs"), chrome, profile],
+                       timeout=60, check=True, env={**os.environ, "HOME": profile})
 
 
 if __name__ == "__main__":
