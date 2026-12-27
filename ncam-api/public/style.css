@@ -5,6 +5,7 @@ body { margin:0; display:grid; min-height:100dvh; place-items:center }
 main { width:min(94%,940px); padding:32px 0; text-align:center }
 header,nav,footer,.actions,#modules { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:10px }
 header { font-weight:650; color:#d9b76e; font-size:24px; letter-spacing:3px }
+main:has(> #welcome:not([hidden])) > header img { width:72px }
 h1 { margin:24px auto; max-width:27ch; line-height:1.2; text-wrap:balance }
 form,article { background:#19222e; border:1px solid #344151; border-radius:12px; text-align:left }
 form { max-width:400px; margin:auto; padding:24px }

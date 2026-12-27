@@ -70,26 +70,32 @@ inspection. No live account inspection was performed as part of this PR.
 
 ## Decisions the operator must confirm
 
-Before enabling authentication, review the following with the responsible
-operator and update the public text with verified details as applicable.
-This review makes no determination of legal compliance.
+### Before supervised owner testing
 
-- Identify the controller by legal name and provide any required address,
-  representative or data protection officer details. Verify the monitored
-  mailbox and establish a fallback for prolonged outages.
-- Determine applicable law, purpose and lawful basis for each operation,
-  including access management, security and handling privacy requests.
-  Discord authorization does not establish a legal basis for all processing.
-- Confirm rights, complaint authority, response deadlines, proportionate
-  verification for people without login access and any applicable special
-  requirements for minors.
-- Verify the existing D1 resource's EU jurisdiction in Cloudflare. Establish
-  actual processing locations, roles, subprocessors and applicable transfer
-  arrangements for Cloudflare, Discord and email. Database jurisdiction
-  alone does not determine where traffic, support or mail is processed.
-- Confirm retention for recovery copies and exports, provider logs,
-  unreviewed and inactive accounts, delayed cleanup and mailbox records.
-  Determine how to honour deletion requests following a restore. No backup
-  expiry is inferred from a service plan.
+Anyone can start OAuth during this window. Review the processing of
+unsuccessful visitors as well as the owner. Keep access closed if a
+requirement applicable to the test is unresolved.
 
-See [operations](OPERATIONS.md) for private configuration and checks.
+- [ ] Assess applicable law, controller disclosures, proposed legitimate
+  interests and any required safeguards for this limited test.
+- [ ] Review Discord and Cloudflare processing, international transfers,
+  HTTP analytics, network reporting and unknown provider retention.
+  Confirm the notice accurately describes the exposure.
+- [ ] Verify the privacy contact, request handling and incident response.
+  Agree a test window and [closure procedure](OPERATIONS.md#access-mode-transitions).
+
+### Before public registration
+
+Reassess the above for ordinary users. Resolve any item earlier if it
+already applies to the supervised test.
+
+- [ ] Confirm legal controller identity and required contact details,
+  lawful basis for each purpose, complaint authority, rights procedures,
+  response deadlines, identity verification and requirements for minors.
+- [ ] Confirm EU D1 jurisdiction, provider roles, locations, subprocessors
+  and transfer safeguards for Cloudflare, Discord and email providers.
+- [ ] Set handling and retention rules for pending and inactive accounts,
+  mailbox records, delayed cleanup, provider logs, exports and recovery
+  copies. Document how deletions survive a restore.
+- [ ] Update the public notice with verified decisions and obtain separate
+  launch approval. This checklist makes no legal determination.

@@ -49,6 +49,23 @@ reintroduce the legacy variable on the current deployment.
    version, absence of the legacy name and all closed checks again. Complete
    transient invalidation below. Stop here until separate testing approval.
 
+## Phase 2.4 owner test readiness
+
+The existing Worker supports supervised testing without a schema change.
+The recorded Phase 2.3 closure is a historical point of reference. Before
+any separately approved test, complete the [owner privacy checklist](PRIVACY.md#before-supervised-owner-testing)
+and confirm the following without viewing or exporting secret values.
+
+- Verify the current closed version serves all traffic, the legacy variable
+  is absent, and the version metadata, DB and identity bindings match the
+  [configuration](README.md#configuration). Preserve the original HMAC key.
+- Confirm the Discord application and exact registered callback
+  `https://ncam-api.espyros1997.workers.dev/auth/discord/callback`.
+  Local mocks cannot establish live callback delivery or cookie continuity.
+- Agree who will close the window and when. If the owner cannot sign in,
+  registration appears, or unexpected access occurs, close immediately.
+  Keep generic failure responses and never collect real callback URLs.
+
 ## Access mode transitions
 
 A fresh Worker version has a different platform ID. The backend tags both
@@ -80,7 +97,7 @@ SELECT count(*) FROM sessions;
 ```
 
 **Opening a mode.** After a confirmed closed window, transient invalidation,
-privacy review and explicit approval for that mode, set the exact target
+the applicable privacy checklist and explicit approval for that mode, set the exact target
 value in the private configuration. Keep the repository example closed.
 Check that the legacy name is absent and review the dry run. Publish a
 fresh version to 100% of traffic. Confirm its new ID, effective mode header,
