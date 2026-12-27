@@ -31,7 +31,11 @@ remain unresolved.
 
 ## Temporary authentication data
 
-During owner-only testing, even a non-owner can start the Discord flow.
+During owner-only testing, the Worker checks a testing secret transiently
+in a same-origin POST. It stores only the random ticket’s digest, scope and
+five-minute deadline in the existing state records. The secret is held only
+in an encrypted Worker binding. The extra HttpOnly cookie is required at
+OAuth start and callback. Rejected gate requests still use rate counters.
 The Worker consumes browser-bound state before the exchange, derives the
 verified identity and checks the owner before any session write. Denial
 creates no user or session and sends no candidate identity to D1. Temporary
@@ -72,7 +76,7 @@ inspection. No live account inspection was performed as part of this PR.
 
 ### Before supervised owner testing
 
-Anyone can start OAuth during this window. Review the processing of
+Anyone can attempt the gate. Only a ticket holder can start OAuth. Review processing of
 unsuccessful visitors as well as the owner. Keep access closed if a
 requirement applicable to the test is unresolved.
 

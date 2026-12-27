@@ -17,7 +17,8 @@ const users = "/api/admin/users";
 const realFetch = globalThis.fetch;
 let env,sql,identity,exchangeError,requests;
 beforeEach(() => {
-    env = {NCAM_ACCESS_MODE:"public", NCAM_VERSION:{id:crypto.randomUUID()}, IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
+    env = {NCAM_ACCESS_MODE:"public", NCAM_VERSION:{id:crypto.randomUUID()}, OWNER_TEST_SECRET:randomBytes(32).toString("hex"),
+        IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
         DISCORD_CLIENT_ID:"100000000000000004",
         DISCORD_CLIENT_SECRET:"fixture-only", OWNER_DISCORD_ID:owner, DB:database()};
     sql = env.DB.sql;
@@ -55,12 +56,19 @@ function call(path, session = {}, data, headers = {}) {
 }
 const cookie = (r, key = "__Host-ncam") =>
     r.headers.getSetCookie().find(s => s.startsWith(key + "="))?.split(";")[0];
+const gate = "/auth/owner/gate";
+async function unlock() {
+    const result = await call(gate,{}, {secret:env.OWNER_TEST_SECRET});
+    assert.equal(result.status,200);
+    return cookie(result,"__Host-ncam-test");
+}
 async function begin() {
-    const result = await call(auth,{}, {});
+    const permit = env.NCAM_ACCESS_MODE === "owner_only" ? await unlock() : "";
+    const result = await call(auth,{cookie:permit}, {});
     assert.equal(result.status,200);
     const link = new URL((await result.json()).authorize);
     const path = "/auth/discord/callback?code=fixture-code&state=" + link.searchParams.get("state");
-    return {link,path,cookie:cookie(result,"__Host-ncam-flow")};
+    return {link,path,cookie:[cookie(result,"__Host-ncam-flow"),permit].filter(Boolean).join("; ")};
 }
 async function session(response) {
     const value = cookie(response);
@@ -633,4 +641,81 @@ test("OAuth attempts cannot cross a version or mode boundary in either direction
     assert.equal(requests.length,0);
     assert.equal(sql.prepare("SELECT count(*) n FROM sessions").get().n,0);
     assert.equal(sql.prepare("SELECT count(*) n FROM states").get().n,0);
+});
+
+test("owner gate fails closed for missing, invalid and reused keys without affecting public or closed",async () => {
+    release("owner_only");
+    for (env.OWNER_TEST_SECRET of [undefined,"","0".repeat(64),"bad",env.IDENTITY_HMAC_SECRET]) {
+        assert.equal((await call(me)).status,503);
+        assert.equal((await call(auth,{},{})).status,503);
+        assert.equal((await call(gate,{}, {secret:"bad"})).status,403);
+    }
+    delete env.OWNER_TEST_SECRET;
+    release("closed");
+    assert.equal((await call(auth,{},{})).status,503);
+    release("public");
+    assert.equal((await call(gate,{},{})).status,403);
+    assert.equal((await login()).status,"Unregistered");
+});
+
+test("gate requires same-origin POST, resists direct start and limits guesses",async () => {
+    release("owner_only");
+    const body = {secret:env.OWNER_TEST_SECRET};
+    assert.equal((await call(gate)).status,405);
+    assert.equal((await call(gate+"?secret=fixture",{},body)).status,400);
+    for (const headers of [{Origin:"https://other.invalid"},{"X-NCAM-Request":""}])
+        assert.equal((await call(gate,{},body,headers)).status,403);
+    assert.equal((await call(auth,{},{})).status,403);
+    assert.equal((await call(auth,{},body)).status,400);
+    for (let i=0;i<6;i++) {
+        const denied = await call(gate,{}, {secret:randomBytes(32).toString("hex")});
+        assert.equal(denied.status,403);
+        assert.equal(denied.headers.has("Set-Cookie"),false);
+        assert.deepEqual(await denied.json(),{error:"Request unavailable"});
+    }
+    assert.equal((await call(gate,{},body)).status,429);
+    assert.equal(sql.prepare("SELECT count(*) n FROM states").get().n,0);
+    assert.equal(sql.prepare("SELECT count(*) n FROM identity_config").get().n,0);
+});
+
+test("ticket expires server-side, is version scoped and admits one concurrent start",async t => {
+    t.mock.timers.enable({apis:["Date"],now:Date.UTC(2026,0,1)});
+    release("owner_only");
+    const result = await call(gate,{}, {secret:env.OWNER_TEST_SECRET});
+    assert.match(result.headers.get("Set-Cookie"),/^__Host-ncam-test=[\w-]{43}; Path=\/; Max-Age=300; Secure; HttpOnly; SameSite=Lax/);
+    const permit = cookie(result,"__Host-ncam-test");
+    const stored = JSON.stringify(sql.prepare("SELECT * FROM states").all());
+    assert.ok(!stored.includes(env.OWNER_TEST_SECRET) && !stored.includes(permit.split("=")[1]));
+    t.mock.timers.tick(300000);
+    assert.equal((await call(auth,{cookie:permit},{})).status,403);
+    const old = await unlock();
+    release("owner_only");
+    assert.equal((await call(auth,{cookie:old},{})).status,403);
+    const fresh = await unlock();
+    const results = await Promise.all([1,2].map(() => call(auth,{cookie:fresh},{})));
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,403]);
+    assert.ok(!JSON.stringify(await results.find(r=>r.ok).json()).includes(env.OWNER_TEST_SECRET));
+});
+
+test("callback requires original ticket and deadline and consumes state on bypass",async t => {
+    t.mock.timers.enable({apis:["Date"],now:Date.UTC(2026,0,1)});
+    release("owner_only");
+    identity = owner;
+    for (const substitute of ["",await unlock()]) {
+        const f = await begin();
+        const bad = {cookie:[f.cookie.split(";")[0],substitute].filter(Boolean).join("; ")};
+        const denied = await call(f.path,bad);
+        assert.equal(denied.headers.get("location"),origin+"/#signin-failed");
+        assert.ok(denied.headers.getSetCookie().some(c=>c.startsWith("__Host-ncam-test=;") && c.includes("Max-Age=0")));
+        assert.equal(cookie(await call(f.path,f)),undefined);
+    }
+    const permit = await unlock();
+    t.mock.timers.tick(290000);
+    const start = await call(auth,{cookie:permit},{});
+    const state = new URL((await start.json()).authorize).searchParams.get("state");
+    t.mock.timers.tick(11000);
+    const callback = await call("/auth/discord/callback?code=fixture&state="+state,
+        {cookie:permit+"; "+cookie(start,"__Host-ncam-flow")});
+    assert.equal(cookie(callback),undefined);
+    assert.equal(requests.length,0);
 });

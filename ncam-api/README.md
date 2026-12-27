@@ -1,4 +1,4 @@
-# NCAM Phase 2.3 · Controlled sign-in and privacy
+# NCAM Phase 2.4 · Controlled sign-in and privacy
 
 **Closed by default.** This separate Worker serves the NCAM shell and its API at
 `https://ncam-api.espyros1997.workers.dev`. There is no Pages session, CORS
@@ -16,6 +16,7 @@ directory.
 | ASSETS | Workers Static Assets binding | Local shell directory packaged with this Worker |
 | DISCORD_CLIENT_ID | Existing text variable | OAuth application identifier |
 | DISCORD_CLIENT_SECRET | Existing encrypted secret | Confidential authorization code exchange |
+| OWNER_TEST_SECRET | Encrypted Worker secret for owner testing only | Independent 32 random bytes encoded as 64 lowercase hex characters |
 | OWNER_DISCORD_ID | Existing encrypted secret | Sole owner ID, derived into the same key space as a verified login |
 | IDENTITY_HMAC_SECRET | Existing encrypted secret | Dedicated 32-byte random key encoded as 64 lowercase hex characters |
 | PRIVACY_CONTACT_EMAIL | Encrypted Worker secret | Designated public contact, returned only on explicit request |
@@ -37,7 +38,7 @@ version. Retired rows may remain until expiry cleanup or operator invalidation.
 | Mode | Discord and sessions | Protected operations |
 | --- | --- | --- |
 | `closed` | Start denied, callbacks fail with a clean redirect, session checks return 503 | Denied, except authenticated logout |
-| `owner_only` | Anyone may start OAuth. Only the verified configured owner can establish a session | Owner administration and supported module capabilities. Registration disabled |
+| `owner_only` | A one-use testing ticket is required before OAuth. Only the verified configured owner can establish a session | Owner administration and supported module capabilities. Registration disabled |
 | `public` | Verified Discord users can sign in. The owner still bypasses ordinary registration | New registrations are pending. Manual approval and explicit grants still apply |
 
 The landing page, privacy notice, rate-limited contact and health check remain
@@ -58,6 +59,23 @@ The stable HMAC identity and grants survive. No migration is required.
 Use a fresh version with 100% traffic for each transition and for rollback.
 Reactivating an earlier enabled version could make its unexpired credentials
 valid again. Follow the [transition runbook](OPERATIONS.md#access-mode-transitions).
+
+## Private owner test
+
+In `owner_only`, a missing or invalid testing binding closes access. The
+masked field sends the secret only in the same-origin JSON body of
+`POST /auth/owner/gate`. The Worker compares fixed-length values with
+Workers Web Crypto timingSafeEqual. It issues a random Secure, HttpOnly,
+SameSite=Lax cookie (`__Host-ncam-test`) for five minutes. D1 stores a
+domain-separated digest of this random ticket with its mode, version and
+expiry in the existing states table. No submitted secret is stored.
+
+OAuth start atomically spends the ticket and binds its digest and original
+deadline to the single-use PKCE state. The callback requires both cookies
+before Discord exchange and clears the testing cookie. The verified owner
+check is still mandatory. A retry requires fresh authorization. The secret
+can issue more tickets until retired, so protect it for the whole window.
+See [operator instructions](OPERATIONS.md#phase-24-owner-test-readiness).
 
 ## Public privacy notice
 
@@ -184,6 +202,7 @@ lets clients set this header.
 
 | Group | Global/min | Per address/min |
 | --- | ---: | ---: |
+| Testing gate | 60 | 6 |
 | OAuth starts and callbacks combined | 120 | 20 |
 | Registration | 60 | 6 |
 | Administration | 240 | 90 |

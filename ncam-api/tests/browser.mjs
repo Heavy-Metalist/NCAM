@@ -14,7 +14,8 @@ const email = "test." + "a".repeat(55) + "@example.invalid";
 const types = {html:"text/html",js:"text/javascript",svg:"image/svg+xml",css:"text/css"};
 const env = {NCAM_ACCESS_MODE:"closed",NCAM_VERSION:{id:crypto.randomUUID()}, DB:database(), DISCORD_CLIENT_ID:"100000000000000003",
     DISCORD_CLIENT_SECRET:"fixture",OWNER_DISCORD_ID:"100000000000000004",
-    IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
+    OWNER_TEST_SECRET:randomBytes(32).toString("hex"),
+        IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
     ASSETS:{fetch(request) {
         const path = new URL(request.url).pathname;
         const name = path === "/" ? "/index.html" : path === "/privacy" ? "/privacy.html" : path;
@@ -24,8 +25,17 @@ const env = {NCAM_ACCESS_MODE:"closed",NCAM_VERSION:{id:crypto.randomUUID()}, DB
 // Only synthetic credentials are used. Do not send browser traffic to Discord.
 let sessionCookie;
 async function signIn(id) {
+    let permit = "";
+    if (env.NCAM_ACCESS_MODE === "owner_only") {
+        const grant = await worker.fetch(new Request(origin+"/auth/owner/gate",{
+            method:"POST",headers:{Origin:origin,"X-NCAM-Request":"1","Content-Type":"application/json"},
+            body:JSON.stringify({secret:env.OWNER_TEST_SECRET})
+        }),env);
+        assert.equal(grant.status,200);
+        permit = grant.headers.get("set-cookie").split(";")[0];
+    }
     const started = await worker.fetch(new Request(origin+"/auth/discord/start",{
-        method:"POST",headers:{Origin:origin,"X-NCAM-Request":"1","Content-Type":"application/json"},body:"{}"
+        method:"POST",headers:{Cookie:permit,Origin:origin,"X-NCAM-Request":"1","Content-Type":"application/json"},body:"{}"
     }),env);
     assert.equal(started.status,200);
     const state = new URL((await started.json()).authorize).searchParams.get("state");
@@ -39,7 +49,7 @@ async function signIn(id) {
             throw new Error("Untrusted request");
         };
         const result = await worker.fetch(new Request(origin + "/auth/discord/callback?code=fixture&state=" + state,
-            {headers:{Cookie:flow}}),env);
+            {headers:{Cookie:[flow,permit].filter(Boolean).join("; ")}}),env);
         const cookie = result.headers.getSetCookie().find(s => s.startsWith("__Host-ncam="));
         sessionCookie = cookie?.split(";")[0];
         return result.headers.get("Location").slice(origin.length);
@@ -119,9 +129,13 @@ try {
         await checkLogo(72);
         const layout = `document.documentElement.scrollWidth <= innerWidth &&
             document.querySelector('.privacy-link').offsetWidth > 0`;
+        assert.ok(await evaluate(`document.querySelector('#test-secret').type === 'password' && document.querySelector('#gate').offsetWidth > 0`));
         const restricted = `document.querySelector('#owner-testing')?.offsetWidth > 0 &&
             document.querySelector('form').offsetWidth === 0`;
         assert.ok(await evaluate(restricted + " && " + layout));
+        await evaluate("document.querySelector('#test-secret').value='incorrect'; document.querySelector('#login').click()");
+        await waitFor("document.querySelector('[role=status]').textContent.includes('Sign-in unavailable')");
+        assert.ok(await evaluate("!document.querySelector('#test-secret').value && !location.search"));
         const ordinary = "100000000000000002";
         const failure = await signIn(ordinary);
         assert.equal(failure,"/#signin-failed");

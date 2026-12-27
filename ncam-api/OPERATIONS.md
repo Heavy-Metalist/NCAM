@@ -26,7 +26,7 @@ reintroduce the legacy variable on the current deployment.
    in this folder. Prepare an ignored private `wrangler.toml` from the
    reviewed example and supply only the existing D1 identifier locally.
    Confirm `DB`, `ASSETS`, `NCAM_VERSION`, the existing Discord application
-   ID and all four encrypted bindings by name. Do not create resources,
+   ID and the four baseline encrypted bindings by name. Do not create resources,
    retrieve secret values or change identity material.
 3. Check [logging controls](#logging-controls-and-verification) and the
    [privacy contact](#phase-22-privacy-contact-and-closed-mode-release).
@@ -51,7 +51,19 @@ reintroduce the legacy variable on the current deployment.
 
 ## Phase 2.4 owner test readiness
 
-The existing Worker supports supervised testing without a schema change.
+While closed, after separate authorization, configure `OWNER_TEST_SECRET`
+only as an encrypted secret on the existing Worker. For each window use
+32 independent cryptographically random bytes encoded as 64 lowercase hex
+characters. Never reuse another credential. Format checks cannot prove
+entropy. Keep the value out of Wrangler files, URLs, shell history,
+password saving, logs, screenshots and support requests. Never enable
+body capture. No schema change is needed.
+
+Verify the binding by name and the closed version before any approved
+transition. Missing, malformed, repeated or reused identity keys block
+owner testing. After the test or on suspected disclosure, close first,
+drain and invalidate transient records, remove the testing binding and
+verify closure again. Never roll back to an old enabled version.
 The recorded Phase 2.3 closure is a historical point of reference. Before
 any separately approved test, complete the [owner privacy checklist](PRIVACY.md#before-supervised-owner-testing)
 and confirm the following without viewing or exporting secret values.
@@ -112,8 +124,10 @@ session request should now return 401. On any mismatch close immediately.
 | public → owner_only | Close, drain and invalidate all sessions including the owner. Open `owner_only` for the approved test. |
 | public → closed | Close immediately, drain and invalidate. Keep closed. |
 
-**Supervised owner test.** Anyone can initiate the real Discord flow in
-this mode. Review provider processing and quota exposure before enabling it.
+**Supervised owner test.** Enter the testing secret in the masked field
+and select Connect with Discord. A valid ticket permits one start and
+must still be present on return within five minutes. A leaked secret can
+allow others to reach Discord, although only the verified owner can sign in. Review provider processing and quota exposure before enabling it.
 Verify the restricted label and hidden registration controls. Only the
 configured owner should complete a supervised sign-in, using the existing
 identify-only callback. Verify a clean redirect, the owner workspace,

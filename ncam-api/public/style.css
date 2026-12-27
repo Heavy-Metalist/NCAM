@@ -16,6 +16,7 @@ button,select { cursor:pointer }
 button:enabled:hover,select:hover { border-color:#d9b76e }
 button:disabled { opacity:.5 }
 form button,#login { font-weight:600; color:#111720; background:#d9b76e }
+#gate { display:block; max-width:320px; margin:0 auto 16px }
 #login { display:inline-flex; align-items:center; gap:10px; color:white; background:#5865f2; padding:12px 20px }
 svg { fill:currentColor; width:24px }
 article { padding:16px; margin:10px 0 }

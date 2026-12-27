@@ -1,4 +1,7 @@
 // SQLite-backed subset of D1 for deterministic, offline tests on Node 24.
+import {timingSafeEqual} from "node:crypto";
+// Node exposes the Workers constant-time primitive in node:crypto.
+crypto.subtle.timingSafeEqual ??= timingSafeEqual;
 import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
 
