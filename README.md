@@ -1,5 +1,7 @@
 # NCAM · New Constance Architects Matrix
 
+[Run the interactive NCAM preview locally on Windows](LOCAL_PREVIEW.md)
+
 NCAM is the parent platform. **NCME (New Constance Market Exchange)** is
 the market module. Its public website, Python market engine and
 [Discord application](discord-worker/README.md) share the same public prices.

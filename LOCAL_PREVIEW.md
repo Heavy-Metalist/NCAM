@@ -1,0 +1,56 @@
+# NCAM interactive local preview
+
+Use a Windows PC with Python 3.12+ and Node.js 24 LTS on PATH. The preview
+uses only their built-in libraries. No npm install, Wrangler, GitHub token,
+Discord account, Cloudflare account or environment file is needed.
+
+## Start in PowerShell
+
+Extract the repository ZIP first, or use a checkout. Open the directory
+containing `preview.py` in File Explorer, right-click and choose **Open in
+Terminal**. In PowerShell run
+
+```powershell
+py -3 -B .\preview.py
+```
+
+If your Python installation uses the `python` command, run
+`python -B .\preview.py`. The console prints a fresh loopback URL and opens
+your default browser. If the browser does not open, copy that URL into a tab.
+Keep the terminal open. To choose a browser yourself, add `--no-browser`.
+Press **Ctrl+C** to stop. Restarting creates a new database and resets all
+changes. A Node SQLite experimental warning on some releases is expected.
+
+## Walkthrough
+
+1. On the real welcome screen choose **Owner** and **Connect locally**.
+   Review the six members, filter the directory, approve Birchwood and
+   change their module permissions. No real Discord sign-in occurs.
+2. Open **Market Exchange**. Test the four charts, commodity table, trends
+   and calculator. The engine builds a synthetic snapshot at startup.
+   Refresh checks read that same snapshot until restart.
+3. Return to the workspace. Open **Plot Arrangement** and select **Draft
+   shape**. Click adjacent chunks to form an L, then click one again to
+   remove it. The map and temporary selection are synthetic.
+4. Sign out to switch accounts. Use a private browser window with the same
+   local URL to test a different user alongside the owner. Grant changes
+   invalidate the affected member's session. Sign in again to see updates.
+
+| Synthetic account | Starting access |
+| --- | --- |
+| Owner | Administration and all modules |
+| CopperFox | Market Viewer, Plot Editor |
+| EmberQuill | Viewer in all modules |
+| AsterVale | Market Editor, Trading Viewer |
+| JuniperSky | Trading Editor, Plot Viewer |
+| Birchwood and FlintRiver | Pending |
+| New member | Registration. Use a fictional Minecraft username |
+
+Trading Centre remains a capability check. No local changes are sent to any
+service. The test process uses the Worker router, synthetic OAuth responses,
+random per-run secrets and SQLite in memory. Server fetches are intercepted
+and unknown destinations are rejected. Only the local welcome page gets the
+account selector and local sign-in handler. For plain HTTP loopback the
+adapter translates session cookies to a random local HttpOnly cookie.
+Anyone on this machine with access to the preview can choose Owner.
+Do not expose it through a tunnel, deploy it or enter real data.

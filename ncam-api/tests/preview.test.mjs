@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import {once} from "node:events";
+import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {fileURLToPath} from "node:url";
+import {createInterface} from "node:readline";
+
+test("local preview isolates cookies, fixtures, role checks and login origin",{timeout:15000},async t => {
+    const dir = mkdtempSync(join(tmpdir(),"ncam-test-"));
+    mkdirSync(join(dir,"data"));
+    writeFileSync(join(dir,"data","market.json"),'{"fixture":true}');
+    const script = fileURLToPath(new URL("./preview.mjs",import.meta.url));
+    const child = spawn(process.execPath,[script,dir],{stdio:["ignore","pipe","inherit"]});
+    t.after(async () => {
+        if (child.exitCode === null && child.signalCode === null) {
+            const exited = once(child,"exit");
+            child.kill();
+            await exited;
+        }
+        rmSync(dir,{recursive:true,force:true});
+    });
+    const [url] = await once(createInterface({input:child.stdout}),"line");
+    assert.match(url,/^http:\/\/127\.0\.0\.1:\d+\/$/);
+    const get = (path,cookie="") => fetch(url+path,{headers:{cookie}});
+    const login = (account,origin=new URL(url).origin) => fetch(url+"preview/login",{
+        method:"POST",headers:{origin,"X-NCAM-Request":"1","Content-Type":"application/json"},
+        body:JSON.stringify({account})
+    });
+    const session = async account => {
+        const response = await login(account);
+        assert.equal(response.status,200);
+        return response.headers.get("set-cookie").split(";")[0];
+    };
+    assert.match(await (await get("")).text(),/Connect locally/);
+    assert.equal((await get("auth/discord/start")).status,403);
+    assert.equal((await login("0","https://example.invalid")).status,403);
+    assert.equal((await login("99")).status,400);
+    const owner = await session("0");
+    const pending = await session("2");
+    const member = await session("3");
+    assert.equal((await get("api/admin/users",member)).status,403);
+    assert.equal((await get("plots/",pending)).status,403);
+    assert.equal((await get("plots/",member)).status,200);
+    assert.equal((await get("market/")).status,401);
+    assert.deepEqual(await (await get("market/data/market.json",member)).json(),{fixture:true});
+    assert.equal((await (await get("api/admin/users",owner)).json()).registered,6);
+});

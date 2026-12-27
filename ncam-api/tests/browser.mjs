@@ -1,3 +1,4 @@
+import {members} from "./members.mjs";
 import {buildMarket} from "../build-market.mjs";
 import {identityContext} from "../identity.mjs";
 // Run from tests/browser_ci.py. Only the test adapter maps loopback to the Worker's origin.
@@ -31,10 +32,7 @@ const env = {NCAM_ACCESS_MODE:"closed",NCAM_VERSION:{id:crypto.randomUUID()}, DB
         return new Response(body,{headers:{"Content-Type":types[name.split(".").at(-1)]}});
     }}};
 function seedMembers() {
-    for (const [username,levels] of [
-        ["AsterVale",["Editor","Viewer",null]], ["Birchwood"], ["CopperFox",["Viewer",null,"Editor"]],
-        ["EmberQuill",["Viewer","Viewer","Viewer"]], ["FlintRiver"], ["JuniperSky",[null,"Editor","Viewer"]]
-    ]) {
+    for (const [username,levels] of members) {
         const id = random();
         env.DB.sql.prepare("INSERT INTO users VALUES(?,?,?,?,?,?)")
             .run(id,randomBytes(32).toString("hex"),username,levels ? "Approved" : "Pending",random(),1);
