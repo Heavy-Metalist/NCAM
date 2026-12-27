@@ -21,6 +21,17 @@ Keep the terminal open. To choose a browser yourself, add `--no-browser`.
 Press **Ctrl+C** to stop. Restarting creates a new database and resets all
 changes. A Node SQLite experimental warning on some releases is expected.
 
+## Optional published market data
+
+```powershell
+py -3 -B .\preview.py --live-market
+py -3 -B .\preview.py --live-market --terrain "$HOME\Downloads\2026-12-27_18.17.25_x-2624_z14048.zip"
+```
+
+**Synthetic preview** is the offline default. **Live · published snapshot** means the launcher downloaded the existing aggregate export once from https://heavy-metalist.github.io/NCAM/data/market.json. GitHub Pages receives that HTTPS request. No Settlers or Discord requests are made. The timestamp shows the actual age of the published data. The five-minute browser checks read the same temporary local copy. Restart to retrieve another snapshot.
+
+The launcher rejects redirects, oversized or invalid responses and stops on download failure. Retry or omit the flag for fixtures. Both modes use synthetic sign-in, a local in-memory database and the same protected market interface. CI never needs the live feed.
+
 ## Private Caeldun terrain
 
 Keep the original Xaero ZIP or PNG outside this checkout. From the extracted
@@ -43,7 +54,7 @@ private screenshots. [Terrain replacement and bounds](ncam-api/NCPA.md).
    change their module permissions. No real Discord sign-in occurs.
 2. Use the sidebar to open **Market Exchange**. Use the menu button to
    collapse it on desktop or open it on mobile. Test the four charts, commodity table, trends
-   and calculator. The engine builds a synthetic snapshot at startup.
+   and calculator. Check the connection indicator for the selected data source.
    Refresh checks read that same snapshot until restart.
 3. Open **Plot Editor**. Right-drag across free chunks, then Shift +
    right-drag to erase. On touch choose **Draft shape** and **Paint** or

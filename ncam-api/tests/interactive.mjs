@@ -1,4 +1,6 @@
 // Exercise the actual preview server and browser cookie jar, without the CI session adapter.
+import {existsSync} from "node:fs";
+import {join} from "node:path";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
@@ -8,6 +10,7 @@ import {setTimeout as delay} from "node:timers/promises";
 import {launch} from "../../tests/chrome-pipe.mjs";
 
 const [binary,profile] = process.argv.slice(2);
+const label = existsSync(join(profile,"data","published.json")) ? "Live · published snapshot" : "Synthetic preview";
 const child = spawn(process.execPath,[fileURLToPath(new URL("./preview.mjs",import.meta.url)),profile],
     {stdio:["ignore","pipe","inherit"]});
 const {send,close} = launch(binary,profile);
@@ -57,6 +60,7 @@ try {
             document.querySelector('#rail [aria-current]')?.textContent.includes('NCME · ${level}') &&
             state.panels.length === 4 && state.panels.every(p=>p.chart instanceof Chart)`;
         await wait(ready);
+        await wait(`document.querySelector('#market-status strong')?.textContent==='${label}' && document.querySelector('#preview-state').textContent.includes('connected')`);
         await delay(1000);
         assert.ok(await evaluate(ready));
         const noSessionFetch = `!document.body.hasAttribute('data-session') &&
