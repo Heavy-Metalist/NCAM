@@ -41,7 +41,8 @@ test("owner is locked, including for newly registered modules", () => {
     const owner = {...user, owner:true};
     for (const action of ["Approve","Reject","Revoke"]) assert.equal(review(owner, action), owner);
     for (const module of extended) assert.equal(cycle(owner, module.id, extended), owner);
-    assert.equal(tags(owner, extended).at(-1).access, "No access");
+    assert.deepEqual(tags({...owner, grants:{}}, extended).map(t => t.access),
+        ["Editor","Editor","Editor","Viewer"]);
 });
 
 test("pending and revoked accounts cannot retain or acquire grants", () => {

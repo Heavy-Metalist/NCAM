@@ -47,8 +47,9 @@ configuration are needed.
   initial three hooks show empty workspaces with no live connections.
 - `registry.mjs` validates registration and derives permission tags from the
   same registry used for owner navigation in `preview.mjs`. Unknown, missing
-  and unsupported grants default to No access. A new module inherits no
-  grants, even for the synthetic owner. Viewer-only modules skip Editor.
+  and unsupported grants default to No access. New modules default to No access
+  for ordinary members. The owner automatically receives the highest
+  supported capability, including Viewer for read-only modules.
   Retired IDs should never be reused.
 - The six fixtures declare sample grants only. No account data, cookies,
   local storage, NCME imports or production routes are involved. Keep this

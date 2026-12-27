@@ -1,5 +1,5 @@
-// Reviewed, local components only. These flags describe preview UI, never authority.
-export const levels = ["No access", "Viewer", "Editor"];
+// Shared policy. Only the Worker can supply authoritative account and registry data.
+export const levels = Object.freeze(["No access", "Viewer", "Editor"]);
 
 export function register(definitions) {
     const ids = new Set();
@@ -15,13 +15,16 @@ export function register(definitions) {
     }));
 }
 
+export function effectiveLevel(user, module) {
+    if (user.owner === true) return module.capabilities.at(-1);
+    if (user.status !== "Approved" || !user.grants || !Object.hasOwn(user.grants, module.id))
+        return levels[0];
+    const grant = user.grants[module.id];
+    return module.capabilities.includes(grant) ? grant : levels[0];
+}
+
 export function tags(user, registry) {
-    return registry.map(module => {
-        const grant = Object.hasOwn(user.grants, module.id) ? user.grants[module.id] : null;
-        const access = user.status === "Approved" && module.capabilities.includes(grant)
-            ? grant : levels[0];
-        return {module, access};
-    });
+    return registry.map(module => ({module, access:effectiveLevel(user, module)}));
 }
 
 export function cycle(user, id, registry) {

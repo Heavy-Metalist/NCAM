@@ -1,3 +1,4 @@
+import {identityContext} from "../identity.mjs";
 // Run from tests/browser_ci.py. Only the test adapter maps loopback to the Worker's origin.
 import assert from "node:assert/strict";
 import {randomBytes} from "node:crypto";
@@ -202,6 +203,24 @@ try {
         await waitFor("document.querySelector('#username')?.offsetWidth > 0");
         await checkLogo(60);
         assert.ok(await evaluate("document.querySelector('#admin').hidden && " + layout));
+        // A mixed-grant synthetic account exercises navigation through the real session route.
+        const identity = await identityContext(env.IDENTITY_HMAC_SECRET,env.OWNER_DISCORD_ID);
+        const id = random();
+        env.DB.sql.prepare("INSERT INTO users VALUES(?,?,?,'Approved',?,?)")
+            .run(id,await identity.derive(ordinary),"MixedGrants",random(),1);
+        const grant = env.DB.sql.prepare("INSERT INTO grants VALUES(?,?,?)");
+        grant.run(id,"ncme","Viewer");
+        grant.run(id,"ncpa","Editor");
+        await command("Page.navigate",{url:site + "/"});
+        await waitFor("document.querySelectorAll('#modules button').length === 2");
+        assert.equal(await evaluate("Array.from(document.querySelectorAll('#modules button'),b=>b.textContent).join('|')"),
+            "Market Exchange · Viewer|Plot Arrangement · Editor");
+        assert.ok(await evaluate("document.querySelector('#admin').hidden && " + layout));
+        await evaluate("document.querySelector('#modules button').click()");
+        await waitFor("document.querySelector('[role=status]').textContent.includes('access confirmed')");
+        env.DB.sql.prepare("DELETE FROM users WHERE id=?").run(id);
+        await evaluate("document.querySelector('#modules button').click()");
+        await waitFor("document.querySelector('#welcome')?.hidden === false && !document.querySelector('#modules button')");
         await send("Target.closeTarget",{targetId});
         console.log("PASS NCAM privacy, closed, restricted login/denial/owner and public login/registration",width);
     }

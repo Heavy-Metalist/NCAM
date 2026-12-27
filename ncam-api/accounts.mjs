@@ -1,3 +1,4 @@
+import {effectiveLevel} from "../ncam/registry.mjs";
 import {validIdentity} from "./identity.mjs";
 import {modules} from "../ncam/modules.mjs";
 import {check, exact, now, digest, valid, random, readCookie, cookie, sessionCookie, idle} from "./security.mjs";
@@ -43,16 +44,16 @@ export async function account(db, session) {
 
 export function authorize(user, module, scope, required) {
     if (!module || module.id !== scope || !module.capabilities.includes(required)) return false;
-    if (user.owner) return true;
-    const grant = user.grants[module.id];
-    return user.status === "Approved" && module.capabilities.includes(grant)
-        && (grant === "Editor" || grant === required);
+    const level = effectiveLevel(user,module);
+    return level === required || (required === "Viewer" && level === "Editor");
 }
 
 export function summary(user, csrf) {
-    const available = modules.filter(m => authorize(user, m, m.id, "Viewer"))
-        .map(m => ({id:m.id, name:m.name, capabilities:m.capabilities,
-            level:user.owner ? m.capabilities.at(-1) : user.grants[m.id]}));
+    const available = modules.filter(m => authorize(user,m,m.id,"Viewer")).map(m => {
+        const level = effectiveLevel(user,m);
+        const capabilities = m.capabilities.filter(required => authorize(user,m,m.id,required));
+        return {id:m.id, name:m.name, capabilities, level};
+    });
     return Response.json({owner:user.owner, status:user.status, username:user.username, modules:available, csrf});
 }
 
