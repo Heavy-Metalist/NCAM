@@ -38,8 +38,9 @@ body.workspace.compact { --rail:64px }
 
 /* Trading Company */
 .trading main { grid-template-columns:minmax(0,1fr); min-height:calc(100dvh - var(--bar)); display:grid; align-content:center; justify-items:center; text-align:center; padding:24px; box-sizing:border-box }
-.nctc-logo { object-fit:contain; flex:none; border-radius:4px }
-#rail .nctc-logo { margin:-4px }
+.ncme-logo,.nctc-logo { object-fit:contain; flex:none }
+.nctc-logo { border-radius:4px }
+#rail :is(.ncme-logo,.nctc-logo) { margin:-4px }
 .trading main .nctc-logo { width:min(420px,100%,max(160px,100dvh - 295px)); height:auto; margin-bottom:22px }
 .trading main strong { color:#d9b76e; letter-spacing:4px }
 .trading h1 { font-size:clamp(20px,3vw,26px); margin:8px 0 }

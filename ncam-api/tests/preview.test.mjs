@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
-import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from "node:fs";
+import {readFileSync,mkdtempSync,mkdirSync,writeFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -64,8 +64,15 @@ test("local preview isolates cookies, fixtures, role checks and login origin",{t
         assert.equal(image.headers.get("content-type"),"image/png");
         assert.deepEqual(Buffer.from(await image.arrayBuffer()),fixture());
     }
+    const logoPath = "market/assets/ncme-logo.png";
+    assert.equal((await get(logoPath)).status,401);
+    assert.equal((await get(logoPath,pending)).status,403);
+    const original = readFileSync(new URL("../../assets/ncme-logo.png",import.meta.url));
     assert.equal((await get("market/")).status,401);
     for (const cookie of [owner,member,await session("1")]) {
+        const image = await get(logoPath,cookie);
+        assert.equal(image.headers.get("content-type"),"image/png");
+        assert.deepEqual(Buffer.from(await image.arrayBuffer()),original);
         const page = await get("market/",cookie);
         assert.equal(page.status,200);
         const html = await page.text();

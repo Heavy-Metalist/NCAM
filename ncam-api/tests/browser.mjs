@@ -180,6 +180,7 @@ try {
         await evaluate("document.querySelector('#toggle').click()");
         assert.ok(await evaluate(width < 801 ? "document.body.classList.contains('drawer')" : "document.body.classList.contains('compact')"));
         assert.ok(await evaluate("!document.querySelector('#member-account') && !document.querySelector('#erase')"));
+        await waitFor("document.querySelector('#rail .ncme-logo')?.naturalWidth > 0 && document.querySelector('#rail .ncme-logo').width === 28");
         await waitFor("document.querySelector('#rail .nctc-logo')?.naturalWidth === 1024");
         assert.ok(await evaluate("document.querySelector('#rail .nctc-logo').offsetWidth === 28"));
         if (width === 360 && process.env.NCAM_SCREENSHOTS) {
@@ -277,7 +278,9 @@ try {
             assert.equal(await evaluate("document.querySelector('#greeting').textContent"),
                 "Welcome to the collective information matrix, where knowledge empowers progress and possibilities are limitless.");
             assert.ok(await evaluate("!document.querySelector('[role=status]').textContent && document.documentElement.scrollWidth <= innerWidth"));
+            assert.equal(await evaluate("!!document.querySelector('#modules .ncme-logo')"),expected.includes("ncme"));
             if (mask !== 7) continue;
+            await waitFor("document.querySelector('#modules .ncme-logo')?.naturalWidth > 0 && document.querySelector('#modules .ncme-logo').width === 56");
             await waitFor("document.querySelector('#modules .nctc-logo')?.naturalWidth === 1024 && document.querySelector('#modules .nctc-logo').width === 56");
             await capture("member");
             await evaluate("document.querySelector('#member-account > button').focus()");

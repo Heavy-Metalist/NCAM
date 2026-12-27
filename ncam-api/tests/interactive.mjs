@@ -45,6 +45,13 @@ try {
         await wait("document.querySelector('#login')?.disabled === false");
         await evaluate("document.querySelector('#persona').value = Array.from(document.querySelector('#persona').options).find(o=>o.text==='"+name+"').value");
         await click("#login");
+        const logoSize = name === "Owner" ? 28 : 56;
+        const logoSelector = name === "Owner" ? "#rail .ncme-logo" : "#modules .ncme-logo";
+        await wait(`(() => {
+            const img = document.querySelector('${logoSelector}');
+            return img?.naturalWidth > 0 && img.offsetWidth === ${logoSize} &&
+                img.offsetHeight === ${logoSize} && getComputedStyle(img).objectFit === "contain";
+        })()`);
         await click(name === "Owner" ? "#rail a[href*=market]" : "#modules [data-module=ncme]");
         const ready = `location.pathname === '/market/' &&
             document.querySelector('#rail [aria-current]')?.textContent.includes('NCME · ${level}') &&
