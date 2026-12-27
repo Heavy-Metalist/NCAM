@@ -13,7 +13,7 @@ import worker from "../worker.mjs";
 import {database} from "./db.mjs";
 
 const [binary,profile] = process.argv.slice(2);
-buildMarket(new URL("../public/market/",import.meta.url));
+buildMarket();
 const fixture = readFileSync(profile + "/data/market.json");
 globalThis.fetch = async url => {
     assert.equal(url,"https://heavy-metalist.github.io/NCAM/data/market.json");

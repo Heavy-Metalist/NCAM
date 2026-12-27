@@ -48,6 +48,15 @@ test("local preview isolates cookies, fixtures, role checks and login origin",{t
     assert.equal((await get("plots/",pending)).status,403);
     assert.equal((await get("plots/",member)).status,200);
     assert.equal((await get("market/")).status,401);
+    for (const cookie of [owner,member,await session("1")]) {
+        const page = await get("market/",cookie);
+        assert.equal(page.status,200);
+        const html = await page.text();
+        assert.match(html,/data-tab="history"[\s\S]*data-tab="items"[\s\S]*data-tab="trending"/);
+        assert.match(html,/<canvas /);
+        assert.match(html,/id="market-table-body"/);
+        assert.doesNotMatch(html,/Connect with Discord|id="(?:admin|welcome|username|greeting|login)"/);
+    }
     assert.deepEqual(await (await get("market/data/market.json",member)).json(),{fixture:true});
     assert.equal((await (await get("api/admin/users",owner)).json()).registered,6);
 });
