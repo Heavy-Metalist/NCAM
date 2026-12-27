@@ -21,7 +21,9 @@ up to 60 draft steps. Inspect or Cancel draft discards unsaved work.
 **Create property** saves the name, classification and absolute chunks.
 Select a saved parcel and open Tools to edit details or boundaries or to
 confirm deletion. Property fills default to 35%. Opacity affects only fills.
-Labels require a fully occupied rectangle and hide when they cannot fit.
+Names wrap within the parcel where possible. Inspect a narrow parcel to
+prioritize its full label above the geometry. Neighbouring labels that would
+overlap are suppressed while inspecting. Zoom out to hide subtitles first.
 Inspection always shows the full name. Unclassified land is the absence of
 a property. Owners and Editors can choose **Private** (#E87924) or
 **Taken private land** (#BF6666) when creating or changing a plot.
@@ -55,7 +57,9 @@ The Worker checks Viewer access on the assets and GET /api/ncpa/properties.
 POST requires the live Editor capability or owner access, same origin and
 CSRF. Only this endpoint accepts up to 64 KiB. No actor, resident or custom
 colour is stored. Only private land accepts a boolean occupied flag.
-Omitting it preserves existing private occupancy or defaults to false on creation. Names are 1–64 characters.
+Omitting it preserves existing private occupancy or defaults to false on creation. Names are limited to 64 characters and may include underscores, forward
+slashes, apostrophes and semicolons. Use at least one letter or number.
+Outer whitespace, control characters and markup are rejected.
 World is server-selected. Each write rechecks the live session in SQL.
 A property has an opaque ID and an increasing revision. Updates and deletes
 require the exact revision. SQLite triggers maintain a unique world/X/Z
@@ -148,8 +152,10 @@ Future work outside this migration:
 
 1. Keep any independently sourced territory masks separate from parcel records.
    Validate future territory policies server-side before accepting changes.
-2. Reference assignments by stable internal member key, with the Minecraft
-   username resolved for authorized readers. Keep dated assignment events
+2. Future resident assignments must use a dedicated Minecraft username field
+   separate from the property name. Preserve original spelling and case,
+   including underscores. Use case-insensitive exact comparison against
+   verified Herald usernames. Never infer identity from a property label. Keep dated assignment events
    and actor/reason metadata under an approved retention policy. Require a
    fresh server-side Editor check and atomic revision check for every change.
 3. Steps 34–35 will link a taken parcel to an assigned Minecraft resident.

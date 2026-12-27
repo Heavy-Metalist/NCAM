@@ -987,3 +987,17 @@ test("private occupancy changes are validated, atomic and blocked for unreclaime
     assert.equal(read().occupied,0);
     assert.equal(read().kind,"private");
 });
+
+test("NCPA stores punctuated names literally and rejects markup and controls",async()=>{
+    const session = await login(owner), path = "/api/ncpa/properties";
+    const name = "King's_House/West;".padEnd(64,"x");
+    const draft = {action:"create",name,kind:"private",chunks:[[-150,890]]};
+    for (const invalid of ["A\nB","A\u0000B","A\tB","<b>Hall</b>",name+"!","A".repeat(65)])
+        assert.equal((await call(path,session,{...draft,name:invalid})).status,400);
+    const {id} = await (await call(path,session,draft)).json();
+    const read = async () => (await (await call(path,session)).json())[0].name;
+    assert.equal(await read(),name);
+    const renamed = "_Market/Hall; O’Brien's";
+    assert.equal((await call(path,session,{...draft,id,revision:1,action:"update",name:renamed})).status,200);
+    assert.equal(await read(),renamed);
+});

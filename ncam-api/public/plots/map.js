@@ -1,6 +1,6 @@
 import {workspace} from "/workspace.js";
 import {terrain as area} from "./terrain.js";
-import {classification,kinds} from "./land.js";
+import {classification,kinds,validPropertyName} from "./land.js";
 import {labels} from "./labels.js";
 import {stroke,fit,inside,chunk,locate,outline,size,zoom} from "./geometry.js";
 
@@ -98,7 +98,7 @@ function draw() {
     ctx.strokeStyle = "#fff";
     if (inside(area,cursor)) ctx.strokeRect(...chunk(cursor),1,1);
     ctx.restore();
-    if ($("#labels").checked) labels(ctx,records,left,top,step,width,height);
+    if ($("#labels").checked) labels(ctx,records,left,top,step,width,height,inspected);
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -270,8 +270,8 @@ function form(property=null,action="create",focus="name") {
     $("form").onsubmit = async event => {
         event.preventDefault();
         if (busy) return;
-        if (!deleting && !$("#name").value.trim()) {
-            $("#failure").textContent = "Enter a property name.";
+        if (!deleting && !validPropertyName($("#name").value)) {
+            $("#failure").textContent = "Use 1–64 characters with a letter or number, no markup or outer spaces.";
             $("#name").focus();
             return;
         }
@@ -280,7 +280,7 @@ function form(property=null,action="create",focus="name") {
         if (!deleting) {
             const choice = $("#kind").value;
             const kind = choice==="taken" ? "private" : choice;
-            Object.assign(body,{name:$("#name").value.trim(),kind,chunks});
+            Object.assign(body,{name:$("#name").value,kind,chunks});
             if (kind==="private") body.occupied = choice==="taken";
         }
         busy = $("#confirm").disabled = $("#back").disabled = true;

@@ -2,13 +2,13 @@ import {classification} from "./land.js";
 
 // Find a fully occupied rectangle nearest the centroid. A bounding box or
 // centroid alone can land in a courtyard or between disconnected islands.
-export function anchor(property,columns,rows) {
+export function anchor(property,columns,rows,visible=()=>true) {
     if (columns*rows>property.chunks.length) return null;
     let best = null, distance = Infinity;
     for (const [x,z] of property.chunks) {
         const cx = x+columns/2, cz = z+rows/2;
         const score = (cx-property.cx)**2+(cz-property.cz)**2;
-        if (score >= distance) continue;
+        if (score >= distance || !visible(cx,cz)) continue;
         let fits = true;
         for (let i=0;i<columns && fits;i++)
             for (let j=0;j<rows;j++)
@@ -21,40 +21,146 @@ export function anchor(property,columns,rows) {
     return best;
 }
 
-export function labels(ctx,properties,left,top,step,width,height) {
-    const title = "600 13px system-ui", subtitle = "600 11px system-ui";
+const segments = new Intl.Segmenter(undefined,{granularity:"grapheme"});
+const padding = 13, gutter = 4;
+const subtitle = "600 12px system-ui";
+
+// Include glyph overhang on either side of the centred text.
+function measure(ctx,text) {
+    const m = ctx.measureText(text);
+    return Math.ceil(Math.max(m.width,2*m.actualBoundingBoxLeft,2*m.actualBoundingBoxRight));
+}
+
+function wrap(ctx,name,limit,words) {
+    if (measure(ctx,name)<=limit) return [name];
+    const lines = [];
+    let line = "";
+    for (const {segment} of segments.segment(name)) {
+        if (measure(ctx,line+segment)>limit) {
+            const split = line.lastIndexOf(" ");
+            if (words && split>0 && segment!==" ") {
+                lines.push(line.slice(0,split));
+                line = line.slice(split+1);
+            }
+            if (measure(ctx,line+segment)>limit) {
+                if (line) lines.push(line.trimEnd());
+                line = "";
+            }
+        }
+        if (line || segment!==" ") line += segment;
+    }
+    if (line) lines.push(line);
+    return lines;
+}
+
+// Cache only measurements for this scale. Positions and collisions are
+// always recomputed, including when a neighbouring parcel is selected.
+const metrics = new WeakMap();
+function box(ctx,p,limit,full,font,lineHeight,words=true) {
+    const available = limit-2*padding;
+    if (available<8) return null;
+    const [type,color] = classification(p);
+    ctx.font = subtitle;
+    const subWidth = full ? measure(ctx,type) : 0;
+    if (subWidth>available) return null;
+    ctx.font = font;
+    const lines = wrap(ctx,p.name,available,words);
+    const w = Math.max(subWidth,...lines.map(line=>measure(ctx,line)))+2*padding;
+    for (const line of lines) {
+        const m = ctx.measureText(line);
+        lineHeight = Math.max(lineHeight,Math.ceil(2*Math.max(m.actualBoundingBoxAscent,m.actualBoundingBoxDescent))+2);
+    }
+    const h = 20+lines.length*lineHeight+(full ? 18 : 0);
+    if (w>limit) return null;
+    return {lines,w,h,font,lineHeight,type:full ? type : "",color};
+}
+
+function candidate(ctx,p,left,top,step,width,height,priority) {
+    const large = step>=80;
+    const font = large ? "600 16px system-ui" : "600 13px system-ui";
+    const lineHeight = large ? 22 : 18;
+    const screen = width-2*gutter;
+    const visible = p.chunks.filter(([x,z]) => left+x*step<width && left+(x+1)*step>0 &&
+        top+z*step<height && top+(z+1)*step>0);
+    if (!visible.length) return null;
+
+    // Try wider rectangles first, then wrap to narrower ones. Reserve the
+    // complete padded background, including the subtitle, before drawing.
+    let cache = metrics.get(p);
+    if (!cache || cache.ctx!==ctx || cache.step!==step || cache.width!==width ||
+        cache.name!==p.name || cache.kind!==p.kind || cache.occupied!==p.occupied) {
+        cache = {ctx,step,width,name:p.name,kind:p.kind,occupied:p.occupied,boxes:new Map()};
+        metrics.set(p,cache);
+    }
+    function measured(limit,full,words=true) {
+        const key = [limit,full,words].join();
+        if (!cache.boxes.has(key)) cache.boxes.set(key,box(ctx,p,limit,full,font,lineHeight,words));
+        return cache.boxes.get(key);
+    }
+    const max = Math.min(Math.ceil(screen/step),p.chunks.length);
+    for (const full of [true,false]) {
+        if (full && step<28) continue;
+        for (let cols=max;cols>=1;cols--) {
+            const limit = Math.min(cols*step-gutter,screen);
+            let b = measured(limit,full);
+            if (b && b.h+gutter>step && b.lines.length>1) {
+                const dense = measured(limit,full,false);
+                if (dense && dense.h<b.h && dense.h+gutter<=step) b = dense;
+            }
+            if (!b || b.h>height-2*gutter) continue;
+            const nx = Math.ceil((b.w+gutter)/step), nz = Math.ceil((b.h+gutter)/step);
+            const centre = anchor(p,nx,nz,(x,z) => {
+                const px = left+x*step, py = top+z*step;
+                return px>=b.w/2 && px<=width-b.w/2 && py>=b.h/2 && py<=height-b.h/2;
+            });
+            if (centre) return {...b,x:left+centre[0]*step,y:top+centre[1]*step};
+            cols = Math.min(cols,nx);
+        }
+    }
+    if (!priority) return null;
+
+    // Only the inspected label may leave its geometry. Prefer the visible
+    // upper edge, falling below it when the viewport clips the top.
+    const [x,z] = visible.reduce((best,c) => c[1]<best[1] ||
+        (c[1]===best[1] && Math.abs(c[0]+0.5-p.cx)<Math.abs(best[0]+0.5-p.cx)) ? c : best);
+    for (const full of [true,false]) {
+        if (full && step<28) continue;
+        const b = measured(Math.min(screen,380),full);
+        if (!b || b.h>height-2*gutter) continue;
+        const above = top+z*step-b.h/2-8;
+        const clamp = (v,length,extent) => Math.min(extent-length/2-gutter,Math.max(length/2+gutter,v));
+        return {...b,x:clamp(left+(x+0.5)*step,b.w,width),
+            y:clamp(above>=b.h/2+gutter ? above : top+(z+1)*step+b.h/2+8,b.h,height)};
+    }
+    return null;
+}
+
+export function labels(ctx,properties,left,top,step,width,height,inspected=null) {
     ctx.save();
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const placed = [];
-    for (const p of properties) {
-        const [type,color] = classification(p);
-        ctx.font = title;
-        const textWidth = ctx.measureText(p.name).width;
-        ctx.font = subtitle;
-        for (const full of [true,false]) {
-            if (full && step<14) continue;
-            const w = Math.ceil(Math.max(textWidth,full ? ctx.measureText(type).width : 0))+18;
-            const h = full ? 42 : 25;
-            const point = anchor(p,Math.ceil((w+4)/step),Math.ceil((h+4)/step));
-            if (!point) continue;
-            const x = left+point[0]*step, y = top+point[1]*step;
-            if (x<w/2 || x>width-w/2 || y<h/2 || y>height-h/2 ||
-                placed.some(b => Math.abs(x-b.x)<(w+b.w)/2+4 && Math.abs(y-b.y)<(h+b.h)/2+4)) continue;
-            placed.push({x,y,w,h});
-            ctx.fillStyle = "#10151cf2";
-            ctx.beginPath();
-            ctx.roundRect(x-w/2,y-h/2,w,h,5);
-            ctx.fill();
-            ctx.font = title;
-            ctx.fillStyle = "#fafafa";
-            ctx.fillText(p.name,x,y-(full ? 8 : 0));
-            if (full) {
-                ctx.font = subtitle;
-                ctx.fillStyle = color;
-                ctx.fillText(type,x,y+8);
-            }
-            break;
+    const order = inspected ? [inspected,...properties.filter(p=>p!==inspected)] : properties;
+    for (const p of order) {
+        const b = candidate(ctx,p,left,top,step,width,height,p===inspected);
+        if (!b || placed.some(a => Math.abs(a.x-b.x)<(a.w+b.w)/2+gutter &&
+            Math.abs(a.y-b.y)<(a.h+b.h)/2+gutter)) continue;
+        placed.push(b);
+        ctx.fillStyle = "#0b0e12fa";
+        ctx.beginPath();
+        ctx.roundRect(b.x-b.w/2,b.y-b.h/2,b.w,b.h,7);
+        ctx.fill();
+        ctx.font = b.font;
+        ctx.fillStyle = "#fafafa";
+        let y = b.y-b.h/2+10+b.lineHeight/2;
+        for (const line of b.lines) {
+            ctx.fillText(line,b.x,y);
+            y += b.lineHeight;
+        }
+        if (b.type) {
+            ctx.font = subtitle;
+            ctx.fillStyle = b.color;
+            ctx.fillText(b.type,b.x,b.y+b.h/2-18);
         }
     }
     ctx.restore();

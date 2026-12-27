@@ -11,3 +11,8 @@ export function classification(property) {
     return property.kind === "private" && property.occupied
         ? ["Taken private land","#BF6666"] : kinds[property.kind];
 }
+
+export function validPropertyName(name) {
+    return typeof name === "string" && name.length <= 64 && name === name.trim() &&
+        /[\p{L}\p{N}]/u.test(name) && /^[\p{L}\p{M}\p{N} _/;'’&(),.-]+$/u.test(name);
+}

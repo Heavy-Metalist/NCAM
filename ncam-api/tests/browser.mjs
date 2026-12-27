@@ -430,13 +430,32 @@ try {
             await key(k);
         await tap("#save");
         const submit = async (name,kind) => {
-            await evaluate("document.querySelector('#name').value='"+name+"';document.querySelector('#kind').value='"+kind+"'");
+            await evaluate("document.querySelector('#name').value="+JSON.stringify(name)+";document.querySelector('#kind').value="+JSON.stringify(kind));
             await tap("#confirm");
-            await waitFor("document.querySelector('#result').textContent.startsWith('"+name+"')");
+            await waitFor("document.querySelector('#result').textContent.startsWith("+JSON.stringify(name)+")");
         };
         const privateOptions = "Array.from(document.querySelector('#kind').options).filter(o=>['private','taken'].includes(o.value)).map(o=>o.text).join('|')";
         assert.equal(await evaluate(privateOptions),"Private|Taken private land");
-        await submit("West Green","taken");
+        await evaluate("document.querySelector('#name').value='<invalid>'");
+        await tap("#confirm");
+        assert.ok(await evaluate("document.querySelector('dialog').open && !!document.querySelector('#failure').textContent"));
+        const longName = "King's_House/West;".padEnd(64,"W");
+        await submit(longName,"taken");
+        // Verify actual canvas text and screen-space type at maximum zoom.
+        await evaluate(`(() => {
+            const ctx = document.querySelector("canvas").getContext("2d");
+            const original = ctx.fillText;
+            window.drawn = [];
+            ctx.fillText = function(text,...args) {
+                window.drawn.push([text,this.font]);
+                return original.call(this,text,...args);
+            };
+            for (let i=0;i<18;i++) document.querySelector("#plus").click();
+        })()`);
+        await waitFor("window.drawn.some(([s,f])=>s==='Taken private land' && f.includes('12px'))");
+        assert.equal(await evaluate("window.drawn.filter(([,f])=>f.includes('16px')).map(([s])=>s).join('').slice(0,64)"),longName);
+        await evaluate("delete document.querySelector('canvas').getContext('2d').fillText");
+        for (let i=0;i<18;i++) await tap("#minus");
         assert.ok((await result()).includes("Taken private land"));
         const tool = async title => {
             await tap("#tools");

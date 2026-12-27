@@ -1,7 +1,7 @@
 import {check,exact,now,random,valid} from "./security.mjs";
 import {terrain} from "./public/plots/terrain.js";
 import {size,inside} from "./public/plots/geometry.js";
-import {kinds} from "./public/plots/land.js";
+import {kinds,validPropertyName} from "./public/plots/land.js";
 
 export const propertyPath = "/api/ncpa/properties";
 export const propertyLimit = 65536;
@@ -16,8 +16,7 @@ function validate(body) {
     }
     if (action !== "delete") {
         keys.push("name","kind","chunks");
-        check(typeof name === "string" && name === name.trim() && name.length <= 64 &&
-            /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .'’&(),-]*$/u.test(name));
+        check(validPropertyName(name));
         check(typeof kind === "string" && Object.hasOwn(kinds,kind));
         if (Object.hasOwn(body,"occupied")) {
             keys.push("occupied");
