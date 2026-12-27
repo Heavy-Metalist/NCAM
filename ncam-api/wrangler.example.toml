@@ -4,6 +4,11 @@ compatibility_date = "2025-09-01"
 workers_dev = true
 preview_urls = false
 keep_vars = true
+logpush = false
+tail_consumers = []
+
+[version_metadata]
+binding = "NCAM_VERSION"
 
 [observability]
 enabled = false
@@ -18,7 +23,8 @@ binding = "ASSETS"
 run_worker_first = true
 
 [vars]
-NCAM_OPEN = "false"
+NCAM_ACCESS_MODE = "closed"
+# Remove legacy NCAM_OPEN separately while closed. Its presence blocks sign-in.
 # Preserve the existing DISCORD_CLIENT_ID text binding.
 # Set PRIVACY_CONTACT_EMAIL as an encrypted Worker secret outside this file.
 # Encrypted Worker secrets only: DISCORD_CLIENT_SECRET, OWNER_DISCORD_ID,

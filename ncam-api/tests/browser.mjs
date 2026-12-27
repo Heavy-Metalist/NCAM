@@ -12,7 +12,7 @@ import {database} from "./db.mjs";
 const [binary,profile] = process.argv.slice(2);
 const email = "test." + "a".repeat(55) + "@example.invalid";
 const types = {html:"text/html",js:"text/javascript",svg:"image/svg+xml",css:"text/css"};
-const env = {NCAM_OPEN:"false", DB:database(), DISCORD_CLIENT_ID:"100000000000000003",
+const env = {NCAM_ACCESS_MODE:"closed",NCAM_VERSION:{id:crypto.randomUUID()}, DB:database(), DISCORD_CLIENT_ID:"100000000000000003",
     DISCORD_CLIENT_SECRET:"fixture",OWNER_DISCORD_ID:"100000000000000004",
     IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
     ASSETS:{fetch(request) {
@@ -21,6 +21,32 @@ const env = {NCAM_OPEN:"false", DB:database(), DISCORD_CLIENT_ID:"10000000000000
         const body = readFileSync(new URL("../public" + name,import.meta.url));
         return new Response(body,{headers:{"Content-Type":types[name.split(".").at(-1)]}});
     }}};
+// Only synthetic credentials are used. Do not send browser traffic to Discord.
+let sessionCookie;
+async function signIn(id) {
+    const started = await worker.fetch(new Request(origin+"/auth/discord/start",{
+        method:"POST",headers:{Origin:origin,"X-NCAM-Request":"1","Content-Type":"application/json"},body:"{}"
+    }),env);
+    assert.equal(started.status,200);
+    const state = new URL((await started.json()).authorize).searchParams.get("state");
+    const flow = started.headers.get("set-cookie").split(";")[0];
+    const original = globalThis.fetch;
+    try {
+        globalThis.fetch = async url => {
+            if (url === "https://discord.com/api/oauth2/token")
+                return Response.json({scope:"identify",token_type:"Bearer",access_token:"fixture",expires_in:60});
+            if (url === "https://discord.com/api/v10/users/@me") return Response.json({id});
+            throw new Error("Untrusted request");
+        };
+        const result = await worker.fetch(new Request(origin + "/auth/discord/callback?code=fixture&state=" + state,
+            {headers:{Cookie:flow}}),env);
+        const cookie = result.headers.getSetCookie().find(s => s.startsWith("__Host-ncam="));
+        sessionCookie = cookie?.split(";")[0];
+        return result.headers.get("Location").slice(origin.length);
+    } finally {
+        globalThis.fetch = original;
+    }
+}
 let reveals = 0;
 const server = createServer(async (req,res) => {
     const headers = new Headers(req.headers);
@@ -29,6 +55,8 @@ const server = createServer(async (req,res) => {
         reveals++;
         assert.ok(!headers.has("cookie") && !headers.has("x-ncam-csrf"));
     }
+    if (sessionCookie && req.url.startsWith("/api/") && req.url !== "/api/privacy/contact")
+        headers.set("Cookie",sessionCookie);
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const response = await worker.fetch(new Request(origin + req.url,{method:req.method,
@@ -54,7 +82,9 @@ try {
             throw new Error("Failed at " + width + "px: " + expression);
         }
         await command("Emulation.setDeviceMetricsOverride",{width,height:800,deviceScaleFactor:1,mobile:width<600});
-        env.NCAM_OPEN = "false";
+        env.NCAM_ACCESS_MODE = "closed";
+        env.NCAM_VERSION = {id:crypto.randomUUID()};
+        sessionCookie = undefined;
         delete env.PRIVACY_CONTACT_EMAIL;
         const before = reveals;
         await command("Page.navigate",{url:site + "/"});
@@ -77,11 +107,38 @@ try {
         await waitFor("document.activeElement.href === 'mailto:" + email + "'");
         assert.equal(reveals,before+2);
         assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
-        env.NCAM_OPEN = "true";
+        env.NCAM_ACCESS_MODE = "owner_only";
+        env.NCAM_VERSION = {id:crypto.randomUUID()};
         await evaluate("document.querySelector('.back').click()");
         await waitFor("document.querySelector('#login')?.disabled === false && document.querySelector('.privacy-link').offsetWidth > 0");
+        const layout = `document.documentElement.scrollWidth <= innerWidth &&
+            document.querySelector('.privacy-link').offsetWidth > 0`;
+        const restricted = `document.querySelector('#owner-testing')?.offsetWidth > 0 &&
+            document.querySelector('form').offsetWidth === 0`;
+        assert.ok(await evaluate(restricted + " && " + layout));
+        const ordinary = "100000000000000002";
+        const failure = await signIn(ordinary);
+        assert.equal(failure,"/#signin-failed");
+        // Force a new document even for a same-page failure fragment.
+        await command("Page.navigate",{url:"about:blank"});
+        await command("Page.navigate",{url:site + failure});
+        await waitFor("document.querySelector('[role=status]')?.textContent.includes('Discord sign-in failed')");
+        assert.ok(await evaluate(restricted + " && !location.hash"));
+        assert.equal(await signIn(env.OWNER_DISCORD_ID),"/");
+        await command("Page.navigate",{url:site + "/"});
+        await waitFor("document.querySelector('#admin')?.offsetWidth > 0");
+        assert.ok(await evaluate(restricted + " && " + layout));
+        env.NCAM_ACCESS_MODE = "public";
+        env.NCAM_VERSION = {id:crypto.randomUUID()};
+        await command("Page.navigate",{url:site + "/"});
+        await waitFor("document.querySelector('#login')?.disabled === false");
+        assert.ok(await evaluate("document.querySelector('#owner-testing').hidden && " + layout));
+        assert.equal(await signIn(ordinary),"/");
+        await command("Page.navigate",{url:site + "/"});
+        await waitFor("document.querySelector('#username')?.offsetWidth > 0");
+        assert.ok(await evaluate("document.querySelector('#admin').hidden && " + layout));
         await send("Target.closeTarget",{targetId});
-        console.log("PASS NCAM notice, closed and signed-out views, keyboard and contact retry",width);
+        console.log("PASS NCAM privacy, closed, restricted login/denial/owner and public login/registration",width);
     }
 } finally {
     close();

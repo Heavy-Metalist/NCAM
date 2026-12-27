@@ -18,6 +18,44 @@ below. No consent, acceptance or notice-view record is created by NCAM.
 | [Audit](worker.mjs) | Owner actions and self-deletion record only action and time for 30 days. Normal admitted API traffic removes expired data in batches of up to 32 rows per table. Contact reveals prune only expired counters. Physical deletion can lag, particularly during closure. |
 | [Privacy contact](public/privacy.js) | The button makes a credential-free same-origin request. The address is returned only on demand. Email sent by a visitor passes through mail providers outside NCAM. Neither the message nor the address is written to D1 by this feature. |
 
+## Temporary authentication data
+
+During owner-only testing, even a non-owner can start the Discord flow.
+The Worker consumes browser-bound state before the exchange, derives the
+verified identity and checks the owner before any session write. Denial
+creates no user or session and sends no candidate identity to D1. Temporary
+state and security counters still apply. The mode and Worker version tags
+stored with challenges and session digests force fresh sign-in after changes.
+The callback returns a clean 303 redirect and clears the flow cookie on
+success and failure. This limits further URL exposure after arrival. The
+original request still passes through Cloudflare with its OAuth parameters.
+
+## Provider observations and limits of evidence
+
+These observations were supplied by the operator from a production dashboard
+inspection. No live account inspection was performed as part of this PR.
+
+- Worker observability, application logs and traces were disabled. No
+  telemetry export destinations appeared in the inspected Worker settings.
+  Account-level Logpush showed a subscription prompt. Neither observation
+  proves the absence of all exports. Remote Tail Worker configuration was
+  inconclusive. See [logging checks](OPERATIONS.md#logging-controls-and-verification).
+- Separate Cloudflare HTTP records remained available. They showed the raw
+  source IP, country, timestamp, hostname, request method, path, status,
+  cache status, Ray ID and security action. D1 rate-limit hashing does
+  nothing to suppress those records.
+- A synthetic callback with fake code and state showed neither parameter in
+  the inspected record. The provider may still process or retain query data.
+  A 30-day search returned historical activity. The exact provider retention
+  period remains unconfirmed and is independent of NCAM's 30-day audit policy.
+- Cloudflare injected `NEL` and `Report-To` response headers. Browsers may
+  submit network reports. No per-Worker opt-out was identified on the current
+  workers.dev host. Wrangler's Worker logging settings do not disable these
+  headers or infrastructure HTTP records.
+- Discord processes authorization and sign-in under its own policies. Email
+  providers process correspondence outside NCAM. EU D1 jurisdiction applies
+  to database storage and says nothing about those providers or edge traffic.
+
 ## Decisions the operator must confirm
 
 Before enabling authentication, review the following with the responsible
@@ -32,7 +70,7 @@ This review makes no determination of legal compliance.
   Discord authorization does not establish a legal basis for all processing.
 - Confirm rights, complaint authority, response deadlines, proportionate
   verification for people without login access and any applicable special
-  requirements for younger users.
+  requirements for minors.
 - Verify the existing D1 resource's EU jurisdiction in Cloudflare. Establish
   actual processing locations, roles, subprocessors and applicable transfer
   arrangements for Cloudflare, Discord and email. Database jurisdiction

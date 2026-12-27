@@ -1,3 +1,4 @@
+import {accessPolicy} from "./access.mjs";
 import {modules} from "../ncam/modules.mjs";
 import {origin, check, Failure, jsonBody, exact, now, snowflake, limit, expiredLimits, cleanup} from "./security.mjs";
 import {identityContext} from "./identity.mjs";
@@ -39,7 +40,7 @@ async function privacyContact(request, env) {
     return Response.json({email});
 }
 
-async function route(request, env, url) {
+async function route(request, env, url, access) {
     const path = url.pathname;
     check(url.origin === origin, 404);
     check(request.url.length <= 2048, 414);
@@ -57,9 +58,11 @@ async function route(request, env, url) {
     check(post || callback || admin || moduleRoute || path === "/api/session",404);
     check(request.method === (post ? "POST" : "GET"),405);
     check(callback || path === "/api/admin/users" || !url.search);
+    const logout = path === "/api/logout";
+    check(access.mode !== "closed" || logout,503);
     check(snowflake(env.DISCORD_CLIENT_ID)
         && typeof env.DISCORD_CLIENT_SECRET === "string" && env.DISCORD_CLIENT_SECRET.trim()
-        && env.DB && (env.NCAM_OPEN === "true" || path === "/api/logout"),503);
+        && env.DB,503);
     if (post) sameOriginPost(request);
     const identity = await identityContext(env.IDENTITY_HMAC_SECRET,env.OWNER_DISCORD_ID);
     const time = now();
@@ -70,24 +73,31 @@ async function route(request, env, url) {
     await cleanup(env.DB,time);
     if (callback) {
         await identity.verify(env.DB);
-        return exchange(request,env,url,identity.derive);
+        return exchange(request,env,url,identity,access);
     }
     const body = post ? await jsonBody(request,1024) : null;
     if (path === signIn) {
         exact(body);
         await identity.verify(env.DB,true);
-        return start(env);
+        return start(env,access);
     }
-    const session = await authenticate(request,env.DB,identity);
+    const session = await authenticate(request,env.DB,identity,access,logout);
+    if (logout) {
+        exact(body);
+        return end(env.DB,identity.ownerKey,session,false);
+    }
     if (admin) {
         check(session.owner,403);
         return action ? administer(env.DB,identity.ownerKey,session,action,body)
             : list(env.DB,identity.ownerKey,url.searchParams);
     }
-    if (path === "/api/register") return register(env.DB,session,body);
-    if (path === "/api/logout" || path === "/api/delete") {
+    if (path === "/api/register") {
+        check(access.mode === "public",403);
+        return register(env.DB,session,body,access);
+    }
+    if (path === "/api/delete") {
         exact(body);
-        return end(env.DB,identity.ownerKey,session,path === "/api/delete");
+        return end(env.DB,identity.ownerKey,session,true);
     }
     const user = await account(env.DB,session);
     if (moduleRoute) {
@@ -105,15 +115,19 @@ async function route(request, env, url) {
 export default {
     async fetch(request, env) {
         const url = new URL(request.url);
+        const access = accessPolicy(env);
         let result;
         try {
-            result = await route(request,env,url);
+            result = await route(request,env,url,access);
         } catch (error) {
             const status = error instanceof Failure ? error.status : 503;
             result = url.origin === origin && url.pathname === callbackPath
                 ? finish() : Response.json({error:"Request unavailable"}, {status});
         }
         const response = new Response(result.body, result);
+        // The signed-out shell needs the testing label on a 401 as well.
+        if (url.origin === origin && url.pathname === "/api/session" && request.method === "GET")
+            response.headers.set("X-NCAM-Access-Mode",access.mode);
         if (url.pathname === contact && response.status === 429)
             response.headers.set("Retry-After","60");
         response.headers.set("Cache-Control","no-store");
