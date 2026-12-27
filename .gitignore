@@ -1,0 +1,3 @@
+# Local Xaero exports must stay outside the checkout.
+*_x*_z*.png
+*_x*_z*.zip

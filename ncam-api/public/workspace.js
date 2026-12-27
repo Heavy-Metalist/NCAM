@@ -176,7 +176,7 @@ if (document.body.dataset.workspace) {
 const descriptions = {
     ncme:"Compare commodity prices, explore trading trends and calculate trade values.",
     nctc:"Visit the Trading Company for a preview of the upcoming workspace.",
-    ncpa:"Explore the municipal map, inspect chunks and review territory boundaries."
+    ncpa:"Explore the municipal map, inspect chunks and check world coordinates."
 };
 
 // Iterate the route registry, never the order in which the user received grants.

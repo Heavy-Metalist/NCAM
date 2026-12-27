@@ -1,4 +1,5 @@
 // Test-only adapter. No Worker entry point imports this file.
+import {loadTerrain} from "./private-terrain.mjs";
 import {createServer} from "node:http";
 import {randomBytes} from "node:crypto";
 import {readFileSync} from "node:fs";
@@ -11,6 +12,14 @@ import {buildMarket} from "../build-market.mjs";
 import worker from "../worker.mjs";
 
 const temp = process.argv[2];
+let terrain;
+if (process.argv[3]) {
+    try { terrain = loadTerrain(process.argv[3]); }
+    catch (error) {
+        console.error("Terrain unavailable.",error.code ? "Check the external file path." : error.message);
+        process.exit(1);
+    }
+}
 const snapshot = readFileSync(join(temp,"data","market.json"));
 const market = buildMarket(join(temp,"market"));
 const localCookie = "ncam_preview_"+randomBytes(8).toString("hex");
@@ -50,6 +59,9 @@ const types = {webp:"image/webp",html:"text/html",css:"text/css",js:"text/javasc
 function asset(request) {
     // Only the Worker's exact asset allowlists can reach this binding.
     const path = new URL(request.url).pathname;
+    if (path === "/plots/terrain.png") return terrain
+        ? new Response(terrain,{headers:{"Content-Type":"image/png"}})
+        : new Response(null,{status:404});
     const name = path.endsWith("/") ? path+"index.html" : path === "/privacy" ? "/privacy.html" : path;
     const file = name.startsWith("/market/") ? join(market,name.slice(8)) : new URL("../public"+name,import.meta.url);
     let body = readFileSync(file);

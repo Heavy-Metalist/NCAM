@@ -4,3 +4,4 @@
 wrangler.toml
 node_modules/
 public/market/
+public/plots/*.png
