@@ -7,12 +7,11 @@ main { width:100%; margin:0 }
 .title strong { color:var(--gold); letter-spacing:1px }
 .badge,small { font-size:12px; color:var(--gold); font-weight:500 }
 .badge { margin-left:auto }
-.layout { display:grid; grid-template-columns:minmax(0,1fr) 248px; height:max(500px,calc(100dvh - var(--bar) - 42px)) }
+.layout { display:grid; grid-template-columns:minmax(0,1fr) 270px; height:max(500px,calc(100dvh - var(--bar) - 42px)) }
 section { position:relative; overflow:hidden; background:#183a4a }
-aside { background:#19222e; border-left:1px solid var(--line); display:flex; flex-direction:column; overflow:auto }
+aside { overflow:auto; background:#19222e; border-left:1px solid var(--line); display:flex; flex-direction:column; overflow:auto }
 aside > p { padding:0 15px; margin-top:auto }
 .card { border-bottom:1px solid var(--line) }
-.card + .card { order:-1 }
 canvas { position:absolute; width:100%; height:100%; touch-action:none; cursor:crosshair }
 canvas:focus-visible { outline:2px solid var(--gold); outline-offset:-3px }
 .zoom,.north,.scale,.coords { position:absolute; display:grid; gap:5px }
@@ -51,4 +50,28 @@ output { display:block; white-space:pre-line; color:#e5e7eb; font-size:14px }
   .coords { font-size:11px }
   .badge { font-size:11px }
   .title { padding:0 10px; gap:7px }
+}
+[hidden] { display:none !important }
+#tools { width:auto; font-size:14px; height:35px; padding:0 12px; color:var(--gold) }
+#menu,dialog { background:#19222e; color:#e5e7eb; border:1px solid #495769; border-radius:7px; box-shadow:0 14px 36px #05091080 }
+#menu { position:fixed; z-index:50; padding:5px; width:min(240px,95vw); max-height:90dvh; overflow:auto }
+#menu button { display:block; width:100%; text-align:left; border:0; background:none; padding:10px 12px }
+#menu button:enabled:is(:hover,:focus) { background:#29384a; color:var(--gold) }
+.danger,#error,#failure { color:#efa09b }
+button.primary { background:var(--gold); color:#101821; font-weight:600 }
+button.danger { border-color:#975557 }
+#actions > *, #clear { width:100%; margin-top:7px }
+#result, #summary { overflow-wrap:anywhere; margin:10px 0; white-space:pre-line }
+#result { display:block; color:#eef2f8; line-height:1.55 }
+#opacity { width:100%; margin:0 }
+#percent { margin-left:auto; color:var(--gold) }
+dialog { width:min(390px,94vw); padding:22px }
+dialog::backdrop { background:#070b13c9 }
+dialog input,select { width:100%; margin:0 0 10px; height:auto; background:#111720; color:inherit; font:inherit; border:1px solid #435368; padding:9px; border-radius:4px }
+dialog small { display:block }
+:focus-visible { outline:2px solid var(--gold); outline-offset:2px }
+@media(max-width:800px) {
+  aside { overflow:visible }
+  .title { font-size:12px }
+  .zoom button { min-height:39px }
 }

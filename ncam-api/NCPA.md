@@ -1,22 +1,64 @@
 # New Constance Plot Arrangement
 
-## Step 33.1 · Caeldun
+## Step 33.2 · New Constance Municipality, Tirwenn
 
-Open **Plot Arrangement** from the NCAM workspace. Drag to pan, use the
-wheel or +/− to zoom, and use the crosshair button to reset the camera.
-Tap a chunk to inspect it. With the canvas focused, use the arrow keys
-to move by one chunk and Enter to select the centre. Inspecting and
-drafting are separate modes. Switching modes clears the local selection.
+Open **Plot Arrangement**. The map uses Caeldun world coordinates. The export
+is a working extent and makes no claim about municipal jurisdiction.
 
-The NCAM Worker checks the session and the NCPA Viewer capability on
-every request for the document and its dependencies under `/plots/`.
-The owner and NCPA Editors can also start **Draft shape**. This checks
-`POST /api/modules/ncpa/edit-check` with the session CSRF token before
-enabling multi-selection. Tap again to remove a cell. All geometry is
-temporary browser memory. A revoked session cannot fetch fresh resources
-or reauthorize a draft. An already open canvas can still display and
-manipulate previously loaded terrain. There is no property write endpoint.
-Do not treat the browser or a successful earlier check as write authority.
+| Task | Mouse | Touch or keyboard |
+| --- | --- | --- |
+| Inspect | Left-click | Tap or use arrows and Enter on the map |
+| Move | Left-drag, wheel zoom | Drag in Inspect, use arrows, +/− and reset |
+| Open actions | Right-click | Tap a chunk then Tools, or Shift+F10 at the centre |
+| Draft | Right-drag across free chunks | Draft shape → Paint, or arrows and Enter to toggle |
+| Erase | Shift + right-drag | Erase, or Enter on a selected cell |
+| History | Undo and Redo | Ctrl+Z and Ctrl+Y |
+| Dismiss | Click outside a menu | Escape closes the menu or cancels a draft |
+
+Use menu arrows, Home, End and Enter to choose an action. Paint and Erase
+toggle off to resume panning. A continuous stroke is one operation, with
+up to 60 draft steps. Inspect or Cancel draft discards unsaved work.
+**Create property** saves the name, classification and absolute chunks.
+Select a saved parcel and open Tools to edit details or boundaries or to
+confirm deletion. Property fills default to 35%. Opacity affects only fills.
+Labels require a fully occupied rectangle and hide when they cannot fit.
+Inspection always shows the full name. Unclassified land is the absence of
+a property. Editors choose private land without assigning a resident.
+Occupancy is a separate field, initially false. No automatic reclassification
+or reclamation occurs. Landmarks include churches, parks, monuments and
+cultural sites. Use fictional names and no personal information in previews.
+
+### Storage, authorization and rollout
+
+The disposable SQLite preview applies both migrations at startup. Saved
+properties persist across reloads and users until the launcher stops.
+CI uses generated images and synthetic properties. Keep private maps and
+screenshots off GitHub.
+
+Review [0002_properties.sql](migrations/0002_properties.sql) after 0001.
+Rehearse on an isolated local database with the existing Wrangler setup:
+
+```sh
+wrangler d1 migrations apply ncam-db --local --config wrangler.example.toml
+```
+
+For a future separately approved release, verify a recovery point, apply the
+additive migration before the Worker, then verify read and write access with
+test roles. Roll back the Worker and assets together if necessary. Leave the
+new tables intact to preserve saved data. No production migration is part of
+this step.
+
+The Worker checks Viewer access on the assets and GET /api/ncpa/properties.
+POST requires the live Editor capability or owner access, same origin and
+CSRF. Only this endpoint accepts up to 64 KiB. No actor, resident, custom
+colour or client-submitted occupancy is stored. Names are 1–64 characters.
+World is server-selected. Each write rechecks the live session in SQL.
+A property has an opaque ID and an increasing revision. Updates and deletes
+require the exact revision. SQLite triggers maintain a unique world/X/Z
+occupancy index from the chunk pairs in the same statement. Overlap or a
+stale revision returns 409. Reload to review the latest state before retrying.
+Changes from another tab are visible after reload or the next successful save.
+Revoked clients cannot re-fetch or save. An open tab may still show old data.
 
 ## Settlers Atlas review
 
@@ -98,13 +140,10 @@ preserving holes, islands and concave corners.
    before relying on the map. Missing terrain leaves only grid and selection.
    Never add real exports or screenshots to Git, CI or public assets.
 
-Future implementation plan, with no schema changes in this phase:
+Future work outside this migration:
 
-1. Separate a versioned terrain provider and independently sourced territory
-   masks from municipal parcel records. Key each parcel by stable ID and
-   world, with display name, approved colour, category and revision. Store
-   membership by integer chunk coordinates. Enforce unique occupancy per
-   world and validate bounds, overlap and territory policy on the server.
+1. Keep any independently sourced territory masks separate from parcel records.
+   Validate future territory policies server-side before accepting changes.
 2. Reference assignments by stable internal member key, with the Minecraft
    username resolved for authorized readers. Keep dated assignment events
    and actor/reason metadata under an approved retention policy. Require a

@@ -383,6 +383,73 @@ try {
         for (const k of ["Enter","ArrowRight","Enter","ArrowRight","Enter","ArrowUp","Enter"])
             await key(k);
         assert.equal(await evaluate("document.querySelector('#result').textContent"),"4 chunks · 1024 blocks²");
+        await key("Enter");
+        assert.ok(await evaluate("document.querySelector('#result').textContent.startsWith('3 chunks')"));
+        const tap = selector => evaluate("document.querySelector('"+selector+"').click()");
+        const result = () => evaluate("document.querySelector('#result').textContent");
+        await tap("#cancel");
+        const right = (type,x,shift=false) => command("Input.dispatchMouseEvent",{
+            type,x:canvasLeft+x,y:270,button:"right",buttons:type==="mouseReleased" ? 0 : 2,
+            modifiers:shift ? 8 : 0,clickCount:1
+        });
+        await right("mousePressed",135);
+        await right("mouseReleased",135);
+        assert.ok(await evaluate("document.querySelector('#menu').innerText.includes('Start selection')"));
+        await command("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape"});
+        assert.ok(await evaluate("document.activeElement===document.querySelector('canvas')"));
+        const sweep = async shift => {
+            await right("mousePressed",120,shift);
+            await right("mouseMoved",230,shift);
+            await right("mouseReleased",120,shift);
+        };
+        await sweep(false);
+        const strokeResult = await result();
+        assert.ok(parseInt(strokeResult)>5);
+        await sweep(true);
+        assert.equal(await result(),"0 chunks · 0 blocks²");
+        for (const k of ["z","y","z"]) {
+            await command("Input.dispatchKeyEvent",{type:"keyDown",key:k,modifiers:2});
+            assert.equal(await result(),k==="y" ? "0 chunks · 0 blocks²" : strokeResult);
+        }
+        await tap("#cancel");
+        if (width===360) {
+            await command("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+            await tap("#draft");
+            await tap("#add");
+            for (const [type,x] of [["touchStart",120],["touchMove",200],["touchEnd",0]])
+                await command("Input.dispatchTouchEvent",{type,touchPoints:x ? [{x:canvasLeft+x,y:270}] : []});
+            await waitFor("parseInt(document.querySelector('#result').textContent)>5");
+            await tap("#cancel");
+            await command("Emulation.setTouchEmulationEnabled",{enabled:false});
+        }
+        await tap("#home");
+        await tap("#draft");
+        for (const k of ["Enter","ArrowRight","Enter","ArrowRight","Enter","ArrowUp","Enter","ArrowLeft","Enter","ArrowLeft","Enter","ArrowUp","Enter"])
+            await key(k);
+        await tap("#save");
+        const submit = async (name,kind) => {
+            await evaluate("document.querySelector('#name').value='"+name+"';document.querySelector('#kind').value='"+kind+"'");
+            await tap("#confirm");
+            await waitFor("document.querySelector('#result').textContent.startsWith('"+name+"')");
+        };
+        await submit("West Green","public");
+        const tool = async title => {
+            await tap("#tools");
+            await evaluate("Array.from(document.querySelectorAll('#menu button')).find(b=>b.textContent==='"+title+"').click()");
+        };
+        await tool("Rename property");
+        await submit("Civic Park","landmark");
+        await tool("Edit boundaries");
+        await key("ArrowUp");
+        await key("Enter");
+        await tap("#save");
+        await submit("Civic Park","landmark");
+        assert.ok((await result()).includes("8 chunks"));
+        await evaluate("document.querySelector('#opacity').value=70;document.querySelector('#opacity').dispatchEvent(new Event('input'))");
+        assert.equal(await evaluate("document.querySelector('#percent').textContent"),"70%");
+        for (let i=0;i<(width===360 ? 9 : 8);i++) await key("+");
+        await key("ArrowDown"); await key("ArrowDown");
+        await key("ArrowRight");
         if (process.env.PLOT_SCREENSHOTS) {
             await delay(350);
             const height = await evaluate("document.documentElement.scrollHeight");
@@ -390,10 +457,14 @@ try {
                 clip:{x:0,y:0,width,height,scale:1}});
             writeFileSync(new URL("../screenshots/plots-"+width+".png",import.meta.url),Buffer.from(data,"base64"));
         }
-        await key("Enter");
-        assert.ok(await evaluate("document.querySelector('#result').textContent.startsWith('3 chunks')"));
-        for (const id of ["terrain","grid","plus","minus","home","clear"])
-            await evaluate("document.querySelector('#"+id+"').click()");
+        await tool("Delete property");
+        await tap("#back");
+        assert.ok((await result()).includes("Civic Park"));
+        await tool("Delete property");
+        await tap("#confirm");
+        await waitFor("document.querySelector('#result').textContent==='No chunk selected' && !document.querySelector('dialog').open");
+        for (const id of ["terrain","grid","labels","selection","properties","plus","minus","home","clear"])
+            await tap("#"+id);
         assert.ok(await evaluate("!document.querySelector('input:checked') && document.querySelector('#clear').disabled"));
         await evaluate("document.querySelector('#bar a').click()");
         await waitFor("location.pathname === '/' && document.querySelectorAll('#modules button').length === 2");

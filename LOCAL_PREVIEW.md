@@ -45,9 +45,12 @@ private screenshots. [Terrain replacement and bounds](ncam-api/NCPA.md).
    collapse it on desktop or open it on mobile. Test the four charts, commodity table, trends
    and calculator. The engine builds a synthetic snapshot at startup.
    Refresh checks read that same snapshot until restart.
-3. In the sidebar open **Plot Arrangement** and select **Draft
-   shape**. Click adjacent chunks to form an L, then click one again to
-   remove it. Selections are temporary. Without a local export only the grid is shown.
+3. Open **Plot Arrangement**. Right-drag across free chunks, then Shift +
+   right-drag to erase. On touch choose **Draft shape** and **Paint** or
+   **Erase**. Use **Create property**, name it, choose a classification and
+   save. Reload, select the property and open **Tools** to edit or delete.
+   Saved properties survive account switches until you stop the launcher.
+   Without terrain the editor works on the grid. [Controls and migration](ncam-api/NCPA.md).
 4. Sign out and choose **EmberQuill** to see all three member cards.
    Choose **CopperFox** for Market and Plot only. Grant CopperFox Trading
    access as Owner, then sign in again to see the new middle card.

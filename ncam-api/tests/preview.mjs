@@ -1,3 +1,4 @@
+import {propertyPath,propertyLimit} from "../properties.mjs";
 // Test-only adapter. No Worker entry point imports this file.
 import {loadTerrain} from "./private-terrain.mjs";
 import {createServer} from "node:http";
@@ -129,7 +130,7 @@ const server = createServer(async (req,res) => {
             const chunks = [];
             let length = 0;
             for await (const chunk of req) {
-                if ((length += chunk.length)>1024) return reject(413);
+                if ((length += chunk.length)>(req.url === propertyPath ? propertyLimit : 1024)) return reject(413);
                 chunks.push(chunk);
             }
             body = Buffer.concat(chunks);

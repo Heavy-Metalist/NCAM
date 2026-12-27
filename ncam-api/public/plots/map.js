@@ -1,13 +1,18 @@
 import {workspace} from "/workspace.js";
 import {terrain as area} from "./terrain.js";
-import {fit,inside,chunk,locate,outline,size,zoom} from "./geometry.js";
+import {classification,kinds} from "./land.js";
+import {labels} from "./labels.js";
+import {stroke,fit,inside,chunk,locate,outline,size,zoom} from "./geometry.js";
 
 const $ = selector => document.querySelector(selector);
 const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
 const terrain = new Image();
 let loaded = false, autoFit = true;
-$(".badge").textContent = area.world;
+let selected = null, editor = false, editing = null, inspected = null, brush = null;
+let records = [], occupancy = new Map(), busy = false;
+const past = [], future = [];
+const menu = $("#menu"), dialog = $("dialog");
 const cells = new Set();
 let width,height,view,cursor,drag,csrf,drafting = false;
 let frame;
@@ -59,6 +64,16 @@ function draw() {
     if (loaded && $("#terrain").checked) {
         ctx.drawImage(terrain,x0,z0,x1-x0,z1-z0);
     }
+    if ($("#properties").checked) {
+        for (const property of records) {
+            const color = classification(property)[1];
+            ctx.fillStyle = color;
+            ctx.globalAlpha = $("#opacity").valueAsNumber/100;
+            for (const [x,z] of property.chunks) ctx.fillRect(x,z,1,1);
+            ctx.globalAlpha = 1;
+            border(property.edges,color,step);
+        }
+    }
     if ($("#grid").checked) {
         ctx.beginPath();
         for (let x=x0;x<=x1;x++) { ctx.moveTo(x,z0); ctx.lineTo(x,z1); }
@@ -67,16 +82,23 @@ function draw() {
         ctx.strokeStyle = "#d3e6ee3f";
         ctx.stroke();
     }
+    if (inspected && $("#properties").checked) {
+        ctx.setLineDash([3/step,7/step]);
+        border(inspected.edges,"#ffffff",step);
+        ctx.setLineDash([]);
+    }
+    if ($("#selection").checked && cells.size) {
+        ctx.fillStyle = "#ffc44977";
+        for (const key of cells) ctx.fillRect(...key.split(",").map(Number),1,1);
+        ctx.setLineDash([6/step,3/step]);
+        border(outline(cells),"#ffda78",step);
+        ctx.setLineDash([]);
+    }
     ctx.lineWidth = 2/step;
-    ctx.fillStyle = "#ffc44977";
-    for (const key of cells) ctx.fillRect(...key.split(",").map(Number),1,1);
-    ctx.beginPath();
-    for (const [x,z,u,v] of outline(cells)) { ctx.moveTo(x,z); ctx.lineTo(u,v); }
-    ctx.strokeStyle = "#ffe09b";
-    ctx.stroke();
     ctx.strokeStyle = "#fff";
     if (inside(area,cursor)) ctx.strokeRect(...chunk(cursor),1,1);
     ctx.restore();
+    if ($("#labels").checked) labels(ctx,records,left,top,step,width,height);
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -95,32 +117,256 @@ function pointer(x,y) {
     $("#chunk").textContent = "Chunk "+chunk(cursor).join(", ");
     redraw();
 }
-function select() {
-    if (!inside(area,cursor)) return;
-    const key = chunk(cursor).join();
-    if (!drafting) cells.clear();
-    if (!cells.delete(key)) cells.add(key);
-    $("#clear").disabled = !cells.size;
-    $("#result").textContent = !cells.size ? "No chunk selected" : drafting
-        ? cells.size+" chunk"+(cells.size === 1 ? "" : "s")+" · "+cells.size*size*size+" blocks²"
-        : "Chunk "+chunk(cursor).join(", ")+" · 256 blocks²";
+
+function border(edges,color,step) {
+    ctx.beginPath();
+    for (const [x,z,u,v] of edges) { ctx.moveTo(x,z); ctx.lineTo(u,v); }
+    ctx.lineWidth = 2/step;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+}
+
+function summary(count) {
+    return count+" chunk"+(count===1 ? "" : "s")+" · "+count*size*size+" blocks²";
+}
+
+function sync() {
+    $("#inspect").setAttribute("aria-pressed",String(!drafting));
+    $("#draft").setAttribute("aria-pressed",String(drafting));
+    $("#actions").hidden = !drafting;
+    $("#add").setAttribute("aria-pressed",String(brush==="add"));
+    $("#subtract").setAttribute("aria-pressed",String(brush==="subtract"));
+    $("#undo").disabled = !past.length;
+    $("#redo").disabled = !future.length;
+    $("#clear").disabled = !cells.size && !inspected && !selected;
+    $("#save").disabled = !cells.size;
+    $("#save").textContent = editing ? "Save boundaries" : "Create property";
+    $("#help").textContent = drafting
+        ? (editing ? editing.name+" · " : "")+(brush ? "Drag to "+(brush==="add" ? "paint" : "erase")+". Tap the tool again to pan."
+            : "Right-drag to paint. Hold Shift to erase. Use Paint or Erase on touch.")
+        : "Click to inspect. Drag to pan. Open Tools or right-click for actions.";
+    $("#result").textContent = drafting ? summary(cells.size) : inspected
+        ? [inspected.name,classification(inspected)[0],summary(inspected.chunks.length)].join("\n")
+        : selected ? "Chunk "+selected.join(", ")+" · 256 blocks²\nUnclassified / wilderness" : "No chunk selected";
     redraw();
+}
+function replaceCells(keys) {
+    cells.clear();
+    for (const key of keys) cells.add(key);
+}
+function reset() {
+    drafting = false;
+    brush = editing = inspected = selected = null;
+    past.length = future.length = 0;
+    cells.clear();
+    sync();
+}
+function inspect(key) {
+    selected = key.split(",").map(Number);
+    inspected = occupancy.get(key);
+    sync();
+}
+function begin(property=null,keys=[]) {
+    if (!editor || drafting || busy) return;
+    reset();
+    drafting = true;
+    editing = property;
+    replaceCells(property ? property.cells : keys);
+    $("#selection").checked = true;
+    sync();
+}
+function record(previous) {
+    if (previous.size === cells.size && [...previous].every(key=>cells.has(key))) return;
+    past.push(previous);
+    if (past.length>60) past.shift();
+    future.length = 0;
+    sync();
+}
+function historyStep(source,target) {
+    if (!source.length || drag) return;
+    target.push(new Set(cells));
+    replaceCells(source.pop());
+    sync();
+}
+function paint(from,to,erase) {
+    for (const key of stroke(from,to,area)) {
+        if (erase) cells.delete(key);
+        else if (!occupancy.has(key) || occupancy.get(key)===editing) cells.add(key);
+    }
+    redraw();
+}
+function single(point) {
+    if (!inside(area,point)) return;
+    const key = chunk(point).join();
+    if (!drafting) return inspect(key);
+    const previous = new Set(cells);
+    paint(point,point,brush==="subtract" || (!brush && cells.has(key)));
+    record(previous);
 }
 function clear() {
+    if (!drafting) return reset();
+    const previous = new Set(cells);
     cells.clear();
-    $("#result").textContent = "No chunk selected";
-    $("#clear").disabled = true;
+    record(previous);
+}
+
+const endpoint = "/api/ncpa/properties";
+async function request(path,body) {
+    const headers = {"X-NCAM-Request":"1","Content-Type":"application/json"};
+    if (body) headers["X-NCAM-CSRF"] = csrf;
+    const response = await fetch(path,{method:body ? "POST" : "GET",cache:"no-store",
+        mode:"same-origin",redirect:"error",headers,body:body && JSON.stringify(body)});
+    if (response.status===401 || response.status===403) location.replace("/");
+    if (!response.ok) throw Error(response.status===409
+        ? "Property changed or chunks overlap. Reload before editing again."
+        : response.status===400 ? "Check the name, classification and chunks." : "Property service unavailable.");
+    return response.json();
+}
+async function refresh() {
+    const list = await request(endpoint);
+    occupancy = new Map();
+    for (const p of list) {
+        p.cells = new Set();
+        let x=0,z=0;
+        for (const pair of p.chunks) {
+            p.cells.add(pair.join());
+            occupancy.set(pair.join(),p);
+            x+=pair[0]+0.5;
+            z+=pair[1]+0.5;
+        }
+        p.cx = x/p.chunks.length;
+        p.cz = z/p.chunks.length;
+        p.edges = outline(p.cells);
+    }
+    records = list;
     redraw();
 }
-function mode(enabled) {
-    if (drafting === enabled) return;
-    drafting = enabled;
-    $("#inspect").setAttribute("aria-pressed",String(!enabled));
-    $("#draft").setAttribute("aria-pressed",String(enabled));
-    $("#help").textContent = enabled ? "Tap chunks to add or remove them from this temporary shape."
-        : "Click a chunk to inspect it. Drag to pan the map.";
-    clear();
+
+for (const [kind,[title]] of Object.entries(kinds)) $("#kind").add(new Option(title,kind));
+$("#kind").onchange = () => {
+    $("#hint").textContent = $("#kind").value==="landmark" ? "Churches, parks, monuments and cultural sites." : "";
+};
+function form(property=null,action="create",focus="name") {
+    if (!editor || busy || dialog.open) return;
+    const deleting = action==="delete";
+    const chunks = drafting ? [...cells].map(key=>key.split(",").map(Number)) : property.chunks;
+    $("#failure").textContent = "";
+
+    $("#fields").hidden = deleting;
+    $("#name").disabled = deleting;
+    $("#name").value = property?.name || "";
+    $("#kind").value = property?.kind || "private";
+    $("#kind").onchange();
+    $("#heading").textContent = deleting ? "Delete property?" : property ? "Edit property" : "Create property";
+    $("#summary").textContent = deleting ? property.name+" · "+summary(chunks.length)+"\nThis permanently removes the property and releases its chunks." : summary(chunks.length);
+    $("#confirm").className = deleting ? "danger" : "primary";
+    $("#confirm").textContent = deleting ? "Delete property" : "Save";
+    $("form").onsubmit = async event => {
+        event.preventDefault();
+        if (busy) return;
+        if (!deleting && !$("#name").value.trim()) {
+            $("#failure").textContent = "Enter a property name.";
+            $("#name").focus();
+            return;
+        }
+        const body = {action};
+        if (property) Object.assign(body,{id:property.id,revision:property.revision});
+        if (!deleting) Object.assign(body,{name:$("#name").value.trim(),kind:$("#kind").value,chunks});
+        busy = $("#confirm").disabled = $("#back").disabled = true;
+        try {
+            const {id} = await request(endpoint,body);
+            dialog.close();
+            reset();
+            await refresh();
+            inspected = records.find(p=>p.id===id);
+            if (inspected) selected = inspected.chunks[0];
+            sync();
+        } catch (error) {
+            if (dialog.open) $("#failure").textContent = error.message;
+            else $("#error").textContent = "Saved. Reload the map to retrieve the latest properties.";
+        } finally {
+            busy = $("#confirm").disabled = $("#back").disabled = false;
+        }
+    };
+    dialog.showModal();
+    $(deleting ? "#back" : "#"+focus).focus();
 }
+$("#back").onclick = () => dialog.close();
+dialog.oncancel = event => { if (busy) event.preventDefault(); };
+
+let returnTo;
+function closeMenu() {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    $("#tools").setAttribute("aria-expanded","false");
+    returnTo.focus({preventScroll:true});
+}
+function tools(point,x,y,trigger) {
+    if (busy || !inside(area,point)) return;
+    const key = chunk(point).join(), property = occupancy.get(key);
+    returnTo = trigger;
+    menu.replaceChildren();
+    function item(title,task,disabled=false) {
+        const button = document.createElement("button");
+        button.setAttribute("role","menuitem");
+        button.textContent = title;
+        button.disabled = disabled;
+        button.onclick = () => { closeMenu(); task(); };
+        menu.append(button);
+    }
+    if (drafting) {
+        item(editing ? "Save boundaries" : "Create property from selection",()=>form(editing,editing ? "update" : "create"),!cells.size);
+        item("Clear selection",clear,!cells.size);
+        item("Undo",()=>historyStep(past,future),!past.length);
+        item("Redo",()=>historyStep(future,past),!future.length);
+        item("Cancel draft",reset);
+    } else if (property) {
+        if (editor) {
+            item("Rename property",()=>form(property,"update"));
+            item("Change plot type",()=>form(property,"update","kind"));
+            item("Edit boundaries",()=>begin(property));
+        }
+        item("Property details",()=>inspect(key));
+        if (editor) item("Delete property",()=>form(property,"delete"));
+    } else {
+        if (editor) {
+            item("Create property",()=>{begin(null,[key]); form();});
+            item("Start selection",()=>begin(null,[key]));
+        }
+        item("Inspect coordinates",()=>inspect(key));
+    }
+    menu.hidden = false;
+    $("#tools").setAttribute("aria-expanded","true");
+    menu.style.left = Math.max(4,Math.min(x,innerWidth-menu.offsetWidth-6))+"px";
+    menu.style.top = Math.max(4,Math.min(y,innerHeight-menu.offsetHeight-6))+"px";
+    menu.querySelector(":enabled").focus({preventScroll:true});
+}
+menu.onkeydown = event => {
+    const items = [...menu.querySelectorAll(":enabled")];
+    const index = items.indexOf(document.activeElement);
+    const next = {ArrowDown:index+1,ArrowUp:index-1,Home:0,End:items.length-1}[event.key];
+    if (event.key==="Tab") return closeMenu();
+    if (next===undefined) return;
+    event.preventDefault();
+    items[(next+items.length)%items.length].focus();
+};
+document.addEventListener("pointerdown",event=>{
+    if (!menu.contains(event.target) && event.target!==$("#tools")) closeMenu();
+});
+window.addEventListener("resize",closeMenu);
+document.addEventListener("keydown",event=>{
+    if (dialog.open) return;
+    if (event.key==="Escape") {
+        if (!menu.hidden) closeMenu();
+        else if (drafting) { drag=null; reset(); }
+    }
+    if (drafting && event.ctrlKey && ["z","y"].includes(event.key.toLowerCase())) {
+        event.preventDefault();
+        closeMenu();
+        $("#"+(event.key.toLowerCase()==="z" ? "undo" : "redo")).click();
+    }
+});
+
 function magnify(factor,x=0,y=0) {
     autoFit = false;
     view = zoom(view,x,y,factor,fit(area,width,height).scale);
@@ -130,18 +376,33 @@ function offset(event) {
     const rect = canvas.getBoundingClientRect();
     return [event.clientX-rect.left-width/2,event.clientY-rect.top-height/2];
 }
+canvas.oncontextmenu = event => event.preventDefault();
 canvas.onpointerdown = event => {
-    if (!event.isPrimary || event.button !== 0) return;
+    if (!event.isPrimary || ![0,2].includes(event.button) || busy || !view || drag) return;
+    canvas.focus({preventScroll:true});
     canvas.setPointerCapture(event.pointerId);
-    drag = {id:event.pointerId,start:offset(event),view};
+    const start = offset(event);
+    const right = event.button===2;
+    drag = {id:event.pointerId,start,view,right,last:locate(view,...start),
+        paint:editor && (right || !!brush),erase:right ? event.shiftKey : brush==="subtract"};
 };
 canvas.onpointermove = event => {
-    if (!event.isPrimary) return;
+    if (!event.isPrimary || !view) return;
     const [x,y] = offset(event);
     if (drag?.id === event.pointerId) {
         const dx = drag.start[0]-x, dy = drag.start[1]-y;
-        if (Math.hypot(dx,dy)>4) drag.moved = true;
-        if (drag.moved) {
+        if (!drag.moved && Math.hypot(dx,dy)>4) {
+            drag.moved = true;
+            if (drag.paint) {
+                begin();
+                drag.before = new Set(cells);
+            }
+        }
+        if (drag.moved && drag.paint) {
+            const point = locate(view,x,y);
+            paint(drag.last,point,drag.erase);
+            drag.last = point;
+        } else if (drag.moved && !drag.right) {
             autoFit = false;
             view = {...drag.view,...locate(drag.view,dx,dy)};
         }
@@ -151,58 +412,82 @@ canvas.onpointermove = event => {
 canvas.onpointerup = event => {
     if (drag?.id !== event.pointerId) return;
     canvas.onpointermove(event);
-    if (!drag.moved) select();
+    const gesture = drag;
     drag = null;
+    if (gesture.before) record(gesture.before);
+    else if (!gesture.moved) {
+        if (gesture.right) tools(cursor,event.clientX,event.clientY,canvas);
+        else if (brush) single(cursor);
+        else if (inside(area,cursor)) {
+            if (drafting) {
+                const p = occupancy.get(chunk(cursor).join());
+                $("#help").textContent = p ? p.name+" · "+classification(p)[0]+" · "+summary(p.chunks.length) : "Unclassified / wilderness";
+            } else single(cursor);
+        }
+    }
 };
-canvas.onlostpointercapture = event => { if (drag?.id === event.pointerId) drag = null; };
+canvas.onlostpointercapture = event => {
+    if (drag?.id !== event.pointerId) return;
+    if (drag.before) replaceCells(drag.before);
+    drag = null;
+    sync();
+};
 canvas.onwheel = event => {
     event.preventDefault();
-    magnify(event.deltaY < 0 ? 1.25 : 0.8,...offset(event));
+    if (view && !drag) magnify(event.deltaY < 0 ? 1.25 : 0.8,...offset(event));
 };
 canvas.onkeydown = event => {
+    if (!view || drag) return;
     const delta = {ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[event.key];
     if (delta) {
         autoFit = false;
         view.x += delta[0]*size;
         view.z += delta[1]*size;
         pointer(0,0);
-    } else if (event.key === "Enter") { pointer(0,0); select(); }
-    else if (["+","=","-"].includes(event.key)) magnify(event.key === "-" ? 0.8 : 1.25);
+    } else if (event.key === "Enter") { pointer(0,0); single(cursor); }
+    else if (event.key==="ContextMenu" || (event.shiftKey && event.key==="F10")) {
+        const rect = canvas.getBoundingClientRect();
+        tools(view,rect.left+width/2,rect.top+height/2,canvas);
+    } else if (["+","=","-"].includes(event.key)) magnify(event.key === "-" ? 0.8 : 1.25);
     else return;
     event.preventDefault();
+};
+$("#tools").onclick = event => {
+    if (!menu.hidden) return closeMenu();
+    if (!view) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const point = selected && !drafting ? {x:selected[0]*size,z:selected[1]*size} : view;
+    tools(point,rect.left,rect.bottom+4,event.currentTarget);
 };
 $("#plus").onclick = () => magnify(1.25);
 $("#minus").onclick = () => magnify(0.8);
 $("#home").onclick = centre;
 $("#clear").onclick = clear;
-$("#inspect").onclick = () => mode(false);
-for (const input of document.querySelectorAll("input")) input.onchange = redraw;
+$("#inspect").onclick = $("#cancel").onclick = reset;
+$("#draft").onclick = () => begin();
+$("#save").onclick = () => form(editing,editing ? "update" : "create");
+$("#undo").onclick = () => historyStep(past,future);
+$("#redo").onclick = () => historyStep(future,past);
+for (const tool of ["add","subtract"]) $("#"+tool).onclick = () => {
+    brush = brush===tool ? null : tool;
+    sync();
+};
+for (const input of document.querySelectorAll("aside input")) input.oninput = () => {
+    $("#percent").textContent = $("#opacity").value+"%";
+    redraw();
+};
 
-async function access(edit=false) {
-    const headers = {"X-NCAM-Request":"1","Content-Type":"application/json"};
-    if (edit) headers["X-NCAM-CSRF"] = csrf;
-    const response = await fetch(edit ? "/api/modules/ncpa/edit-check" : "/api/session",{
-        method:edit ? "POST" : "GET",cache:"no-store",mode:"same-origin",redirect:"error",headers,
-        body:edit ? JSON.stringify({module:"ncpa"}) : undefined
-    });
-    if (!response.ok) throw Error();
-    return response.json();
-}
-function denied() {
-    location.replace("/");
-}
-access().then(session => {
+async function initialize() {
+    const session = await request("/api/session");
     const grant = session.modules.find(m => m.id === "ncpa");
-    if (!grant) return denied();
+    if (!grant) return location.replace("/");
     workspace(session);
     csrf = session.csrf;
     $("#role").textContent = grant.level;
-    $("#draft").hidden = grant.level !== "Editor";
-}).catch(denied);
-$("#draft").onclick = async () => {
-    try {
-        await access(true);
-        mode(true);
-    } catch { denied(); }
-};
+    await refresh();
+    editor = grant.level==="Editor";
+    $("#draft").hidden = !editor;
+    sync();
+}
+initialize().catch(()=>{ $("#error").textContent="Unable to load properties. Reload to try again."; });
 window.onpageshow = event => { if (event.persisted) location.reload(); };

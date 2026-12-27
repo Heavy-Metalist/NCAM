@@ -45,3 +45,24 @@ test("Caeldun corners and half-open edges at desktop and mobile fit scales",() =
         assert.equal(outline(new Set(["-164,878","-163,878","-163,879"])).length,8);
     }
 });
+
+import {stroke} from "../public/plots/geometry.js";
+import {anchor} from "../public/plots/labels.js";
+import {classification} from "../public/plots/land.js";
+
+test("strokes cross every intervening cell, including narrow diagonal crossings",()=>{
+    const a = {x:-2623,z:14049}, b={x:-1809,z:14049};
+    assert.equal(stroke(a,b,terrain).size,51);
+    assert.deepEqual(stroke(a,b,terrain),stroke(b,a,terrain));
+    assert.deepEqual([...stroke(a,{x:-2591,z:14066},terrain)],["-164,878","-163,878","-163,879","-162,879"]);
+    assert.equal(stroke({x:-3000,z:14049},a,terrain).size,1);
+});
+
+test("label rectangles fit entirely within concave, hollow and disconnected terrain",()=>{
+    const chunks = [[0,0],[1,0],[2,0],[0,1],[2,1],[0,2],[1,2],[2,2],[9,9]];
+    const p = {chunks,cells:new Set(chunks.map(c=>c.join())),cx:1.5,cz:1.5};
+    assert.equal(anchor(p,2,2),null);
+    assert.deepEqual(anchor(p,3,1),[1.5,0.5]);
+    assert.deepEqual(classification({kind:"private",occupied:true}),["Private, occupied","#BF6666"]);
+    assert.deepEqual(classification({kind:"private",occupied:false}),["Private, unoccupied","#D99A4E"]);
+});
