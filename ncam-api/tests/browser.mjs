@@ -81,6 +81,8 @@ try {
             }
             throw new Error("Failed at " + width + "px: " + expression);
         }
+        const checkLogo = size => waitFor(`document.querySelector('header img')?.naturalWidth > 0 &&
+            document.querySelector('header img').width === ${size}`);
         await command("Emulation.setDeviceMetricsOverride",{width,height:800,deviceScaleFactor:1,mobile:width<600});
         env.NCAM_ACCESS_MODE = "closed";
         env.NCAM_VERSION = {id:crypto.randomUUID()};
@@ -89,6 +91,7 @@ try {
         const before = reveals;
         await command("Page.navigate",{url:site + "/"});
         await waitFor("document.querySelector('#welcome')?.hidden === false");
+        await checkLogo(72);
         assert.ok(await evaluate(`document.querySelector('#login').disabled &&
             getComputedStyle(document.querySelector('.privacy-link')).fontSize === '12px' &&
             document.querySelector('.privacy-link').getBoundingClientRect().top >
@@ -98,10 +101,12 @@ try {
         for (const type of ["keyDown","keyUp"])
             await command("Input.dispatchKeyEvent",{type,key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
         await waitFor("location.pathname === '/privacy' && document.querySelector('#reveal')?.disabled === false");
+        await checkLogo(60);
         assert.equal(reveals,before);
         assert.ok(await evaluate("!document.querySelector('a[href^=mailto]') && document.documentElement.scrollWidth <= innerWidth"));
         await evaluate("document.querySelector('#reveal').click()");
         await waitFor("document.querySelector('#contact').textContent.includes('unavailable') && !document.querySelector('#reveal').disabled");
+        await checkLogo(60);
         env.PRIVACY_CONTACT_EMAIL = email;
         await evaluate("document.querySelector('#reveal').click(); document.querySelector('#reveal').click()");
         await waitFor("document.activeElement.href === 'mailto:" + email + "'");
@@ -111,6 +116,7 @@ try {
         env.NCAM_VERSION = {id:crypto.randomUUID()};
         await evaluate("document.querySelector('.back').click()");
         await waitFor("document.querySelector('#login')?.disabled === false && document.querySelector('.privacy-link').offsetWidth > 0");
+        await checkLogo(72);
         const layout = `document.documentElement.scrollWidth <= innerWidth &&
             document.querySelector('.privacy-link').offsetWidth > 0`;
         const restricted = `document.querySelector('#owner-testing')?.offsetWidth > 0 &&
@@ -127,15 +133,18 @@ try {
         assert.equal(await signIn(env.OWNER_DISCORD_ID),"/");
         await command("Page.navigate",{url:site + "/"});
         await waitFor("document.querySelector('#admin')?.offsetWidth > 0");
+        await checkLogo(60);
         assert.ok(await evaluate(restricted + " && " + layout));
         env.NCAM_ACCESS_MODE = "public";
         env.NCAM_VERSION = {id:crypto.randomUUID()};
         await command("Page.navigate",{url:site + "/"});
         await waitFor("document.querySelector('#login')?.disabled === false");
+        await checkLogo(72);
         assert.ok(await evaluate("document.querySelector('#owner-testing').hidden && " + layout));
         assert.equal(await signIn(ordinary),"/");
         await command("Page.navigate",{url:site + "/"});
         await waitFor("document.querySelector('#username')?.offsetWidth > 0");
+        await checkLogo(60);
         assert.ok(await evaluate("document.querySelector('#admin').hidden && " + layout));
         await send("Target.closeTarget",{targetId});
         console.log("PASS NCAM privacy, closed, restricted login/denial/owner and public login/registration",width);
