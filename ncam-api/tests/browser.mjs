@@ -86,7 +86,7 @@ const server = createServer(async (req,res) => {
         reveals++;
         assert.ok(!headers.has("cookie") && !headers.has("x-ncam-csrf"));
     }
-    if (sessionCookie && (req.url.startsWith("/api/") || req.url.startsWith("/market/")) && req.url !== "/api/privacy/contact")
+    if (sessionCookie && (req.url.startsWith("/api/") || req.url.startsWith("/market/") || req.url.startsWith("/plots/")) && req.url !== "/api/privacy/contact")
         headers.set("Cookie",sessionCookie);
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -251,11 +251,48 @@ try {
         assert.ok(await evaluate("document.querySelector('#calculator-total').textContent === formatNumber(19835 / 1568 * 128,4) + ' GN'"));
         await evaluate("document.querySelector('.workspace-return').click()");
         await waitFor("location.pathname === '/' && document.querySelectorAll('#modules button').length === 2");
+        await evaluate("document.querySelector('#modules button:last-child').click()");
+        await waitFor("document.querySelector('#role')?.textContent === 'Editor'");
+        await waitFor("document.querySelector('canvas').getContext('2d').getImageData(0,0,100,100).data.some(v=>v>0)");
+        assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
+        const mouse = (type,x) => command("Input.dispatchMouseEvent",{
+            type,x,y:260,button:"left",buttons:type === "mouseReleased" ? 0 : 1,clickCount:1
+        });
+        await mouse("mousePressed",120);
+        const start = await evaluate("document.querySelector('#block').textContent");
+        await mouse("mouseMoved",185);
+        await mouse("mouseReleased",185);
+        assert.ok(await evaluate("document.querySelector('#clear').disabled"));
+        await mouse("mousePressed",120);
+        await mouse("mouseReleased",120);
+        assert.notEqual(await evaluate("document.querySelector('#block').textContent"),start);
+        assert.ok(await evaluate("document.querySelector('#result').textContent.startsWith('Chunk ')"));
+        await evaluate("document.querySelector('#home').click()");
+        await evaluate("document.querySelector('#draft').click()");
+        await waitFor("document.querySelector('#draft').getAttribute('aria-pressed') === 'true'");
+        const key = async key => evaluate("document.querySelector('canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'"+key+"'}))");
+        for (const k of ["Enter","ArrowRight","Enter","ArrowRight","Enter","ArrowUp","Enter"])
+            await key(k);
+        assert.equal(await evaluate("document.querySelector('#result').textContent"),"4 chunks · 1024 blocks²");
+        if (process.env.PLOT_SCREENSHOTS) {
+            await delay(350);
+            const height = await evaluate("document.documentElement.scrollHeight");
+            const {data} = await command("Page.captureScreenshot",{format:"png",captureBeyondViewport:true,
+                clip:{x:0,y:0,width,height,scale:1}});
+            writeFileSync(new URL("../screenshots/plots-"+width+".png",import.meta.url),Buffer.from(data,"base64"));
+        }
+        await key("Enter");
+        assert.ok(await evaluate("document.querySelector('#result').textContent.startsWith('3 chunks')"));
+        for (const id of ["territory","grid","zones","plus","minus","home","clear"])
+            await evaluate("document.querySelector('#"+id+"').click()");
+        assert.ok(await evaluate("!document.querySelector('input:checked') && document.querySelector('#clear').disabled"));
+        await evaluate("document.querySelector('a[href] + a').click()");
+        await waitFor("location.pathname === '/' && document.querySelectorAll('#modules button').length === 2");
         env.DB.sql.prepare("DELETE FROM users WHERE id=?").run(id);
         await evaluate("document.querySelector('#modules button').click()");
         await waitFor("document.querySelector('#welcome')?.hidden === false && !document.querySelector('#modules button')");
         await send("Target.closeTarget",{targetId});
-        console.log("PASS NCAM privacy, closed, restricted login/denial/owner and public login/registration and NCME",width);
+        console.log("PASS NCAM privacy, closed, restricted login/denial/owner and public login/registration, NCME and NCPA",width);
     }
 } finally {
     close();

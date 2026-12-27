@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plot Arrangement · NCAM</title>
+  <link rel="icon" href="/matrix.svg">
+  <link rel="stylesheet" href="map.css">
+  <script type="module" src="map.js"></script>
+</head>
+<body>
+  <header><a href="/"><img src="/matrix.svg" alt="" width="44"> NCAM</a><a href="/">← Workspace</a></header>
+  <main>
+    <div class="title"><h1>Plot Arrangement</h1><span class="badge">Synthetic map</span></div>
+    <div class="layout">
+      <section aria-label="Municipal map">
+        <canvas tabindex="0" aria-label="Map. Arrow keys move one chunk, plus and minus zoom, Enter selects the centre."></canvas>
+        <div class="zoom">
+          <button id="plus" aria-label="Zoom in">+</button>
+          <button id="minus" aria-label="Zoom out">−</button>
+          <button id="home" aria-label="Reset view" title="Reset view">⌖</button>
+        </div>
+        <div class="north" aria-label="North">N<svg width="20" height="24" viewBox="0 0 20 24" aria-hidden="true"><path fill="#d9b76e" d="M10 1 1 23 10 17Z"/><path fill="#fff" d="M10 1 19 23 10 17Z"/></svg></div>
+        <div class="scale">16 blocks</div>
+        <div class="coords"><span id="block"></span><span id="chunk"></span></div>
+      </section>
+      <aside>
+        <div class="card">
+          <h2>Map layers</h2>
+          <label><i class="boundary"></i>Territory<input id="territory" type="checkbox" checked></label>
+          <label><i class="zone"></i>Municipal zones<input id="zones" type="checkbox" checked></label>
+          <label><i class="grid"></i>Chunk grid<input id="grid" type="checkbox" checked></label>
+        </div>
+        <div class="card">
+          <h2>Selection <small id="role"></small></h2>
+          <div class="modes"><button id="inspect" aria-pressed="true">Inspect</button><button id="draft" aria-pressed="false" hidden>Draft shape</button></div>
+          <p id="help">Click a chunk to inspect it. Drag to pan the map.</p>
+          <output id="result">No chunk selected</output>
+          <button id="clear" disabled>Clear selection</button>
+          <p id="error" role="alert"></p>
+        </div>
+      </aside>
+    </div>
+    <p>Illustrative terrain and boundaries only. Selections stay in this tab and are never saved.</p>
+  </main>
+</body>
+</html>

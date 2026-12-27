@@ -838,3 +838,43 @@ test("NCME polling preserves idle expiry, bounds downloads and rejects upstream 
         assert.equal((await call(path,admin)).status,503);
     }
 });
+
+test("NCPA routes require their own grant and draft checks require Editor", async () => {
+    let reads = 0;
+    env.ASSETS = {fetch(request) {
+        assert.equal(request.headers.get("cookie"),null);
+        reads++;
+        return new Response("fixture");
+    }};
+    const paths = ["/plots/","/plots/map.css","/plots/map.js","/plots/geometry.js","/plots/terrain.svg"];
+    async function verify(session,status) {
+        const before = reads;
+        for (const path of paths) {
+            const response = await call(path,session);
+            assert.equal(response.status,status,path);
+            assert.equal(response.headers.get("cache-control"),"no-store");
+        }
+        assert.equal(reads-before,status === 200 ? paths.length : 0);
+    }
+    const edit = session => call("/api/modules/ncpa/edit-check",session,{module:"ncpa"});
+    await verify({},401);
+    await verify(await join(),403);
+    const admin = await login(owner);
+    await verify(admin,200);
+    await mutate(admin,"approve",await first(admin));
+    await grant(admin,"Editor");
+    await verify(await login(),403);
+    for (const level of ["Viewer","Editor"]) {
+        await mutate(admin,"permission",await first(admin),{module:"ncpa",level});
+        const member = await login();
+        await verify(member,200);
+        assert.equal((await edit(member)).status,level === "Editor" ? 200 : 403);
+        assert.equal((await edit({...member,csrf:""})).status,403);
+        assert.equal((await call("/plots/",member,{})).status,405);
+        await mutate(admin,"permission",await first(admin),{module:"ncpa",level:"No access"});
+        await verify(member,401);
+        assert.equal((await edit(member)).status,401);
+    }
+    env.NCAM_ACCESS_MODE = "closed";
+    await verify(admin,503);
+});
