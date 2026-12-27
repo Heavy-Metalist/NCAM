@@ -35,6 +35,9 @@ test("local preview isolates cookies, fixtures, role checks and login origin",{t
         return response.headers.get("set-cookie").split(";")[0];
     };
     assert.match(await (await get("")).text(),/Connect locally/);
+    const logo = await get("nctc-logo.webp");
+    assert.equal(logo.headers.get("content-type"),"image/webp");
+    assert.equal(Buffer.from(await logo.arrayBuffer()).toString("ascii",8,12),"WEBP");
     assert.equal((await get("auth/discord/start")).status,403);
     assert.equal((await login("0","https://example.invalid")).status,403);
     assert.equal((await login("99")).status,400);

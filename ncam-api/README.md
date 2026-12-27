@@ -248,6 +248,11 @@ starts closed. Sign out from any module. Use the NCAM breadcrumb to return
 to the account page. The shell uses full same-origin navigation, so leaving
 a module discards temporary drafts and unsaved controls.
 
+Member cards follow NCME, NCTC, NCPA order and show only granted modules.
+The top-right member menu includes status, sign-out and confirmed self-deletion.
+See the [desktop](screenshots/member-1280.png) and [mobile](screenshots/member-360.png)
+screens. The operator-supplied NCTC emblem is served locally as lossless WebP.
+
 Trading Centre at `/trading/` requires NCTC Viewer or Editor access and
 shows only the [Coming Soon page](screenshots/trading-1280.png). No
 monitoring, shop data or financial operations are connected.

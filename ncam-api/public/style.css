@@ -118,3 +118,28 @@ a:focus-visible,button:focus-visible { outline:2px solid #d9b76e; outline-offset
     .console .permissions select { padding:7px 1px; font-size:12px }
     .console .actions button { padding:7px 5px }
 }
+
+/* Member landing page */
+body.member-home main { width:min(92%,1150px); text-align:left; padding:clamp(28px,6vh,64px) 0 }
+body.member-home #account h1 { margin:0; max-width:none; font-size:clamp(22px,3vw,30px); letter-spacing:-.5px; overflow-wrap:anywhere }
+#greeting { color:#b3c1d2; font-size:15px; line-height:1.6; margin:10px 0 28px; max-width:66ch }
+.member-home footer,#modules:empty { display:none }
+.member-home #modules { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; align-items:stretch }
+.member-home #modules button { padding:20px; display:flex; flex-direction:column; text-align:left; gap:11px; font:14px/1.5 system-ui; color:#b3c1d2; min-height:270px; border-top:2px solid #a68d58 }
+.member-home #modules button:hover { background:#202c3a; border-color:#d9b76e }
+#modules button > span:first-child,#modules button > span:last-child { display:flex; align-items:center; width:100%; gap:10px; color:#d9b76e }
+#modules button svg { stroke:currentColor; stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round; fill:none }
+#modules button > span:first-child svg { width:56px; height:56px; padding:10px; background:#d9b76e10; border-radius:4px }
+#modules b { font-size:15px; letter-spacing:1.4px }
+#modules small { margin-left:auto; color:#bdcbe0; border:1px solid #405065; padding:2px 6px; border-radius:4px }
+#modules button strong { min-height:2.7em; color:#edf1f6; font-size:17px; line-height:1.35; font-weight:600; margin-top:5px }
+#modules button > span:last-child { margin-top:auto; padding-top:14px; border-top:1px solid #344151; justify-content:space-between; font-weight:600; font-size:13px }
+#modules button > span:last-child svg { width:18px }
+.member-home .privacy-link { margin:22px auto 0 }
+@media(max-width:1110px) { .member-home #modules { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+@media(max-width:580px) {
+    .member-home #modules { grid-template-columns:1fr; gap:12px }
+    .member-home #modules button { padding:16px; gap:8px; min-height:228px }
+    #modules button strong { min-height:0 }
+    #greeting { margin-bottom:20px }
+}

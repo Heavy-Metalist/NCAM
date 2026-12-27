@@ -33,7 +33,11 @@ changes. A Node SQLite experimental warning on some releases is expected.
 3. In the sidebar open **Plot Arrangement** and select **Draft
    shape**. Click adjacent chunks to form an L, then click one again to
    remove it. The map and temporary selection are synthetic.
-4. Sign out to switch accounts. Use a private browser window with the same
+4. Sign out and choose **EmberQuill** to see all three member cards.
+   Choose **CopperFox** for Market and Plot only. Grant CopperFox Trading
+   access as Owner, then sign in again to see the new middle card.
+5. Members can open the account dropdown using their username in the upper
+   right. Press Escape to close it. Sign out to switch accounts. Use a private browser window with the same
    local URL to test a different user alongside the owner. Grant changes
    invalidate the affected member's session. Sign in again to see updates.
 

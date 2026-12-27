@@ -11,7 +11,7 @@ import {authenticate, account, authorize, summary, register, administer, list, e
 const callbackPath = "/auth/discord/callback";
 const gate = "/auth/owner/gate";
 const signIn = "/auth/discord/start";
-const files = ["/workspace.js","/workspace.css","/","/app.js","/style.css","/matrix.svg","/privacy","/privacy.js"];
+const files = ["/nctc-logo.webp","/workspace.js","/workspace.css","/","/app.js","/style.css","/matrix.svg","/privacy","/privacy.js"];
 const plotFiles = new Set(["/plots/","/plots/map.css","/plots/map.js","/plots/geometry.js","/plots/terrain.svg"]);
 const contact = "/api/privacy/contact";
 const mutations = [gate,signIn,"/api/register","/api/logout","/api/delete"];

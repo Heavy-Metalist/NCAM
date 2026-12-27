@@ -10,8 +10,8 @@ body.workspace.compact { --rail:64px }
 #rail { bottom:0; left:0; width:var(--rail); border-right:1px solid #303d4e; flex-direction:column; padding:0 10px 10px; overflow:auto }
 #bar { height:var(--bar); left:var(--rail); right:0; border-bottom:1px solid #303d4e; align-items:center; gap:12px; padding:0 12px; color:#e5e7eb }
 #shell #bar a { color:#94a3b8; padding:0; font-size:13px }
-#bar strong { font-weight:600 }
-#bar strong:before { content:"/"; color:#66768b; margin-right:12px }
+#bar > strong { font-weight:600 }
+#bar > strong:before { content:"/"; color:#66768b; margin-right:12px }
 #shell #identity { height:var(--bar); flex:none; color:#d9b76e; letter-spacing:3px; font-size:19px; padding:0 5px; gap:9px }
 #identity img { width:41px; height:41px }
 #rail nav { display:flex; flex-flow:column nowrap; align-items:stretch; justify-content:start; margin:16px 0; gap:5px }
@@ -38,8 +38,9 @@ body.workspace.compact { --rail:64px }
 
 /* Trading Centre */
 .trading main { min-height:calc(100dvh - var(--bar)); display:grid; align-content:center; justify-items:center; text-align:center; padding:24px; box-sizing:border-box }
-.trading main svg { width:min(340px,88%); stroke:#405066; stroke-width:1.5; fill:none; margin-bottom:16px }
-.trading main svg g { stroke:#d9b76e; fill:#19222e }
+.nctc-logo { object-fit:contain; flex:none; border-radius:4px }
+#rail .nctc-logo { margin:-4px }
+.trading main .nctc-logo { margin-bottom:22px }
 .trading main strong { color:#d9b76e; letter-spacing:4px }
 .trading h1 { font-size:clamp(20px,3vw,26px); margin:8px 0 }
 .trading p { color:#bdcadb; margin:0 0 28px }
@@ -70,5 +71,23 @@ body.workspace.compact { --rail:64px }
 @media(max-width:800px) {
     #shell #bar a::before { content:""; width:30px; height:30px; background:url("/matrix.svg") center/contain no-repeat }
     #shell #bar a { gap:5px }
-    #bar strong { font-size:13px }
+    #bar > strong { font-size:13px }
+}
+
+/* Member account disclosure */
+#member-account { position:relative; margin-left:auto; min-width:0 }
+#shell #member-account > button { padding:7px; gap:8px; max-width:100% }
+#member-account > button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#member-account > button svg:first-child { color:#d9b76e }
+#member-account > button svg:last-child { width:15px; color:#aabbd0 }
+#member-account > button[aria-expanded=true] svg:last-child { transform:rotate(180deg) }
+#account-options { position:absolute; right:0; top:calc(100% + 6px); width:230px; padding:14px 8px 8px; background:#19222e; border:1px solid #3a495b; border-radius:6px; box-shadow:0 12px 28px #0005 }
+#account-options strong,#account-options small { display:block; margin:0 10px 4px; color:#e5e7eb; font:600 14px/1.5 system-ui; letter-spacing:normal }
+#account-options small { color:#aabbd0; font-size:12px; font-weight:400; margin-bottom:10px }
+#shell #account-options button { width:100%; padding:10px }
+#shell #account-options #erase { color:#efa5a7; border-top:1px solid #394859; border-radius:0; margin-top:5px }
+#account-options [role=alert] { color:#efa5a7 }
+@media(max-width:600px) {
+    #bar:has(#member-account) > strong { display:none }
+    #shell #member-account > button { gap:4px; padding:6px 3px }
 }

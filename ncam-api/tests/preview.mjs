@@ -48,7 +48,7 @@ globalThis.fetch = async (url,options) => {
     throw Error("Offline preview");
 };
 
-const types = {html:"text/html",css:"text/css",js:"text/javascript",svg:"image/svg+xml",png:"image/png"};
+const types = {webp:"image/webp",html:"text/html",css:"text/css",js:"text/javascript",svg:"image/svg+xml",png:"image/png"};
 function asset(request) {
     // Only the Worker's exact asset allowlists can reach this binding.
     const path = new URL(request.url).pathname;
@@ -65,7 +65,7 @@ function asset(request) {
     }
     if (path === "/workspace.css") {
         body += `
-#profile small::after { content:" · Local preview"; color:#d9b76e }
+#profile small::after,#account-options small::after { content:" · Local preview"; color:#d9b76e }
 `;
     }
     if (path === "/app.js") {
