@@ -100,7 +100,7 @@ try {
     await click("canvas");
     await wait("document.querySelector('#result').textContent.includes('Preview House')");
     await click("#tools");
-    assert.ok(await evaluate("document.querySelector('#draft').hidden && document.querySelector('#menu').innerText==='Property details'"));
+    assert.ok(await evaluate("document.querySelector('#draft').hidden && document.querySelector('#menu').innerText.includes('Property details') && !document.querySelector('#menu').innerText.includes('Manage residents')"));
     console.log("PASS preview NCPA Viewer read only");
 } finally {
     close();

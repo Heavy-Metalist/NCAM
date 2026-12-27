@@ -21,8 +21,8 @@ export const modules = register([
         render: placeholder("The trading workspace is reserved for NCTC. No orders are connected.")
     },
     {
-        id: "ncpa", name: "Plot Arrangement", icon: "M3 3h18v18H3zM11 3v18M11 12h10",
+        id: "ncpa", name: "Plot Editor", icon: "M3 3h18v18H3zM11 3v18M11 12h10",
         capabilities: ["Viewer", "Editor"],
-        render: placeholder("The planning workspace is reserved for NCPA. No plot records are loaded.")
+        render: placeholder("The planning workspace is reserved for NCPE. No plot records are loaded.")
     }
 ]);

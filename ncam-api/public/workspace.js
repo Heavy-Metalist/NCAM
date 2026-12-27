@@ -1,4 +1,5 @@
 // The server supplies only authorized modules. Every destination checks its own grant.
+export const acronym = id => id==="ncpa" ? "NCPE" : id.toUpperCase();
 export const routes = new Map([["ncme","/market/"],["nctc","/trading/"],["ncpa","/plots/"]]);
 const icons = {
     admin:"M3 20v-2a6 5 0 0 1 12 0v2M12 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0M16 4a3 3 0 0 1 0 6m1 3q4 1 4 6",
@@ -23,6 +24,7 @@ function icon(parent,d) {
 }
 const moduleLogos = new Map([
     ["ncme","/market/assets/ncme-logo.png"],
+    ["ncpa","/ncpe-logo.png"],
     ["nctc","/nctc-logo.webp"]
 ]);
 function moduleIcon(parent,module,size) {
@@ -77,7 +79,7 @@ export function workspace(user) {
         if (module) moduleIcon(link,module,28);
         else icon(link,d);
         const label = node("span",link,title);
-        if (module) node("small",label,module.id.toUpperCase()+" · "+module.level);
+        if (module) node("small",label,acronym(module.id)+" · "+module.level);
         if (location.pathname === path) {
             link.setAttribute("aria-current","page");
             current.textContent = title;
@@ -181,7 +183,7 @@ if (document.body.dataset.workspace) {
 const descriptions = {
     ncme:"Compare commodity prices, explore trading trends and calculate trade values.",
     nctc:"Visit the Trading Company for a preview of the upcoming workspace.",
-    ncpa:"Explore the municipal map, inspect chunks and check world coordinates."
+    ncpa:"Explore municipal plots, residents and ownership history."
 };
 
 // Iterate the route registry, never the order in which the user received grants.
@@ -196,7 +198,7 @@ export function memberCards(user,container,navigate) {
         card.onclick = navigate(module);
         const top = node("span",card);
         moduleIcon(top,module,56);
-        node("b",top,module.id.toUpperCase());
+        node("b",top,acronym(module.id));
         node("small",top,module.level);
         node("strong",card,"New Constance "+module.name);
         node("span",card,descriptions[module.id]);

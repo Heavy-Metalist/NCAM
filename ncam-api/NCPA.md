@@ -1,8 +1,8 @@
-# New Constance Plot Arrangement
+# New Constance Plot Editor
 
 ## Step 33.2 · New Constance Municipality, Tirwenn
 
-Open **Plot Arrangement**. The map uses Caeldun world coordinates. The export
+Open **Plot Editor**. The map uses Caeldun world coordinates. The export
 is a working extent and makes no claim about municipal jurisdiction.
 
 | Task | Mouse | Touch or keyboard |
@@ -55,7 +55,7 @@ this step.
 
 The Worker checks Viewer access on the assets and GET /api/ncpa/properties.
 POST requires the live Editor capability or owner access, same origin and
-CSRF. Only this endpoint accepts up to 64 KiB. No actor, resident or custom
+CSRF. Only this endpoint accepts up to 64 KiB. No actor or custom
 colour is stored. Only private land accepts a boolean occupied flag.
 Omitting it preserves existing private occupancy or defaults to false on creation. Names are limited to 64 characters and may include underscores, forward
 slashes, apostrophes and semicolons. Use at least one letter or number.
@@ -94,7 +94,7 @@ or importing any guild records.
   policies or permission to collect, cache or redistribute tiles. No reusable
   licence or approved integration contract was identified in the page.
   Ordinary navigation to the original public page is the only option
-  proposed today. NCPA makes no Atlas requests and keeps NCAM's CSP intact.
+  proposed today. NCPE makes no Atlas requests and keeps NCAM's CSP intact.
 - Before a live adapter, obtain explicit authorization from the relevant
   operators for the specific terrain and territory sources, attribution,
   audience, caching, refresh limits and withdrawal. Verify projection and
@@ -152,22 +152,9 @@ Future work outside this migration:
 
 1. Keep any independently sourced territory masks separate from parcel records.
    Validate future territory policies server-side before accepting changes.
-2. Future resident assignments must use a dedicated Minecraft username field
-   separate from the property name. Preserve original spelling and case,
-   including underscores. Use case-insensitive exact comparison against
-   verified Herald usernames. Never infer identity from a property label. Keep dated assignment events
-   and actor/reason metadata under an approved retention policy. Require a
-   fresh server-side Editor check and atomic revision check for every change.
-3. Steps 34–35 will link a taken parcel to an assigned Minecraft resident.
-   Only a verified, complete and current Herald roster may establish a
-   departure. Failed, partial, unverified or stale data must leave assignments
-   untouched. Manual markers alone cannot establish an absent resident.
-4. On verified departure, atomically archive the assignment in ownership
-   history, end the active assignment, increment the revision, clear occupancy
-   and set `reclamation_required=1`. Keep the land orange **Private**.
-   Never convert it to public land automatically. Require manual reclamation
-   before reassignment. Ordinary updates and deletes cannot bypass the hold.
-   No roster processing, assignments, history or reclamation actions run yet.
+2. Apply [0004](migrations/0004_residents.sql) after 0003 before running the new API. Existing manual markers remain unchanged. Owners and Editors can open Manage residents on private parcels. Use individual Minecraft usernames, independent of NCAM accounts and property names. Identity matches exactly ignoring ASCII case. Removing the last resident manually leaves orange Private. Resolve all assignments before reclassification or deletion.
+3. Viewers can inspect residents and open Ownership history. The guarded event insert also changes membership, occupancy and revision via triggers in one statement. Read historical events after deletion with the original ID at `GET /api/ncpa/history/{id}` using the same authenticated module request headers. Append `/{next}` for older pages. Determine retention before real use.
+4. Future Step 35 must use only a verified complete current Herald roster. Never infer identity from labels or manual markers. Failed, partial or stale imports must leave records unchanged. Remove only the departed username. Extend the removal trigger to set reclamation_required atomically on final Herald removal only. Keep remaining households red, otherwise leave orange Private until manual reclamation. Never convert to public land. No synchronization is enabled.
 
 ## Local review
 

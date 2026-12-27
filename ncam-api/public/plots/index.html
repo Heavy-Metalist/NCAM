@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Plot Arrangement · NCAM</title>
+  <title>New Constance Plot Editor · NCAM</title>
   <link rel="icon" href="/matrix.svg">
   <link rel="stylesheet" href="map.css">
   <link rel="stylesheet" href="/workspace.css">
@@ -12,7 +12,7 @@
 <body class="workspace gis">
 
   <main>
-    <div class="title"><strong>NCPA</strong><span>New Constance Municipality</span><span class="badge">Tirwenn</span></div>
+    <div class="title"><strong>NCPE</strong><span>New Constance Municipality</span><span class="badge">Tirwenn</span></div>
     <div class="layout">
       <section aria-label="Municipal map">
         <canvas tabindex="0" aria-label="Map. Arrow keys move one chunk, plus and minus zoom, Enter selects the centre."></canvas>
@@ -32,6 +32,12 @@
           <div class="modes"><button id="inspect" aria-pressed="true">Inspect</button><button id="draft" aria-pressed="false" hidden>Draft shape</button></div>
           <p id="help">Click a chunk to inspect it. Drag to pan the map.</p>
           <output id="result">No chunk selected</output>
+          <div id="people" hidden>
+            <h2>Residents</h2>
+            <div id="assigned"></div>
+            <button id="manage" hidden>Manage residents</button>
+            <button id="timeline">Ownership history</button>
+          </div>
           <div id="actions" hidden>
             <div class="modes"><button id="add" aria-pressed="false">Paint</button><button id="subtract" aria-pressed="false">Erase</button></div>
             <div class="modes"><button id="undo">Undo</button><button id="redo">Redo</button></div>
@@ -69,6 +75,24 @@
         <p role="alert" id="failure"></p>
         <div class="modes"><button type="button" id="back">Cancel</button><button id="confirm" class="primary">Save</button></div>
       </form>
+    </dialog>
+    <dialog id="directory" aria-labelledby="directory-title">
+      <h2 id="directory-title"></h2>
+      <p id="parcel"></p>
+      <form id="assignment" hidden>
+        <label for="resident">Minecraft username</label>
+        <div class="entry">
+          <input id="resident" required minlength="3" maxlength="16" pattern="[A-Za-z0-9_]{3,16}" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <button class="primary">Add</button>
+        </div>
+        <small>3–16 letters, numbers or underscores. No NCAM account needed.</small>
+      </form>
+      <ul id="entries"></ul>
+      <p id="notice" role="status"></p>
+      <div class="modes">
+        <button id="older" hidden>Load older</button>
+        <button id="done">Close</button>
+      </div>
     </dialog>
   </main>
 </body>

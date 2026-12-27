@@ -115,3 +115,20 @@ test("adjacent long labels yield to an inspected multiline box and return after 
     assert.deepEqual(render(lower,20),[lower.name]);
     assert.deepEqual(render(lower,120,-500),["DepotPrivate"]);
 });
+
+test("NCPE zoom out ignores pointer and restores the terrain overview",()=>{
+    const home={x:-2216,z:14456,scale:0.5}, view={x:-2100,z:14300,scale:2};
+    const next=zoom(view,90,120,0.5,home.scale,home);
+    assert.deepEqual(next,zoom(view,-30,50,0.5,home.scale,home));
+    assert.ok(next.x>home.x && next.x<view.x && next.z<home.z && next.z>view.z);
+    assert.deepEqual(zoom(next,20,30,0.5,home.scale,home),home);
+    assert.deepEqual(zoom(view,45,50,2,home.scale,home),zoom(view,45,50,2));
+});
+
+import {readFileSync} from "node:fs";
+import {createHash} from "node:crypto";
+test("NCPE serves the approved map PNG byte for byte",()=>{
+    const bytes=readFileSync(new URL("../public/ncpe-logo.png",import.meta.url));
+    assert.equal(createHash("sha1").update("blob "+bytes.length+"\0").update(bytes).digest("hex"),
+        "54d98f954b76a74fafa4b4f7e0c824fb555125dc");
+});

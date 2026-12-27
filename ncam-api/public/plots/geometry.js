@@ -6,9 +6,15 @@ export function locate(view,x,y) {
 export function chunk({x,z}) {
     return [Math.floor(x/size),Math.floor(z/size)];
 }
-export function zoom(view,x,y,factor,minimum=0.65) {
+export function zoom(view,x,y,factor,minimum=0.65,overview=null) {
     const anchor = locate(view,x,y);
     const scale = Math.max(minimum,Math.min(10,view.scale*factor));
+    if (overview && factor<1) {
+        if (scale<=minimum || view.scale<=minimum) return {...overview};
+        const remaining = (scale-minimum)/(view.scale-minimum);
+        return {x:overview.x+(view.x-overview.x)*remaining,
+            z:overview.z+(view.z-overview.z)*remaining,scale};
+    }
     return {x:anchor.x-x/scale,z:anchor.z-y/scale,scale};
 }
 

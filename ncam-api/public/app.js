@@ -1,4 +1,4 @@
-import {workspace,routes,memberCards} from "/workspace.js";
+import {acronym,workspace,routes,memberCards} from "/workspace.js";
 const $ = selector => document.querySelector(selector);
 const notice = $('[role="status"]');
 let csrf;
@@ -76,7 +76,7 @@ function memberCard(user,modules) {
         permissions.className = "permissions";
         for (const module of modules) {
             const label = document.createElement("label");
-            label.textContent = module.id.toUpperCase();
+            label.textContent = acronym(module.id);
             label.title = module.name;
             const select = document.createElement("select");
             select.setAttribute("aria-label",user.username + " · " + module.name);

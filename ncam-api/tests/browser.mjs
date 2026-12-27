@@ -187,6 +187,7 @@ try {
         assert.ok(await evaluate(width < 801 ? "document.body.classList.contains('drawer')" : "document.body.classList.contains('compact')"));
         assert.ok(await evaluate("!document.querySelector('#member-account') && !document.querySelector('#erase')"));
         await waitFor("document.querySelector('#rail .ncme-logo')?.naturalWidth > 0 && document.querySelector('#rail .ncme-logo').width === 28");
+        await waitFor("document.querySelector('#rail .ncpa-logo')?.naturalWidth === 1254 && document.querySelector('#rail .ncpa-logo').width === 28");
         await waitFor("document.querySelector('#rail .nctc-logo')?.naturalWidth === 1024");
         assert.ok(await evaluate("document.querySelector('#rail .nctc-logo').offsetWidth === 28"));
         if (width === 360 && process.env.NCAM_SCREENSHOTS) {
@@ -278,6 +279,7 @@ try {
             }
             const expected = ids.filter((_,i) => mask & (1<<i));
             await command("Page.navigate",{url:site + "/"});
+            if (expected.includes("ncpa")) await waitFor("document.querySelector('#modules .ncpa-logo')?.naturalWidth === 1254 && document.querySelector('#modules .ncpa-logo').width === 56");
             await waitFor("document.querySelector('.member-home') && document.querySelectorAll('#modules button').length === "+expected.length);
             assert.equal(await evaluate("Array.from(document.querySelectorAll('#modules button'),b=>b.dataset.module).join()"),expected.join());
             assert.equal(await evaluate("document.querySelector('#account h1').textContent"),"Welcome, MixedGrants.");
@@ -475,6 +477,20 @@ try {
         assert.equal(await evaluate("document.querySelector('#kind').value"),"taken");
         await submit("West House","private");
         assert.ok((await result()).includes("Private"));
+        await tap("#manage");
+        for (const name of ["River_01","Oak"]) {
+            await evaluate("document.querySelector('#resident').value='"+name+"'");
+            await tap("#assignment button");
+            await waitFor("document.querySelector('#assigned').textContent.includes('"+name+"')");
+        }
+        for (const count of [1,0]) {
+            await tap("#entries button");
+            await waitFor("document.querySelectorAll('#entries button').length==="+count);
+        }
+        await tap("#done");
+        await tap("#timeline");
+        await waitFor("document.querySelector('#entries').children.length===4");
+        await tap("#done");
         await tool("Rename property");
         await submit("Civic Park","landmark");
         await tool("Edit boundaries");

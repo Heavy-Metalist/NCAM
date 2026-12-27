@@ -248,7 +248,7 @@ starts closed. Sign out from any module. Use the NCAM breadcrumb to return
 to the account page. The shell uses full same-origin navigation, so leaving
 a module discards temporary drafts and unsaved controls.
 
-Member cards follow NCME, NCTC, NCPA order and show only granted modules.
+Member cards follow NCME, NCTC, NCPE order and show only granted modules.
 The top-right member menu includes status, sign-out and confirmed self-deletion.
 See the [desktop](screenshots/member-1280.png) and [mobile](screenshots/member-360.png)
 screens. The operator-supplied NCTC emblem is served locally as lossless WebP.
@@ -259,9 +259,9 @@ monitoring, shop data or financial operations are connected.
 The functional New Constance Trading Company workspace must wait until in-game shops are operational. Keep the standard NCAM dark navy base. Use the original emblem as a large, centred, non-repeating watermark covering most of the workspace, preserving its colours and proportions. Keep that layer stationary and non-interactive at 5–8% opacity. All foreground text, panels, tables and controls must remain fully opaque and readable.
 
 
-## NCPA workspace
+## NCPE workspace
 
-[Plot Arrangement](NCPA.md) covers the protected Caeldun map and private Xaero preview, Atlas review, controls, screenshots and the persistent municipal property editor.
+[Plot Editor](NCPA.md) covers the protected Caeldun map and private Xaero preview, Atlas review, controls, screenshots and the persistent municipal property editor.
 
 ## NCME workspace
 
@@ -321,7 +321,7 @@ See [verification notes](TESTING.md) for additional local runtime checks.
 
 ## Deployment and recovery
 
-For NCPA, review [migrations 0002–0003 and the property rollout](NCPA.md#storage-authorization-and-rollout) before any release.
+For NCPE, review [migrations 0002–0004 and the property rollout](NCPA.md#storage-authorization-and-rollout) before any release.
 Follow [closed installation, migration and rollback](OPERATIONS.md).
 Use Wrangler 4.177.0 and the existing EU D1 database. Phase 2.3 adds no
 tables or migration. Do not edit or replay an applied 0001. Keep authentication

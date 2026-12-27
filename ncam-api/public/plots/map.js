@@ -130,6 +130,117 @@ function summary(count) {
     return count+" chunk"+(count===1 ? "" : "s")+" · "+count*size*size+" blocks²";
 }
 
+const directory = $("#directory");
+const entries = $("#entries");
+const username = $("#resident");
+function showResidents() {
+    $("#people").hidden = !inspected;
+    $("#manage").hidden = !editor || inspected?.kind!=="private";
+    $("#assigned").textContent = inspected?.residents.join(", ") || "No residents assigned";
+}
+
+function entry(text) {
+    const row = document.createElement("li");
+    row.textContent = text;
+    entries.append(row);
+    return row;
+}
+function listResidents() {
+    entries.replaceChildren();
+    for (const name of inspected.residents) {
+        const row = entry(name);
+        row.className = "entry";
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "danger";
+        remove.textContent = "Remove";
+        remove.setAttribute("aria-label","Remove "+name);
+        remove.onclick = () => changeResident("remove",name);
+        row.append(remove);
+    }
+    if (!inspected.residents.length) entry("No residents assigned");
+}
+
+async function changeResident(action,name) {
+    if (busy || !editor || inspected?.kind!=="private") return;
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) {
+        $("#notice").textContent = "Check the Minecraft username.";
+        return;
+    }
+    if (action==="assign" && inspected.residents.some(n=>n.toLowerCase()===name.toLowerCase())) {
+        $("#notice").textContent = "This resident is already assigned.";
+        return;
+    }
+    const {id,revision} = inspected;
+    busy = true;
+    $("#notice").textContent = "Saving…";
+    $("#assignment").inert = entries.inert = true;
+    try {
+        await request(endpoint,{action,id,revision,username:name});
+        await refresh();
+        inspected = records.find(p=>p.id===id);
+        sync();
+        if (!inspected) return directory.close();
+        username.value = "";
+        listResidents();
+        $("#notice").textContent = "";
+    } catch (error) {
+        $("#notice").textContent = "Could not confirm the change. Reload before retrying.";
+    } finally {
+        busy = false;
+        $("#assignment").inert = entries.inert = false;
+        if (directory.open) username.focus();
+    }
+}
+
+let pageToken = 0;
+async function loadHistory(before) {
+    const token = ++pageToken;
+    $("#older").hidden = true;
+    $("#notice").textContent = "Loading…";
+    try {
+        const path = "/api/ncpa/history/"+inspected.id+(before ? "/"+before : "");
+        const {events,next} = await request(path);
+        if (!directory.open || token!==pageToken) return;
+        for (const event of events) {
+            const row = entry(event.username+" · "+(event.event==="assign" ? "Assigned" : "Removed"));
+            const time = new Date(event.occurred*1000).toISOString().slice(0,19).replace("T"," ");
+            const details = document.createElement("small");
+            details.textContent = event.property_name+" · "+time+" UTC · "+event.actor+" · "+event.source;
+            row.append(details);
+        }
+        $("#notice").textContent = entries.childElementCount ? "" : "No assignment history.";
+        $("#older").hidden = !next;
+        $("#older").onclick = () => loadHistory(next);
+    } catch {
+        if (token===pageToken) $("#notice").textContent = "History unavailable.";
+    }
+}
+
+function openDirectory(manage) {
+    if (!inspected || busy || (manage && (!editor || inspected.kind!=="private"))) return;
+    pageToken++;
+    $("#directory-title").textContent = manage ? "Manage residents" : "Ownership history";
+    $("#parcel").textContent = inspected.name;
+    $("#notice").textContent = username.value = "";
+    $("#assignment").hidden = !manage;
+    $("#older").hidden = true;
+    entries.replaceChildren();
+    directory.showModal();
+    if (manage) {
+        listResidents();
+        username.focus();
+    } else loadHistory();
+}
+$("#assignment").onsubmit = event => {
+    event.preventDefault();
+    changeResident("assign",username.value);
+};
+$("#manage").onclick = () => openDirectory(true);
+$("#timeline").onclick = () => openDirectory(false);
+$("#done").onclick = () => { if (!busy) directory.close(); };
+directory.oncancel = event => { if (busy) event.preventDefault(); };
+
 function sync() {
     $("#inspect").setAttribute("aria-pressed",String(!drafting));
     $("#draft").setAttribute("aria-pressed",String(drafting));
@@ -145,6 +256,7 @@ function sync() {
         ? (editing ? editing.name+" · " : "")+(brush ? "Drag to "+(brush==="add" ? "paint" : "erase")+". Tap the tool again to pan."
             : "Right-drag to paint. Hold Shift to erase. Use Paint or Erase on touch.")
         : "Click to inspect. Drag to pan. Open Tools or right-click for actions.";
+    showResidents();
     $("#result").textContent = drafting ? summary(cells.size) : inspected
         ? [inspected.name,classification(inspected)[0],summary(inspected.chunks.length)].join("\n")
         : selected ? "Chunk "+selected.join(", ")+" · 256 blocks²\nUnclassified / wilderness" : "No chunk selected";
@@ -262,6 +374,7 @@ function form(property=null,action="create",focus="name") {
     $("#name").disabled = deleting;
     $("#name").value = property?.name || "";
     $("#kind").value = property?.occupied ? "taken" : property?.kind || "private";
+    $("#kind").disabled = !!property?.residents.length;
     $("#kind").onchange();
     $("#heading").textContent = deleting ? "Delete property?" : property ? "Edit property" : "Create property";
     $("#summary").textContent = deleting ? property.name+" · "+summary(chunks.length)+"\nThis permanently removes the property and releases its chunks." : summary(chunks.length);
@@ -334,11 +447,13 @@ function tools(point,x,y,trigger) {
     } else if (property) {
         if (editor) {
             item("Rename property",()=>form(property,"update"));
-            item("Change plot type",()=>form(property,"update","kind"));
+            if (!property.residents.length) item("Change plot type",()=>form(property,"update","kind"));
             item("Edit boundaries",()=>begin(property));
         }
         item("Property details",()=>inspect(key));
-        if (editor) item("Delete property",()=>form(property,"delete"));
+        if (editor && property.kind==="private") item("Manage residents",()=>{ inspect(key); openDirectory(true); });
+        item("Ownership history",()=>{ inspect(key); openDirectory(false); });
+        if (editor && !property.residents.length) item("Delete property",()=>form(property,"delete"));
     } else {
         if (editor) {
             item("Create property",()=>{begin(null,[key]); form();});
@@ -366,7 +481,7 @@ document.addEventListener("pointerdown",event=>{
 });
 window.addEventListener("resize",closeMenu);
 document.addEventListener("keydown",event=>{
-    if (dialog.open) return;
+    if (dialog.open || directory.open) return;
     if (event.key==="Escape") {
         if (!menu.hidden) closeMenu();
         else if (drafting) { drag=null; reset(); }
@@ -380,7 +495,9 @@ document.addEventListener("keydown",event=>{
 
 function magnify(factor,x=0,y=0) {
     autoFit = false;
-    view = zoom(view,x,y,factor,fit(area,width,height).scale);
+    const overview = fit(area,width,height);
+    view = zoom(view,x,y,factor,overview.scale,overview);
+    autoFit = view.scale===overview.scale;
     pointer(x,y);
 }
 function offset(event) {

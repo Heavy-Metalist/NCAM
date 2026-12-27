@@ -853,7 +853,7 @@ test("NCPA routes require their own grant and draft checks require Editor", asyn
         reads++;
         return new Response("fixture");
     }};
-    const paths = ["/plots/land.js","/plots/labels.js","/plots/","/plots/map.css","/plots/map.js","/plots/geometry.js","/plots/terrain.js","/plots/terrain.png"];
+    const paths = ["/ncpe-logo.png","/plots/land.js","/plots/labels.js","/plots/","/plots/map.css","/plots/map.js","/plots/geometry.js","/plots/terrain.js","/plots/terrain.png"];
     async function verify(session,status) {
         const before = reads;
         for (const path of paths) {
@@ -949,7 +949,7 @@ test("municipal edits require live Editor access, CSRF, valid bounds and atomic 
     assert.equal((await call(path,admin,draft)).status,409);
     const replies = await Promise.all([call(path,editor,update),call(path,admin,update)]);
     assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
-    assert.deepEqual(await read(),{id,name:update.name,kind:"private",occupied:0,chunks:draft.chunks,revision:2});
+    assert.deepEqual(await read(),{id,name:update.name,kind:"private",occupied:0,residents:[],chunks:draft.chunks,revision:2});
     const remove = {action:"delete",id,revision:2};
     assert.equal((await call(path,editor,{...remove,revision:1})).status,409);
     await set("Viewer");
@@ -1000,4 +1000,54 @@ test("NCPA stores punctuated names literally and rejects markup and controls",as
     const renamed = "_Market/Hall; O’Brien's";
     assert.equal((await call(path,session,{...draft,id,revision:1,action:"update",name:renamed})).status,200);
     assert.equal(await read(),renamed);
+});
+
+test("Resident changes are authorized, atomic and retained after parcel deletion",async () => {
+    await join();
+    const admin=await login(owner);
+    await mutate(admin,"approve",await first(admin));
+    const set=async level=>mutate(admin,"permission",await first(admin),{module:"ncpa",level});
+    const path="/api/ncpa/properties";
+    const draft={action:"create",name:"West House",kind:"private",chunks:[[-150,890]]};
+    const {id}=await (await call(path,admin,draft)).json();
+    const timeline="/api/ncpa/history/"+id;
+    const read=async ()=>(await (await call(path,admin)).json())[0];
+    const add={action:"assign",username:"MiX_User",revision:1,id};
+    assert.equal((await call(timeline)).status,401);
+    await set("Viewer");
+    const viewer=await login();
+    assert.equal((await call(timeline,viewer)).status,200);
+    assert.equal((await call(path,viewer,add)).status,403);
+    await set("Editor");
+    const editor=await login();
+    assert.equal((await call(path,{...editor,csrf:""},add)).status,403);
+    for(const username of ["ab","A".repeat(17),"A.B","Æon","A B","ABC\n",null])
+        assert.equal((await call(path,editor,{...add,username})).status,400);
+    assert.equal((await call(path,editor,{...add,source:"herald"})).status,400);
+    assert.equal((await call(path,editor,add)).status,200);
+    assert.equal((await call(path,editor,{...add,revision:2,username:"mix_USER"})).status,409);
+    const second={...add,username:"Birch",revision:2};
+    const responses=await Promise.all([call(path,editor,second),call(path,admin,second)]);
+    assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+    assert.deepEqual((await read()).residents,["Birch","MiX_User"]);
+    const rename={...draft,id,revision:3,action:"update",name:"East House"};
+    for(const cmd of [{...rename,occupied:false},{...rename,kind:"landmark"},{action:"delete",id,revision:3}])
+        assert.equal((await call(path,admin,cmd)).status,409);
+    assert.equal((await call(path,admin,rename)).status,200);
+    const remove={...add,action:"remove",username:"mix_user",revision:4};
+    await set("Viewer");
+    assert.equal((await call(path,editor,remove)).status,401);
+    assert.equal((await call(path,admin,remove)).status,200);
+    assert.deepEqual((await read()).residents,["Birch"]);
+    assert.equal((await read()).occupied,1);
+    assert.equal((await call(path,admin,{...remove,username:"Birch",revision:5})).status,200);
+    assert.equal((await read()).occupied,0);
+    assert.equal((await call(path,admin,{action:"delete",id,revision:6})).status,200);
+    const {events}=await (await call(timeline,admin)).json();
+    assert.deepEqual(events.map(e=>e.username),["Birch","MiX_User","Birch","MiX_User"]);
+    assert.deepEqual(events.map(e=>e.event),["remove","remove","assign","assign"]);
+    assert.equal(events[3].actor,"Editor");
+    assert.equal(events[3].property_name,"West House");
+    assert.equal(events[0].property_name,"East House");
+    assert.ok(events.every(e=>e.source==="manual" && e.occurred>0 && !("actor_ref" in e)));
 });

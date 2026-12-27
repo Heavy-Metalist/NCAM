@@ -6,8 +6,24 @@ import {kinds,validPropertyName} from "./public/plots/land.js";
 export const propertyPath = "/api/ncpa/properties";
 export const propertyLimit = 65536;
 
+export async function history(db,id,before) {
+    const cursor = before ? Number(before) : Number.MAX_SAFE_INTEGER;
+    check(Number.isSafeInteger(cursor) && cursor>0);
+    const {results} = await db.prepare(`SELECT sequence,property_name,username,event,occurred,source,
+        CASE WHEN actor_ref='owner' THEN 'Owner' ELSE 'Editor' END AS actor
+        FROM ncpa_history WHERE world=? AND property_id=? AND sequence<?
+        ORDER BY sequence DESC LIMIT 51`).bind(terrain.world,id,cursor).all();
+    return Response.json({events:results.slice(0,50),next:results.length>50 ? results[49].sequence : null});
+}
+
 function validate(body) {
     const {action,id,revision,name,kind,chunks} = body;
+    if (action==="assign" || action==="remove") {
+        exact(body,"action","id","revision","username");
+        check(valid(id) && Number.isSafeInteger(revision) && revision>0);
+        check(typeof body.username==="string" && /^[A-Za-z0-9_]{3,16}$/.test(body.username));
+        return;
+    }
     check(["create","update","delete"].includes(action));
     const keys = ["action"];
     if (action !== "create") {
@@ -36,9 +52,11 @@ function validate(body) {
 export async function properties(db,session,body) {
     const {world} = terrain;
     if (!body) {
-        const {results} = await db.prepare(`SELECT id,name,kind,occupied,revision,chunks
-            FROM ncpa_properties WHERE world=? ORDER BY id`).bind(world).all();
-        return Response.json(results.map(row => ({...row,chunks:JSON.parse(row.chunks)})));
+        const {results} = await db.prepare(`SELECT id,name,kind,occupied,revision,chunks,
+            (SELECT json_group_array(username ORDER BY username_key) FROM ncpa_residents
+                WHERE property_id=p.id) AS residents
+            FROM ncpa_properties p WHERE world=? ORDER BY id`).bind(world).all();
+        return Response.json(results.map(row => ({...row,chunks:JSON.parse(row.chunks),residents:JSON.parse(row.residents)})));
     }
     validate(body);
     // Recheck at write time as well as in the Worker. Concurrent logout,
@@ -54,16 +72,33 @@ export async function properties(db,session,body) {
     // Preserve the saved state on legacy private edits that omit the flag.
     const occupied = kind !== "private" ? 0 : body.occupied === undefined ? null : Number(body.occupied);
     let statement;
-    if (action === "create") {
+    if (action==="assign" || action==="remove") {
+        // Removal snapshots the original spelling, even if the request changed case.
+        // Actor is the owner role or internal random account ID, never a Discord ID.
+        statement = db.prepare(`INSERT INTO ncpa_history
+            (property_id,world,property_name,username,event,occurred,actor_ref,source)
+            SELECT p.id,p.world,p.name,coalesce(r.username,?),?,?,
+                CASE WHEN ?=1 THEN 'owner' ELSE
+                    (SELECT u.id FROM sessions s JOIN users u ON u.identity_key=s.identity_key WHERE s.digest=?)
+                END,'manual'
+            FROM ncpa_properties p LEFT JOIN ncpa_residents r
+                ON r.property_id=p.id AND r.username_key=lower(?)
+            WHERE p.id=? AND p.world=? AND p.revision=? AND p.kind='private'
+              AND p.reclamation_required=0 AND (r.username IS NULL)=? AND ${live}`)
+            .bind(body.username,action,time,Number(session.owner),session.key,body.username,
+                id,world,revision,Number(action==="assign"),...guard);
+    } else if (action === "create") {
         statement = db.prepare(`INSERT INTO ncpa_properties(id,world,name,kind,occupied,chunks)
             SELECT ?,?,?,?,?,? WHERE ${live}`).bind(id,world,name,kind,occupied ?? 0,JSON.stringify(chunks),...guard);
     } else {
         const where = `WHERE world=? AND id=? AND revision=? AND reclamation_required=0 AND ${live}`;
         const args = [world,id,revision,...guard];
+        const vacant = "NOT EXISTS (SELECT 1 FROM ncpa_residents WHERE property_id=ncpa_properties.id)";
         statement = action === "delete"
-            ? db.prepare("DELETE FROM ncpa_properties "+where).bind(...args)
-            : db.prepare(`UPDATE ncpa_properties SET name=?,kind=?,occupied=coalesce(?,occupied),chunks=?,revision=revision+1 ${where}`)
-                .bind(name,kind,occupied,JSON.stringify(chunks),...args);
+            ? db.prepare("DELETE FROM ncpa_properties "+where+" AND "+vacant).bind(...args)
+            : db.prepare(`UPDATE ncpa_properties SET name=?,kind=?,occupied=coalesce(?,occupied),chunks=?,revision=revision+1 ${where}
+                AND ((${vacant}) OR (?='private' AND coalesce(?,occupied)=1))`)
+                .bind(name,kind,occupied,JSON.stringify(chunks),...args,kind,occupied);
     }
     try {
         const result = await statement.run();
