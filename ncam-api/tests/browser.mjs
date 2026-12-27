@@ -558,8 +558,12 @@ try {
         env.DB.sql.exec(`INSERT INTO ncpa_history(property_id,world,property_name,username,event,occurred,actor_ref,source)
             SELECT p.id,p.world,p.name,r.username,'remove',1,'system','herald'
             FROM ncpa_properties p JOIN ncpa_residents r ON r.property_id=p.id WHERE p.name='Harbour House'`);
-        await command("Page.navigate",{url:site+"/plots/"});
-        await waitFor("document.querySelector('#draft')?.hidden===false && document.querySelector('#terrain').checked");
+        await evaluate("window.beforeDeparture=true");
+        await command("Page.reload");
+        // Terrain load and API completion can both precede ResizeObserver's first paint.
+        await waitFor(`!window.beforeDeparture && document.querySelector('#draft')?.hidden===false &&
+            document.querySelector('#terrain').checked && document.querySelector('#block').textContent==='X -2216   Z 14456' &&
+            !document.querySelector('canvas').getContext('2d').imageSmoothingEnabled`);
         await evaluate(`window.popups=0; window.alert=window.confirm=()=>++window.popups;
             window.labelsSeen=[];
             const ctx=document.querySelector('canvas').getContext('2d'), draw=ctx.fillText;
@@ -567,7 +571,8 @@ try {
             for(let i=0;i<18;i++) document.querySelector('#plus').click();
             document.querySelector('canvas').focus()`);
         await key("Enter");
-        await waitFor("!document.querySelector('#reclaim').hidden && labelsSeen.includes('Harbour House')");
+        await waitFor("!document.querySelector('#reclaim').hidden");
+        await waitFor("labelsSeen.join('').replaceAll(' ','').includes('HarbourHouse')");
         assert.ok(await evaluate("!labelsSeen.includes('Open')"));
         await evaluate(`window.realFetch=window.fetch; window.attempts=0;
             window.fetch=async()=>{attempts++;return new Response(null,{status:409})};
