@@ -242,7 +242,13 @@ async function refresh() {
     redraw();
 }
 
-for (const [kind,[title]] of Object.entries(kinds)) $("#kind").add(new Option(title,kind));
+for (const [kind,[title]] of Object.entries(kinds)) {
+    $("#kind").add(new Option(title,kind));
+    if (kind==="private") {
+        const [taken] = classification({kind,occupied:true});
+        $("#kind").add(new Option(taken,"taken"));
+    }
+}
 $("#kind").onchange = () => {
     $("#hint").textContent = $("#kind").value==="landmark" ? "Churches, parks, monuments and cultural sites." : "";
 };
@@ -255,7 +261,7 @@ function form(property=null,action="create",focus="name") {
     $("#fields").hidden = deleting;
     $("#name").disabled = deleting;
     $("#name").value = property?.name || "";
-    $("#kind").value = property?.kind || "private";
+    $("#kind").value = property?.occupied ? "taken" : property?.kind || "private";
     $("#kind").onchange();
     $("#heading").textContent = deleting ? "Delete property?" : property ? "Edit property" : "Create property";
     $("#summary").textContent = deleting ? property.name+" · "+summary(chunks.length)+"\nThis permanently removes the property and releases its chunks." : summary(chunks.length);
@@ -271,7 +277,12 @@ function form(property=null,action="create",focus="name") {
         }
         const body = {action};
         if (property) Object.assign(body,{id:property.id,revision:property.revision});
-        if (!deleting) Object.assign(body,{name:$("#name").value.trim(),kind:$("#kind").value,chunks});
+        if (!deleting) {
+            const choice = $("#kind").value;
+            const kind = choice==="taken" ? "private" : choice;
+            Object.assign(body,{name:$("#name").value.trim(),kind,chunks});
+            if (kind==="private") body.occupied = choice==="taken";
+        }
         busy = $("#confirm").disabled = $("#back").disabled = true;
         try {
             const {id} = await request(endpoint,body);
@@ -393,6 +404,7 @@ canvas.onpointermove = event => {
         const dx = drag.start[0]-x, dy = drag.start[1]-y;
         if (!drag.moved && Math.hypot(dx,dy)>4) {
             drag.moved = true;
+            if (drag.right && drag.erase && !cells.size) drag.paint = false;
             if (drag.paint) {
                 begin();
                 drag.before = new Set(cells);

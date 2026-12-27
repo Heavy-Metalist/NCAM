@@ -63,6 +63,6 @@ test("label rectangles fit entirely within concave, hollow and disconnected terr
     const p = {chunks,cells:new Set(chunks.map(c=>c.join())),cx:1.5,cz:1.5};
     assert.equal(anchor(p,2,2),null);
     assert.deepEqual(anchor(p,3,1),[1.5,0.5]);
-    assert.deepEqual(classification({kind:"private",occupied:true}),["Private, occupied","#BF6666"]);
-    assert.deepEqual(classification({kind:"private",occupied:false}),["Private, unoccupied","#D99A4E"]);
+    assert.deepEqual(classification({kind:"private",occupied:true}),["Taken private land","#BF6666"]);
+    assert.deepEqual(classification({kind:"private",occupied:false}),["Private","#E87924"]);
 });

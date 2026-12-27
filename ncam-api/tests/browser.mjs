@@ -402,6 +402,8 @@ try {
             await right("mouseMoved",230,shift);
             await right("mouseReleased",120,shift);
         };
+        await sweep(true);
+        assert.ok(await evaluate("document.querySelector('#actions').hidden && document.querySelector('#draft').getAttribute('aria-pressed')==='false'"));
         await sweep(false);
         const strokeResult = await result();
         assert.ok(parseInt(strokeResult)>5);
@@ -432,11 +434,19 @@ try {
             await tap("#confirm");
             await waitFor("document.querySelector('#result').textContent.startsWith('"+name+"')");
         };
-        await submit("West Green","public");
+        const privateOptions = "Array.from(document.querySelector('#kind').options).filter(o=>['private','taken'].includes(o.value)).map(o=>o.text).join('|')";
+        assert.equal(await evaluate(privateOptions),"Private|Taken private land");
+        await submit("West Green","taken");
+        assert.ok((await result()).includes("Taken private land"));
         const tool = async title => {
             await tap("#tools");
             await evaluate("Array.from(document.querySelectorAll('#menu button')).find(b=>b.textContent==='"+title+"').click()");
         };
+        await tool("Change plot type");
+        assert.equal(await evaluate(privateOptions),"Private|Taken private land");
+        assert.equal(await evaluate("document.querySelector('#kind').value"),"taken");
+        await submit("West House","private");
+        assert.ok((await result()).includes("Private"));
         await tool("Rename property");
         await submit("Civic Park","landmark");
         await tool("Edit boundaries");

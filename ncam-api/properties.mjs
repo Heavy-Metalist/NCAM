@@ -19,6 +19,10 @@ function validate(body) {
         check(typeof name === "string" && name === name.trim() && name.length <= 64 &&
             /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .'’&(),-]*$/u.test(name));
         check(typeof kind === "string" && Object.hasOwn(kinds,kind));
+        if (Object.hasOwn(body,"occupied")) {
+            keys.push("occupied");
+            check(kind === "private" && typeof body.occupied === "boolean");
+        }
         check(Array.isArray(chunks) && chunks.length && chunks.length <= terrain.width*terrain.height/(size*size));
         const seen = new Set();
         for (const pair of chunks) {
@@ -48,17 +52,19 @@ export async function properties(db,session,body) {
     const guard = [session.key,time,time,Number(session.owner)];
     const {action,revision,kind,name,chunks} = body;
     const id = action === "create" ? random() : body.id;
+    // Preserve the saved state on legacy private edits that omit the flag.
+    const occupied = kind !== "private" ? 0 : body.occupied === undefined ? null : Number(body.occupied);
     let statement;
     if (action === "create") {
-        statement = db.prepare(`INSERT INTO ncpa_properties(id,world,name,kind,chunks)
-            SELECT ?,?,?,?,? WHERE ${live}`).bind(id,world,name,kind,JSON.stringify(chunks),...guard);
+        statement = db.prepare(`INSERT INTO ncpa_properties(id,world,name,kind,occupied,chunks)
+            SELECT ?,?,?,?,?,? WHERE ${live}`).bind(id,world,name,kind,occupied ?? 0,JSON.stringify(chunks),...guard);
     } else {
-        const where = `WHERE world=? AND id=? AND revision=? AND ${live}`;
+        const where = `WHERE world=? AND id=? AND revision=? AND reclamation_required=0 AND ${live}`;
         const args = [world,id,revision,...guard];
         statement = action === "delete"
             ? db.prepare("DELETE FROM ncpa_properties "+where).bind(...args)
-            : db.prepare(`UPDATE ncpa_properties SET name=?,kind=?,chunks=?,revision=revision+1 ${where}`)
-                .bind(name,kind,JSON.stringify(chunks),...args);
+            : db.prepare(`UPDATE ncpa_properties SET name=?,kind=?,occupied=coalesce(?,occupied),chunks=?,revision=revision+1 ${where}`)
+                .bind(name,kind,occupied,JSON.stringify(chunks),...args);
     }
     try {
         const result = await statement.run();

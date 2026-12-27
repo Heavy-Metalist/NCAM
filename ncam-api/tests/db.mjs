@@ -10,6 +10,7 @@ export function database() {
     sql.exec("PRAGMA foreign_keys = ON");
     sql.exec(readFileSync(new URL("../migrations/0001_identity.sql",import.meta.url),"utf8"));
     sql.exec(readFileSync(new URL("../migrations/0002_properties.sql",import.meta.url),"utf8"));
+    sql.exec(readFileSync(new URL("../migrations/0003_private_reclamation.sql",import.meta.url),"utf8"));
     return {
         sql,
         prepare(query) {

@@ -23,19 +23,22 @@ Select a saved parcel and open Tools to edit details or boundaries or to
 confirm deletion. Property fills default to 35%. Opacity affects only fills.
 Labels require a fully occupied rectangle and hide when they cannot fit.
 Inspection always shows the full name. Unclassified land is the absence of
-a property. Editors choose private land without assigning a resident.
-Occupancy is a separate field, initially false. No automatic reclassification
-or reclamation occurs. Landmarks include churches, parks, monuments and
+a property. Owners and Editors can choose **Private** (#E87924) or
+**Taken private land** (#BF6666) when creating or changing a plot.
+Both store the private classification. The separate occupancy flag is
+manual and has no resident identity. Shift + right-drag without a selection
+does nothing. No automatic reclassification or reclamation occurs. Landmarks include churches, parks, monuments and
 cultural sites. Use fictional names and no personal information in previews.
 
 ### Storage, authorization and rollout
 
-The disposable SQLite preview applies both migrations at startup. Saved
+The disposable SQLite preview applies all migrations at startup. Saved
 properties persist across reloads and users until the launcher stops.
 CI uses generated images and synthetic properties. Keep private maps and
 screenshots off GitHub.
 
-Review [0002_properties.sql](migrations/0002_properties.sql) after 0001.
+Review [0002_properties.sql](migrations/0002_properties.sql) and [0003_private_reclamation.sql](migrations/0003_private_reclamation.sql)
+in order after 0001. Existing properties start without a reclamation hold.
 Rehearse on an isolated local database with the existing Wrangler setup:
 
 ```sh
@@ -43,15 +46,16 @@ wrangler d1 migrations apply ncam-db --local --config wrangler.example.toml
 ```
 
 For a future separately approved release, verify a recovery point, apply the
-additive migration before the Worker, then verify read and write access with
+additive migrations before the Worker, then verify read and write access with
 test roles. Roll back the Worker and assets together if necessary. Leave the
 new tables intact to preserve saved data. No production migration is part of
 this step.
 
 The Worker checks Viewer access on the assets and GET /api/ncpa/properties.
 POST requires the live Editor capability or owner access, same origin and
-CSRF. Only this endpoint accepts up to 64 KiB. No actor, resident, custom
-colour or client-submitted occupancy is stored. Names are 1–64 characters.
+CSRF. Only this endpoint accepts up to 64 KiB. No actor, resident or custom
+colour is stored. Only private land accepts a boolean occupied flag.
+Omitting it preserves existing private occupancy or defaults to false on creation. Names are 1–64 characters.
 World is server-selected. Each write rechecks the live session in SQL.
 A property has an opaque ID and an increasing revision. Updates and deletes
 require the exact revision. SQLite triggers maintain a unique world/X/Z
@@ -148,13 +152,16 @@ Future work outside this migration:
    username resolved for authorized readers. Keep dated assignment events
    and actor/reason metadata under an approved retention policy. Require a
    fresh server-side Editor check and atomic revision check for every change.
-3. Only introduce Herald after permission and identity mapping review.
-   A verified current roster can mark departures. Failed or incomplete syncs
-   must leave membership unknown. Derive an orange **Ex-username** label
-   with a textual former-member status from confirmed departure, without
-   changing the saved username, grants or property ownership.
-4. Require explicit authorized reclamation and reassignment with confirmation,
-   a reason and a history event. Never release plots automatically on departure.
+3. Steps 34–35 will link a taken parcel to an assigned Minecraft resident.
+   Only a verified, complete and current Herald roster may establish a
+   departure. Failed, partial, unverified or stale data must leave assignments
+   untouched. Manual markers alone cannot establish an absent resident.
+4. On verified departure, atomically archive the assignment in ownership
+   history, end the active assignment, increment the revision, clear occupancy
+   and set `reclamation_required=1`. Keep the land orange **Private**.
+   Never convert it to public land automatically. Require manual reclamation
+   before reassignment. Ordinary updates and deletes cannot bypass the hold.
+   No roster processing, assignments, history or reclamation actions run yet.
 
 ## Local review
 

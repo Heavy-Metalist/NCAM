@@ -958,3 +958,32 @@ test("municipal edits require live Editor access, CSRF, valid bounds and atomic 
     assert.equal((await call(path,admin,remove)).status,200);
     assert.equal((await call(path,admin,draft)).status,200);
 });
+
+test("private occupancy changes are validated, atomic and blocked for unreclaimed parcels",async () => {
+    const path = "/api/ncpa/properties", admin = await login(owner);
+    const draft = {action:"create",name:"West House",kind:"private",occupied:true,chunks:[[-161,880]]};
+    for (const patch of [{occupied:1},{occupied:"false"},{occupied:null},{kind:"public"},
+        {kind:"taken"},{resident:"Nobody"},{reclamation_required:0}])
+        assert.equal((await call(path,admin,{...draft,...patch})).status,400);
+    const {id} = await (await call(path,admin,draft)).json();
+    const read = () => sql.prepare("SELECT kind,occupied,revision FROM ncpa_properties WHERE id=?").get(id);
+    assert.equal(read().occupied,1);
+    const edit = {...draft,action:"update",revision:1,id,occupied:false};
+    assert.equal((await call(path,admin,{...draft,chunks:[[-160,880]]})).status,200);
+    assert.equal((await call(path,admin,{...edit,chunks:[[-160,880]]})).status,409);
+    assert.equal(read().occupied,1);
+    assert.equal((await call(path,admin,edit)).status,200);
+    assert.equal(read().occupied,0);
+    assert.equal(read().kind,"private");
+    assert.equal((await call(path,admin,{...edit,occupied:true})).status,409);
+    assert.equal((await call(path,admin,{...edit,revision:2,occupied:true})).status,200);
+    const legacy = {...edit,revision:3,name:"East House"};
+    delete legacy.occupied;
+    assert.equal((await call(path,admin,legacy)).status,200);
+    assert.equal(read().occupied,1);
+    sql.prepare("UPDATE ncpa_properties SET occupied=0,reclamation_required=1 WHERE id=?").run(id);
+    for (const patch of [{...edit,occupied:true},{...legacy,kind:"public"},{action:"delete",id}])
+        assert.equal((await call(path,admin,{...patch,revision:4})).status,409);
+    assert.equal(read().occupied,0);
+    assert.equal(read().kind,"private");
+});
