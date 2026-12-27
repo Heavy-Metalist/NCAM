@@ -940,7 +940,7 @@ test("municipal edits require live Editor access, CSRF, valid bounds and atomic 
     const result = await call(path,editor,draft);
     assert.equal(result.status,200);
     const {id} = await result.json();
-    const update = {...draft,action:"update",id,revision:1,name:"West Park",kind:"private"};
+    const update = {...draft,action:"update",id,revision:1,name:"West Park",kind:"government"};
     const other = {...draft,chunks:[[-114,928]]};
     assert.equal((await call(path,admin,other)).status,200);
     const read = async () => (await (await call(path,admin)).json()).find(p => p.id===id);
@@ -949,7 +949,7 @@ test("municipal edits require live Editor access, CSRF, valid bounds and atomic 
     assert.equal((await call(path,admin,draft)).status,409);
     const replies = await Promise.all([call(path,editor,update),call(path,admin,update)]);
     assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
-    assert.deepEqual(await read(),{id,name:update.name,kind:"private",occupied:0,reclamation_required:0,residents:[],chunks:draft.chunks,revision:2});
+    assert.deepEqual(await read(),{id,name:update.name,kind:"government",occupied:0,reclamation_required:0,residents:[],chunks:draft.chunks,revision:2});
     const remove = {action:"delete",id,revision:2};
     assert.equal((await call(path,editor,{...remove,revision:1})).status,409);
     await set("Viewer");
@@ -959,42 +959,56 @@ test("municipal edits require live Editor access, CSRF, valid bounds and atomic 
     assert.equal((await call(path,admin,draft)).status,200);
 });
 
-test("private occupancy changes are validated, atomic and blocked for unreclaimed parcels",async () => {
-    const path = "/api/ncpa/properties", admin = await login(owner);
-    const draft = {action:"create",name:"West House",kind:"private",occupied:true,chunks:[[-161,880]]};
-    for (const patch of [{occupied:1},{occupied:"false"},{occupied:null},{kind:"public"},
+// Seed a pre-existing, vacant parcel without exposing that state on creation.
+function legacyParcel({name,chunks}) {
+    const id=random();
+    sql.prepare("INSERT INTO ncpa_properties(id,world,name,kind,chunks) VALUES(?,'Caeldun',?,'private',?)")
+        .run(id,name,JSON.stringify(chunks));
+    return id;
+}
+
+test("Private creation and conversion require residents, preserve names and reject stale edits",async()=>{
+    const path="/api/ncpa/properties", admin=await login(owner);
+    const draft={action:"create",name:"West House",kind:"private",chunks:[[-161,880]]};
+    for (const patch of [{},{occupied:false},{occupied:true},{occupied:1},{occupied:"false"},{occupied:null},
         {kind:"taken"},{resident:"Nobody"},{reclamation_required:0}])
         assert.equal((await call(path,admin,{...draft,...patch})).status,400);
-    assert.equal((await call(path,admin,draft)).status,400);
-    const {id} = await (await call(path,admin,{...draft,occupied:false})).json();
-    // Simulate an existing manual marker from before numbered residences.
-    sql.prepare("UPDATE ncpa_properties SET occupied=1 WHERE id=?").run(id);
-    const read = () => sql.prepare("SELECT kind,occupied,revision FROM ncpa_properties WHERE id=?").get(id);
-    assert.equal(read().occupied,1);
-    const edit = {...draft,action:"update",revision:1,id,occupied:false};
-    assert.equal((await call(path,admin,{...draft,occupied:false,chunks:[[-160,880]]})).status,200);
-    assert.equal((await call(path,admin,{...edit,chunks:[[-160,880]]})).status,409);
-    assert.equal(read().occupied,1);
-    assert.equal((await call(path,admin,edit)).status,200);
-    assert.equal(read().occupied,0);
-    assert.equal(read().kind,"private");
+    const {id}=await (await call(path,admin,{...draft,kind:"public"})).json();
+    const edit={...draft,action:"update",revision:1,id};
+    for(const patch of [{},{occupied:true},{occupied:false}])
+        assert.equal((await call(path,admin,{...edit,...patch})).status,409);
+    const convert={action:"update",id,revision:1,kind:"private",chunks:draft.chunks,occupied:true,residents:["Oak","Test_River"]};
+    for(const residents of [[],["a"],["Oak","oak"]])
+        assert.equal((await call(path,admin,{...convert,residents})).status,400);
+    const read=async()=>(await (await call(path,admin)).json())[0];
+    assert.equal((await read()).kind,"public");
+    assert.equal((await call(path,admin,convert)).status,200);
+    assert.equal((await call(path,admin,{...convert,residents:["Unexpected"]})).status,409);
+    assert.deepEqual(await read(),{id,name:draft.name,kind:"private",occupied:1,reclamation_required:0,
+        residents:convert.residents,chunks:draft.chunks,revision:4});
+    assert.equal(sql.prepare("SELECT last_number FROM ncpa_residence_sequence").get().last_number,0);
+    assert.equal(sql.prepare("SELECT count(*) n FROM ncpa_history").get().n,2);
+});
+
+test("Existing private markers survive edits and holds block manual overrides",async()=>{
+    const admin=await login(owner),path="/api/ncpa/properties";
+    const draft={name:"West House",kind:"private",chunks:[[-161,880]]};
+    const id=legacyParcel(draft);
+    const edit={...draft,action:"update",revision:1,id};
     assert.equal((await call(path,admin,{...edit,occupied:true})).status,409);
-    assert.equal((await call(path,admin,{...edit,revision:2,occupied:true})).status,200);
-    const legacy = {...edit,revision:3,name:"East House"};
-    delete legacy.occupied;
-    assert.equal((await call(path,admin,legacy)).status,200);
-    assert.equal(read().occupied,1);
+    sql.prepare("UPDATE ncpa_properties SET occupied=1 WHERE id=?").run(id);
+    assert.equal((await call(path,admin,{...edit,occupied:false})).status,409);
+    assert.equal((await call(path,admin,edit)).status,200);
+    assert.equal(sql.prepare("SELECT occupied FROM ncpa_properties").get().occupied,1);
     sql.prepare("UPDATE ncpa_properties SET occupied=0,reclamation_required=1 WHERE id=?").run(id);
-    for (const patch of [{...edit,occupied:true},{...legacy,kind:"public"},{action:"delete",id}])
-        assert.equal((await call(path,admin,{...patch,revision:4})).status,409);
-    assert.equal(read().occupied,0);
-    assert.equal(read().kind,"private");
+    for(const patch of [{...edit,occupied:true},{...edit,kind:"public"},{action:"delete",id}])
+        assert.equal((await call(path,admin,{...patch,revision:2})).status,409);
 });
 
 test("NCPA stores punctuated names literally and rejects markup and controls",async()=>{
     const session = await login(owner), path = "/api/ncpa/properties";
     const name = "King's_House/West;".padEnd(64,"x");
-    const draft = {action:"create",name,kind:"private",chunks:[[-150,890]]};
+    const draft = {action:"create",name,kind:"public",chunks:[[-150,890]]};
     for (const invalid of ["A\nB","A\u0000B","A\tB","<b>Hall</b>",name+"!","A".repeat(65)])
         assert.equal((await call(path,session,{...draft,name:invalid})).status,400);
     const {id} = await (await call(path,session,draft)).json();
@@ -1012,7 +1026,7 @@ test("Resident changes are authorized, atomic and retained after parcel deletion
     const set=async level=>mutate(admin,"permission",await first(admin),{module:"ncpa",level});
     const path="/api/ncpa/properties";
     const draft={action:"create",name:"West House",kind:"private",chunks:[[-150,890]]};
-    const {id}=await (await call(path,admin,draft)).json();
+    const id=legacyParcel(draft);
     const timeline="/api/ncpa/history/"+id;
     const read=async ()=>(await (await call(path,admin)).json())[0];
     const add={action:"assign",username:"MiX_User",revision:1,id};
@@ -1069,7 +1083,7 @@ test("Archive discovery, literal search, cursor pages and module authorization",
     const ids=[];
     for (let i=0;i<13;i++) {
         const draft={action:"create",name:"House "+i,kind:"private",chunks:[[-150,890]]};
-        const {id}=await (await call(path,admin,draft)).json();
+        const id=legacyParcel(draft);
         ids.push(id);
         const change={id,action:"assign",revision:1,username:"River_01"};
         if (i!==0) {
@@ -1109,7 +1123,7 @@ test("Archive migration recovers the latest recorded name and keeps timeline cur
     sql.exec("DROP TRIGGER ncpa_archive_deleted; DROP TABLE ncpa_archive;");
     const admin=await login(owner), path="/api/ncpa/properties";
     const draft={action:"create",name:"Original",kind:"private",chunks:[[-150,890]]};
-    const {id}=await (await call(path,admin,draft)).json();
+    const id=legacyParcel(draft);
     const event=sql.prepare(`INSERT INTO ncpa_history
         (property_id,world,property_name,username,event,occurred,actor_ref,source)
         SELECT id,world,name,'Blue_Fox',?,?, 'owner','manual' FROM ncpa_properties WHERE id=?`);

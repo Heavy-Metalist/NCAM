@@ -63,8 +63,8 @@ test("label rectangles fit entirely within concave, hollow and disconnected terr
     const p = {chunks,cells:new Set(chunks.map(c=>c.join())),cx:1.5,cz:1.5};
     assert.equal(anchor(p,2,2),null);
     assert.deepEqual(anchor(p,3,1),[1.5,0.5]);
-    assert.deepEqual(classification({kind:"private",occupied:true}),["Taken private land","#BF6666"]);
-    assert.deepEqual(classification({kind:"private",occupied:false}),["Private","#E87924"]);
+    assert.deepEqual(classification({kind:"private",occupied:true}),["Private","#BF6666"]);
+    assert.deepEqual(classification({kind:"private",occupied:false}),["Vacant private land","#E87924"]);
 });
 
 
@@ -76,7 +76,7 @@ test("property names accept municipal punctuation without markup or controls",()
 });
 
 test("adjacent long labels yield to an inspected multiline box and return after deselection",()=>{
-    const parcel = (name,x,z) => ({name,kind:"private",chunks:[[x,z]],cells:new Set([[x,z].join()]),cx:x+0.5,cz:z+0.5});
+    const parcel = (name,x,z) => ({name,kind:"private",occupied:1,chunks:[[x,z]],cells:new Set([[x,z].join()]),cx:x+0.5,cz:z+0.5});
     const upper = parcel("Upper_Long_House",2,1);
     const lower = parcel("W".repeat(64),2,2);
     const far = parcel("Depot",5,1);
@@ -119,22 +119,26 @@ test("adjacent long labels yield to an inspected multiline box and return after 
     lower.occupied=1;
     lower.residents=["Red_Fox"];
     render(lower,180);
-    assert.deepEqual(boxes[0].lines,["Red_Fox","Taken private land"]);
+    assert.deepEqual(boxes[0].lines,["Red_Fox","Private"]);
     lower.residents.push("MiXeD_Builder_02");
     upper.occupied=1;
     upper.residents=["North_Fox","North_Oak"];
     render(lower);
-    assert.deepEqual(boxes[0].lines,[...lower.residents,"Taken private land"]);
+    assert.deepEqual(boxes[0].lines,[...lower.residents,"Private"]);
     assert.ok(!boxes.some(b=>b.lines.includes("North_Fox")));
     render(upper,180);
-    assert.deepEqual(boxes[0].lines,[...upper.residents,"Taken private land"]);
+    assert.deepEqual(boxes[0].lines,[...upper.residents,"Private"]);
     lower.residents.pop();
     render(lower);
-    assert.deepEqual(boxes[0].lines,["Red_Fox","Taken private land"]);
+    assert.deepEqual(boxes[0].lines,["Red_Fox","Private"]);
     lower.residents.pop();
-    assert.equal(render(lower)[0],original+"Taken private land");
-    lower.occupied=0;
     assert.equal(render(lower)[0],original+"Private");
+    lower.occupied=0;
+    lower.reclamation_required=1;
+    assert.equal(render(lower)[0],original+"Vacant private land");
+    lower.reclamation_required=0;
+    render(lower);
+    assert.equal(boxes[0].lines[0],"Open");
     assert.equal(lower.name,original);
     lower.residents=Array.from({length:20},(_,i)=>"Builder_"+i);
     for(const kind of ["private","government","industrial","public","harbor","landmark"]) {

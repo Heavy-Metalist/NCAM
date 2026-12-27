@@ -108,14 +108,14 @@ session a separate simulated client rate budget. Records last until shutdown.
 ### Synthetic Herald rehearsal
 
 Run `py -3 -B .\preview.py` from the extracted archive with the prerequisites
-above. As Owner create two Taken private land parcels, one with Test_River and
+above. As Owner create two Private parcels, one with Test_River and
 Test_Oak, one with Test_River alone. Return to Administration, expand New
 Constance Herald and enable synchronization. Wait for status after each click.
 
 * Full roster establishes the baseline. Omit Test_River once to see two pending
   assignments. Full roster cancels them.
 * Omit Test_River twice more. Reopen Plot Editor to see Test_Oak still assigned
-  and the second parcel awaiting manual reclamation. Inspect history and reclaim.
+  and the second parcel awaiting manual reclamation. Inspect history and click Reclaim. Its label changes to Open immediately.
 * Population drop opens owner review. Reject or approve it. Incomplete increments
   validation failures without advancing departures.
 

@@ -65,7 +65,7 @@ try {
         await rendered("#name",true);
         await evaluate("document.querySelector('#kind').focus()");
         await key("ArrowDown",40);
-        await wait("document.querySelector('#kind').selectedOptions[0].text==='Taken private land'");
+        await wait("document.querySelector('#kind').selectedOptions[0].text==='Private'");
         await rendered("#name",false);
         await rendered("#first-resident",true);
         await rendered("#another",true);
@@ -136,14 +136,14 @@ try {
                 await key("ArrowRight",39);
                 await key("Enter",13);
                 await click("#save");
-                await evaluate("document.querySelector('#kind').value='taken';document.querySelector('#kind').dispatchEvent(new Event('input',{bubbles:true}))");
+                await evaluate("document.querySelector('#kind').value='private';document.querySelector('#kind').dispatchEvent(new Event('input',{bubbles:true}))");
                 await rendered("#name",false);
                 await rendered("#first-resident",true);
                 await rendered("#another",true);
                 await click("#confirm");
                 await wait("document.activeElement.id==='first-resident'");
                 // A silent restoration must not validate the previous mode on Save.
-                await evaluate("document.querySelector('#kind').value='private'");
+                await evaluate("document.querySelector('#kind').value='public'");
                 await click("#confirm");
                 await rendered("#name",true);
                 await rendered("#first-resident",false);

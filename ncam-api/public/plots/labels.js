@@ -88,7 +88,8 @@ function candidate(ctx,p,left,top,step,width,height,priority) {
     // complete padded background, including the subtitle, before drawing.
     // Only the map substitutes residents. Cap height for large households.
     const residents = p.kind==="private" && p.occupied ? p.residents : null;
-    const names = residents?.length ? residents.slice(0,6) : [p.name];
+    const open = p.kind==="private" && !p.occupied && !p.reclamation_required && !p.residents?.length;
+    const names = residents?.length ? residents.slice(0,6) : [open ? "Open" : p.name];
     if (residents?.length>6) names.push("+"+(residents.length-6)+" more");
     const signature = names.join("\n");
     let cache = metrics.get(p);

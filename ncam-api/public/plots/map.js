@@ -304,16 +304,16 @@ $("#assignment").onsubmit = event => {
 };
 $("#reclaim").onclick = async () => {
     if (!editor || busy || !inspected?.reclamation_required) return;
-    if (!confirm("Confirm manual reclamation? This makes the property available for reassignment.")) return;
+    $("#error").textContent="";
     const {id,revision}=inspected;
-    busy=true;
+    busy=$("#reclaim").disabled=true;
     try {
         await request(endpoint,{action:"reclaim",id,revision});
         await refresh();
         inspected=records.find(p=>p.id===id);
         sync();
-    } catch { $("#error").textContent="Reclamation failed. Reload before retrying."; }
-    finally { busy=false; }
+    } catch (error) { $("#error").textContent="Could not confirm reclamation. "+error.message; }
+    finally { busy=$("#reclaim").disabled=false; }
 };
 $("#manage").onclick = () => openDirectory(true);
 $("#timeline").onclick = () => openDirectory(false);
@@ -435,10 +435,6 @@ async function refresh() {
 
 for (const [kind,[title]] of Object.entries(kinds)) {
     $("#kind").add(new Option(title,kind));
-    if (kind==="private") {
-        const [taken] = classification({kind,occupied:true});
-        $("#kind").add(new Option(taken,"taken"));
-    }
 }
 const initialResidents = $("#initial-residents");
 function addResidentField(first=false) {
@@ -473,12 +469,12 @@ function form(property=null,action="create",focus="name") {
 
     $("#fields").hidden = deleting;
     $("#name").value = property?.name || "";
-    $("#kind").value = property?.occupied ? "taken" : property?.kind || "private";
+    $("#kind").value = property?.kind || "public";
     $("#kind").disabled = !!property?.residents.length;
     initialResidents.replaceChildren();
-    const creatingResidence = () => action==="create" && $("#kind").value==="taken";
+    const needsResidents = () => !deleting && property?.kind!=="private" && $("#kind").value==="private";
     function syncClassification() {
-        const residence=creatingResidence();
+        const residence=needsResidents();
         $("#failure").textContent="";
         $("#named").hidden=residence;
         $("#name").disabled=deleting || residence;
@@ -508,7 +504,7 @@ function form(property=null,action="create",focus="name") {
         syncClassification();
         if (!propertyForm.reportValidity()) return;
         const keepNumber = generatedResidence(property?.name) && property.name===$("#name").value;
-        if (!deleting && !creatingResidence() && !keepNumber && !validPropertyName($("#name").value)) {
+        if (!deleting && !needsResidents() && !keepNumber && !validPropertyName($("#name").value)) {
             $("#failure").textContent = "Use 1–64 characters with a letter or number, no markup or outer spaces.";
             $("#name").focus();
             return;
@@ -516,10 +512,9 @@ function form(property=null,action="create",focus="name") {
         const body = {action};
         if (property) Object.assign(body,{id:property.id,revision:property.revision});
         if (!deleting) {
-            const choice = $("#kind").value;
-            const kind = choice==="taken" ? "private" : choice;
+            const kind = $("#kind").value;
             Object.assign(body,{kind,chunks});
-            if (creatingResidence()) {
+            if (needsResidents()) {
                 const names=Array.from(initialResidents.querySelectorAll("input"),field=>field.value);
                 if (!names.length || !names.every(validResident) ||
                         new Set(names.map(n=>n.toLowerCase())).size!==names.length) {
@@ -527,8 +522,8 @@ function form(property=null,action="create",focus="name") {
                     return;
                 }
                 body.residents=names;
+                body.occupied=true;
             } else body.name=$("#name").value;
-            if (kind==="private") body.occupied = choice==="taken";
         }
         busy = $("#confirm").disabled = $("#back").disabled = true;
         try {

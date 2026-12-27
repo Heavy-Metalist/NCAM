@@ -50,12 +50,14 @@ function validate(body) {
     }
     if (action !== "delete" && action !== "reclaim") {
         keys.push("kind","chunks");
-        if (action==="create" && body.occupied===true) {
+        if (Object.hasOwn(body,"residents")) {
+            check(kind==="private" && body.occupied===true);
             keys.push("residents");
             const names=body.residents;
             check(Array.isArray(names) && names.length>0 && names.every(validResident));
             check(new Set(names.map(n=>n.toLowerCase())).size===names.length);
         } else {
+            check(action!=="create" || kind!=="private");
             keys.push("name");
             check(validPropertyName(name) || (action==="update" && generatedResidence(name)));
         }
@@ -118,10 +120,15 @@ export async function properties(db,session,body) {
               AND p.reclamation_required=0 AND (r.username IS NULL)=? AND ${live}`)
             .bind(body.username,action,time,Number(session.owner),session.key,body.username,
                 id,world,revision,Number(action==="assign"),...guard);
-    } else if (action==="create" && occupied===1) {
-        // Both statements execute in a single serialized D1 transaction. Only
-        // the newly generated property ID can receive the initial events.
-        statement = db.prepare(`INSERT INTO ncpa_properties(id,world,name,kind,occupied,chunks)
+    } else if (body.residents) {
+        // The batch is serialized. Conversion keeps the stored name and does
+        // not touch the residence counter. Only a successful write can assign.
+        statement = action==="update" ? db.prepare(`UPDATE ncpa_properties
+            SET kind='private',occupied=1,chunks=?,revision=revision+1
+            WHERE id=? AND world=? AND revision=? AND kind<>'private'
+            AND reclamation_required=0 AND ${live}`)
+            .bind(JSON.stringify(chunks),id,world,revision,...guard)
+            : db.prepare(`INSERT INTO ncpa_properties(id,world,name,kind,occupied,chunks)
             SELECT ?,?,'Residence #' || (last_number+1),'private',1,?
             FROM ncpa_residence_sequence WHERE singleton=1 AND ${live}`)
             .bind(id,world,JSON.stringify(chunks),...guard);
@@ -132,8 +139,8 @@ export async function properties(db,session,body) {
                     (SELECT u.id FROM sessions s JOIN users u ON u.identity_key=s.identity_key WHERE s.digest=?)
                 END,'manual'
             FROM ncpa_properties p,json_each(?) r
-            WHERE p.id=? AND p.world=? AND p.revision=1 ORDER BY r.key`)
-            .bind(time,Number(session.owner),session.key,JSON.stringify(body.residents),id,world);
+            WHERE p.id=? AND p.world=? AND p.revision=? AND changes()=1 ORDER BY r.key`)
+            .bind(time,Number(session.owner),session.key,JSON.stringify(body.residents),id,world,(revision??0)+1);
     } else if (action === "create") {
         statement = db.prepare(`INSERT INTO ncpa_properties(id,world,name,kind,occupied,chunks)
             SELECT ?,?,?,?,?,? WHERE ${live}`).bind(id,world,name,kind,occupied ?? 0,JSON.stringify(chunks),...guard);
@@ -146,8 +153,9 @@ export async function properties(db,session,body) {
         statement = action === "delete"
             ? db.prepare("DELETE FROM ncpa_properties "+where+" AND "+vacant).bind(...args)
             : db.prepare(`UPDATE ncpa_properties SET name=?,kind=?,occupied=coalesce(?,occupied),chunks=?,revision=revision+1 ${where}
+                AND (?<>'private' OR (kind='private' AND coalesce(?,occupied)=occupied))
                 AND ((${vacant}) OR (?='private' AND coalesce(?,occupied)=1))`)
-                .bind(name,kind,occupied,JSON.stringify(chunks),...args,kind,occupied);
+                .bind(name,kind,occupied,JSON.stringify(chunks),...args,kind,occupied,kind,occupied);
     }
     try {
         const result = assignments ? (await db.batch([statement,assignments]))[0] : await statement.run();
