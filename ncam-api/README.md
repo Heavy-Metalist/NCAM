@@ -271,7 +271,11 @@ exists. The standalone Pages market and the published JSON remain public.
 
 The Worker checks the session and the NCME grant for each GET under
 `/market/`, including assets and `data/market.json`. Only the document
-renews idle time. If access lapses the next protected request fails.
+renews idle time. The authorized no-store HTML carries the same filtered
+session summary as the workspace API in an encoded attribute. Initialization
+removes the attribute and uses that summary for navigation and CSRF without
+a second session request. Never cache or log personalized HTML.
+If access lapses the next protected request fails.
 An open tab can still display its last valid public prices. Return to the
 workspace to sign in again. Background checks never keep a session alive.
 

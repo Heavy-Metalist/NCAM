@@ -786,7 +786,8 @@ test("NCME protects the document, assets and published snapshot independently of
     env.ASSETS = {fetch(request) {
         assert.equal(request.headers.get("cookie"),null);
         reads++;
-        return new Response("static");
+        return new Response(new URL(request.url).pathname === "/market/"
+            ? '<body data-workspace="ncme">' : "static");
     }};
     globalThis.fetch = async (url,options) => {
         if (url !== "https://heavy-metalist.github.io/NCAM/data/market.json") return original(url,options);
@@ -796,10 +797,16 @@ test("NCME protects the document, assets and published snapshot independently of
         return Response.json({fixture:true});
     };
     async function verify(session,status) {
+        const expected = status === 200 ? await (await call("/api/session",session)).json() : null;
         const before = reads;
         for (const path of paths) {
             const response = await call(path,session);
             assert.equal(response.status,status,path);
+            const html = await response.text();
+            if (path === "/market/" && expected) {
+                const encoded = html.match(/data-session="([^"]+)"/)[1];
+                assert.deepEqual(JSON.parse(decodeURIComponent(encoded)),expected);
+            } else assert.ok(!html.includes("data-session="));
             assert.equal(response.headers.get("cache-control"),"no-store");
         }
         assert.equal(reads-before,status === 200 ? paths.length : 0);

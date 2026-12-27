@@ -59,3 +59,12 @@ account selector and local sign-in handler. For plain HTTP loopback the
 adapter translates session cookies to a random local HttpOnly cookie.
 Anyone on this machine with access to the preview can choose Owner.
 Do not expose it through a tunnel, deploy it or enter real data.
+
+### Checking Market Exchange
+
+After opening Market Exchange, look for `NCME preview page 200` and
+`NCME preview snapshot 200` in the launcher terminal. The first confirms
+the browser requested the authorized workspace. The second confirms the
+market script requested data. Failed asset requests also print a status.
+If navigation fails, report just these status lines, your browser and
+the address bar path. Never share cookies, headers or page source.

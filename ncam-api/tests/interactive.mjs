@@ -27,7 +27,16 @@ try {
     }
     const click = async selector => {
         await wait("document.querySelector('"+selector+"')?.offsetWidth > 0");
-        await evaluate("document.querySelector('"+selector+"').click()");
+        const point = await command("Runtime.evaluate",{returnByValue:true,expression:`(() => {
+            const item = document.querySelector(${JSON.stringify(selector)});
+            item.scrollIntoView({block:"center"});
+            const rect = item.getBoundingClientRect();
+            const x = rect.left + rect.width/2, y = rect.top + rect.height/2;
+            return item.contains(document.elementFromPoint(x,y)) ? {x,y} : null;
+        })()`});
+        assert.ok(point.result.value,"Obscured control: "+selector);
+        for (const type of ["mousePressed","mouseReleased"])
+            await command("Input.dispatchMouseEvent",{type,...point.result.value,button:"left",clickCount:1});
     };
     await command("Page.enable");
     await command("Emulation.setDeviceMetricsOverride",{width:1280,height:840,deviceScaleFactor:1,mobile:false});
@@ -43,20 +52,13 @@ try {
         await wait(ready);
         await delay(1000);
         assert.ok(await evaluate(ready));
-        if (name === "Owner") {
-            // Reload the authorized page with one transient session error.
-            const {identifier} = await command("Page.addScriptToEvaluateOnNewDocument",{source:`
-                const originalFetch = window.fetch;
-                window.fetch = (url,options) => {
-                    if (url !== "/api/session") return originalFetch(url,options);
-                    window.injected = true;
-                    window.fetch = originalFetch;
-                    return Promise.resolve(Response.json({error:"Request unavailable"},{status:503}));
-                };`});
-            await command("Page.reload");
-            await wait("window.injected && "+ready);
-            await command("Page.removeScriptToEvaluateOnNewDocument",{identifier});
-        }
+        const noSessionFetch = `!document.body.hasAttribute('data-session') &&
+            !performance.getEntriesByType('resource').some(r=>new URL(r.name).pathname === '/api/session')`;
+        assert.ok(await evaluate(noSessionFetch));
+        await evaluate("window.beforeReload = true");
+        await command("Page.reload");
+        await wait("!window.beforeReload && "+ready);
+        assert.ok(await evaluate(noSessionFetch));
         await click("[data-tab=items]");
         await wait("document.querySelector('#market-table-body tr')?.offsetWidth > 0");
         await click("[data-tab=trending]");

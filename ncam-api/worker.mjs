@@ -122,7 +122,7 @@ async function route(request, env, url, access) {
         const required = post ? "Editor" : "Viewer";
         check(authorize(user,module,post ? body.module : module.id,required),403);
         if (plots || trading) return env.ASSETS.fetch(new Request(origin+path));
-        if (market) return marketResponse(env,path);
+        if (market) return marketResponse(env,path,path === "/market/" ? summary(user,session.csrf) : null);
         // Capability check only. No domain data or editor mutations.
         return Response.json({module:module.id, permission:required});
     }

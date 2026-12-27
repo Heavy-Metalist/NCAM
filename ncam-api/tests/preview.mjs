@@ -94,6 +94,12 @@ async function login(headers,body) {
 }
 
 const server = createServer(async (req,res) => {
+    // Fixed labels only. Never print raw URLs, request headers or session data.
+    if (req.url.startsWith("/market/")) res.once("finish",() => {
+        const label = req.url === "/market/" ? "page" : req.url === "/market/data/market.json" ? "snapshot" : "asset";
+        if (label !== "asset" || res.statusCode >= 400)
+            console.error("NCME preview",label,res.statusCode);
+    });
     const reject = status => { res.writeHead(status); res.end(); };
     try {
         const post = req.method === "POST";

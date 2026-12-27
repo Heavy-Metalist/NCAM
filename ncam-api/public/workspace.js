@@ -129,6 +129,15 @@ export function workspace(user) {
 // The Worker already checks the document and every protected resource.
 // Only a definite session or grant denial should navigate away from this page.
 async function initializeWorkspace(scope) {
+    if (scope === "ncme") {
+        // Use the grant checked for this document, without a second redirect decision.
+        const encoded = document.body.dataset.session;
+        delete document.body.dataset.session;
+        const user = JSON.parse(decodeURIComponent(encoded));
+        if (!user.modules.some(m => m.id === scope)) throw Error();
+        workspace(user);
+        return;
+    }
     for (let attempt=0;attempt<2;attempt++) {
         let response;
         try {
