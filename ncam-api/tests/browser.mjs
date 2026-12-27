@@ -103,6 +103,12 @@ const {send,close} = launch(binary,profile);
 
 try {
     for (const width of [1280,360]) {
+        // Each viewport exercises a complete login and navigation suite.
+        // Keep its synthetic accounts and protected asset request budget independent.
+        if (width === 360) {
+            env.DB.sql.close();
+            env.DB = database();
+        }
         const {targetId} = await send("Target.createTarget",{url:"about:blank"});
         const {sessionId} = await send("Target.attachToTarget",{targetId,flatten:true});
         const command = (method,params) => send(method,params,sessionId);
@@ -168,7 +174,7 @@ try {
         await waitFor("document.querySelector('[role=status]')?.textContent.includes('Discord sign-in failed')");
         await waitFor(restricted + " && !location.hash");
         assert.equal(await signIn(env.OWNER_DISCORD_ID),"/");
-        if (width === 1280) seedMembers();
+        seedMembers();
         await command("Page.navigate",{url:site + "/"});
         await waitFor("document.querySelector('#admin')?.offsetWidth > 0");
         await waitFor("document.querySelector('#identity img')?.naturalWidth > 0");
@@ -351,7 +357,7 @@ try {
         await evaluate("document.querySelector('#bar a').click()");
         await waitFor("location.pathname === '/' && document.querySelectorAll('#modules button').length === 2");
         await evaluate("document.querySelector('#modules button:last-child').click()");
-        await waitFor("document.querySelector('#role')?.textContent === 'Editor'");
+        await waitFor("document.querySelector('#role')?.textContent === 'Editor' && !document.querySelector('#draft').hidden");
         await waitFor("document.querySelector('canvas').getContext('2d').imageSmoothingEnabled === false && document.querySelector('#terrain').checked");
         assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
         assert.equal(await evaluate("document.querySelector('#block').textContent"),"X -2216   Z 14456");
