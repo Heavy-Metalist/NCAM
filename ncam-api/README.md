@@ -261,7 +261,7 @@ The functional New Constance Trading Company workspace must wait until in-game s
 
 ## NCPA workspace
 
-[Plot Arrangement](NCPA.md) covers the protected Caeldun map and private Xaero preview, Atlas review, controls, screenshots and future property model.
+[Plot Arrangement](NCPA.md) covers the protected Caeldun map and private Xaero preview, Atlas review, controls, screenshots and the persistent municipal property editor.
 
 ## NCME workspace
 
@@ -312,7 +312,7 @@ From the repository root, use Node 24, Python 3.12 and Chrome.
     python3 tests/browser_ci.py
 
 The required **NCME security and regression tests** check runs all suites.
-The isolated tests use Node's in-memory SQLite with the actual migration,
+The isolated tests use Node's in-memory SQLite with the actual migrations,
 synthetic IDs and intercepted Discord requests. No credentials or external
 services are needed. Do not use a production redirect for local testing.
 The exact origin restriction intentionally rejects browser requests sent
@@ -321,6 +321,7 @@ See [verification notes](TESTING.md) for additional local runtime checks.
 
 ## Deployment and recovery
 
+For NCPA, review [migrations 0002–0003 and the property rollout](NCPA.md#storage-authorization-and-rollout) before any release.
 Follow [closed installation, migration and rollback](OPERATIONS.md).
 Use Wrangler 4.177.0 and the existing EU D1 database. Phase 2.3 adds no
 tables or migration. Do not edit or replay an applied 0001. Keep authentication

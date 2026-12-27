@@ -1,22 +1,72 @@
 # New Constance Plot Arrangement
 
-## Step 33.1 · Caeldun
+## Step 33.2 · New Constance Municipality, Tirwenn
 
-Open **Plot Arrangement** from the NCAM workspace. Drag to pan, use the
-wheel or +/− to zoom, and use the crosshair button to reset the camera.
-Tap a chunk to inspect it. With the canvas focused, use the arrow keys
-to move by one chunk and Enter to select the centre. Inspecting and
-drafting are separate modes. Switching modes clears the local selection.
+Open **Plot Arrangement**. The map uses Caeldun world coordinates. The export
+is a working extent and makes no claim about municipal jurisdiction.
 
-The NCAM Worker checks the session and the NCPA Viewer capability on
-every request for the document and its dependencies under `/plots/`.
-The owner and NCPA Editors can also start **Draft shape**. This checks
-`POST /api/modules/ncpa/edit-check` with the session CSRF token before
-enabling multi-selection. Tap again to remove a cell. All geometry is
-temporary browser memory. A revoked session cannot fetch fresh resources
-or reauthorize a draft. An already open canvas can still display and
-manipulate previously loaded terrain. There is no property write endpoint.
-Do not treat the browser or a successful earlier check as write authority.
+| Task | Mouse | Touch or keyboard |
+| --- | --- | --- |
+| Inspect | Left-click | Tap or use arrows and Enter on the map |
+| Move | Left-drag, wheel zoom | Drag in Inspect, use arrows, +/− and reset |
+| Open actions | Right-click | Tap a chunk then Tools, or Shift+F10 at the centre |
+| Draft | Right-drag across free chunks | Draft shape → Paint, or arrows and Enter to toggle |
+| Erase | Shift + right-drag | Erase, or Enter on a selected cell |
+| History | Undo and Redo | Ctrl+Z and Ctrl+Y |
+| Dismiss | Click outside a menu | Escape closes the menu or cancels a draft |
+
+Use menu arrows, Home, End and Enter to choose an action. Paint and Erase
+toggle off to resume panning. A continuous stroke is one operation, with
+up to 60 draft steps. Inspect or Cancel draft discards unsaved work.
+**Create property** saves the name, classification and absolute chunks.
+Select a saved parcel and open Tools to edit details or boundaries or to
+confirm deletion. Property fills default to 35%. Opacity affects only fills.
+Names wrap within the parcel where possible. Inspect a narrow parcel to
+prioritize its full label above the geometry. Neighbouring labels that would
+overlap are suppressed while inspecting. Zoom out to hide subtitles first.
+Inspection always shows the full name. Unclassified land is the absence of
+a property. Owners and Editors can choose **Private** (#E87924) or
+**Taken private land** (#BF6666) when creating or changing a plot.
+Both store the private classification. The separate occupancy flag is
+manual and has no resident identity. Shift + right-drag without a selection
+does nothing. No automatic reclassification or reclamation occurs. Landmarks include churches, parks, monuments and
+cultural sites. Use fictional names and no personal information in previews.
+
+### Storage, authorization and rollout
+
+The disposable SQLite preview applies all migrations at startup. Saved
+properties persist across reloads and users until the launcher stops.
+CI uses generated images and synthetic properties. Keep private maps and
+screenshots off GitHub.
+
+Review [0002_properties.sql](migrations/0002_properties.sql) and [0003_private_reclamation.sql](migrations/0003_private_reclamation.sql)
+in order after 0001. Existing properties start without a reclamation hold.
+Rehearse on an isolated local database with the existing Wrangler setup:
+
+```sh
+wrangler d1 migrations apply ncam-db --local --config wrangler.example.toml
+```
+
+For a future separately approved release, verify a recovery point, apply the
+additive migrations before the Worker, then verify read and write access with
+test roles. Roll back the Worker and assets together if necessary. Leave the
+new tables intact to preserve saved data. No production migration is part of
+this step.
+
+The Worker checks Viewer access on the assets and GET /api/ncpa/properties.
+POST requires the live Editor capability or owner access, same origin and
+CSRF. Only this endpoint accepts up to 64 KiB. No actor, resident or custom
+colour is stored. Only private land accepts a boolean occupied flag.
+Omitting it preserves existing private occupancy or defaults to false on creation. Names are limited to 64 characters and may include underscores, forward
+slashes, apostrophes and semicolons. Use at least one letter or number.
+Outer whitespace, control characters and markup are rejected.
+World is server-selected. Each write rechecks the live session in SQL.
+A property has an opaque ID and an increasing revision. Updates and deletes
+require the exact revision. SQLite triggers maintain a unique world/X/Z
+occupancy index from the chunk pairs in the same statement. Overlap or a
+stale revision returns 409. Reload to review the latest state before retrying.
+Changes from another tab are visible after reload or the next successful save.
+Revoked clients cannot re-fetch or save. An open tab may still show old data.
 
 ## Settlers Atlas review
 
@@ -98,24 +148,26 @@ preserving holes, islands and concave corners.
    before relying on the map. Missing terrain leaves only grid and selection.
    Never add real exports or screenshots to Git, CI or public assets.
 
-Future implementation plan, with no schema changes in this phase:
+Future work outside this migration:
 
-1. Separate a versioned terrain provider and independently sourced territory
-   masks from municipal parcel records. Key each parcel by stable ID and
-   world, with display name, approved colour, category and revision. Store
-   membership by integer chunk coordinates. Enforce unique occupancy per
-   world and validate bounds, overlap and territory policy on the server.
-2. Reference assignments by stable internal member key, with the Minecraft
-   username resolved for authorized readers. Keep dated assignment events
+1. Keep any independently sourced territory masks separate from parcel records.
+   Validate future territory policies server-side before accepting changes.
+2. Future resident assignments must use a dedicated Minecraft username field
+   separate from the property name. Preserve original spelling and case,
+   including underscores. Use case-insensitive exact comparison against
+   verified Herald usernames. Never infer identity from a property label. Keep dated assignment events
    and actor/reason metadata under an approved retention policy. Require a
    fresh server-side Editor check and atomic revision check for every change.
-3. Only introduce Herald after permission and identity mapping review.
-   A verified current roster can mark departures. Failed or incomplete syncs
-   must leave membership unknown. Derive an orange **Ex-username** label
-   with a textual former-member status from confirmed departure, without
-   changing the saved username, grants or property ownership.
-4. Require explicit authorized reclamation and reassignment with confirmation,
-   a reason and a history event. Never release plots automatically on departure.
+3. Steps 34–35 will link a taken parcel to an assigned Minecraft resident.
+   Only a verified, complete and current Herald roster may establish a
+   departure. Failed, partial, unverified or stale data must leave assignments
+   untouched. Manual markers alone cannot establish an absent resident.
+4. On verified departure, atomically archive the assignment in ownership
+   history, end the active assignment, increment the revision, clear occupancy
+   and set `reclamation_required=1`. Keep the land orange **Private**.
+   Never convert it to public land automatically. Require manual reclamation
+   before reassignment. Ordinary updates and deletes cannot bypass the hold.
+   No roster processing, assignments, history or reclamation actions run yet.
 
 ## Local review
 

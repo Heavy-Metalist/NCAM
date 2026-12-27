@@ -33,3 +33,29 @@ export function fit(area,width,height) {
 export function inside(area,{x,z}) {
     return x >= area.x && x < area.x+area.width && z >= area.z && z < area.z+area.height;
 }
+
+// Split the segment exactly at vertical and horizontal grid crossings.
+// Midpoints visit each traversed cell once, even for fast diagonal strokes.
+export function stroke(from,to,area) {
+    const cuts = new Set([0,1]);
+    for (const [axis,length] of [["x",area.width],["z",area.height]]) {
+        const delta = to[axis]-from[axis];
+        if (!delta) continue;
+        for (let line=area[axis];line<=area[axis]+length;line+=size) {
+            const t = (line-from[axis])/delta;
+            if (t>0 && t<1) cuts.add(t);
+        }
+    }
+    const points = [...cuts].sort((a,b)=>a-b);
+    const result = new Set();
+    function visit(p) {
+        if (inside(area,p)) result.add(chunk(p).join());
+    }
+    visit(from);
+    for (let i=1;i<points.length;i++) {
+        const t = (points[i-1]+points[i])/2;
+        visit({x:from.x+t*(to.x-from.x),z:from.z+t*(to.z-from.z)});
+    }
+    visit(to);
+    return result;
+}

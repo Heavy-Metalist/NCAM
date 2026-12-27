@@ -45,6 +45,13 @@ try {
         await wait("document.querySelector('#login')?.disabled === false");
         await evaluate("document.querySelector('#persona').value = Array.from(document.querySelector('#persona').options).find(o=>o.text==='"+name+"').value");
         await click("#login");
+        const logoSize = name === "Owner" ? 28 : 56;
+        const logoSelector = name === "Owner" ? "#rail .ncme-logo" : "#modules .ncme-logo";
+        await wait(`(() => {
+            const img = document.querySelector('${logoSelector}');
+            return img?.naturalWidth > 0 && img.offsetWidth === ${logoSize} &&
+                img.offsetHeight === ${logoSize} && getComputedStyle(img).objectFit === "contain";
+        })()`);
         await click(name === "Owner" ? "#rail a[href*=market]" : "#modules [data-module=ncme]");
         const ready = `location.pathname === '/market/' &&
             document.querySelector('#rail [aria-current]')?.textContent.includes('NCME · ${level}') &&
@@ -64,11 +71,37 @@ try {
         await click("[data-tab=trending]");
         await click("#calculator-toggle");
         await wait("document.querySelector('#calculator-total').textContent.includes('GN')");
+        if (name==="Owner" || name==="CopperFox") {
+            await click("#rail a[href*=plots]");
+            await wait("document.querySelector('#draft')?.hidden===false");
+            if (name==="Owner") {
+                await click("#tools");
+                await click("#menu button");
+                await evaluate("document.querySelector('#name').value='Preview House'");
+                await click("#confirm");
+                await wait("document.querySelector('#result').textContent.includes('Preview House')");
+                await command("Page.reload");
+                await wait("document.querySelector('#draft')?.hidden===false && !document.querySelector('#result').textContent.includes('Preview House')");
+            }
+            await click("canvas");
+            await wait("document.querySelector('#result').textContent.includes('Preview House')");
+            console.log("PASS preview NCPA saved property",name);
+        }
         if (name !== "Owner") await click("#member-account > button");
         await click("#signout");
         await wait("document.querySelector('#login')?.disabled === false");
         console.log("PASS preview /market/",name,level);
     }
+    await evaluate("document.querySelector('#persona').value='4'");
+    await click("#login");
+    await click("#modules [data-module=ncpa]");
+    await wait("document.querySelector('#role')?.textContent==='Viewer'");
+    await wait("document.querySelector('#help').textContent.includes('Tools')");
+    await click("canvas");
+    await wait("document.querySelector('#result').textContent.includes('Preview House')");
+    await click("#tools");
+    assert.ok(await evaluate("document.querySelector('#draft').hidden && document.querySelector('#menu').innerText==='Property details'"));
+    console.log("PASS preview NCPA Viewer read only");
 } finally {
     close();
     child.kill();

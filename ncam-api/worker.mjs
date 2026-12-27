@@ -1,3 +1,4 @@
+import {properties,propertyPath,propertyLimit} from "./properties.mjs";
 import {marketPath,marketResponse} from "./market.mjs";
 import {unlock, spend, gateCookie} from "./gate.mjs";
 import {cookie} from "./security.mjs";
@@ -12,7 +13,7 @@ const callbackPath = "/auth/discord/callback";
 const gate = "/auth/owner/gate";
 const signIn = "/auth/discord/start";
 const files = ["/nctc-logo.webp","/workspace.js","/workspace.css","/","/app.js","/style.css","/matrix.svg","/privacy","/privacy.js"];
-const plotFiles = new Set(["/plots/","/plots/map.css","/plots/map.js","/plots/geometry.js","/plots/terrain.js","/plots/terrain.png"]);
+const plotFiles = new Set(["/plots/land.js","/plots/labels.js","/plots/","/plots/map.css","/plots/map.js","/plots/geometry.js","/plots/terrain.js","/plots/terrain.png"]);
 const contact = "/api/privacy/contact";
 const mutations = [gate,signIn,"/api/register","/api/logout","/api/delete"];
 const actions = ["approve","reject","revoke","delete","permission"];
@@ -58,13 +59,14 @@ async function route(request, env, url, access) {
     const callback = path === callbackPath;
     const action = actions.find(a => path === "/api/admin/" + a);
     const market = marketPath(path);
+    const parcels = path === propertyPath;
     const plots = plotFiles.has(path);
     const trading = path === "/trading/";
     const moduleRoute = /^\/api\/modules\/([a-z0-9-]+)(\/edit-check)?$/.exec(path);
     const admin = path === "/api/admin/users" || action;
     const search = path === "/api/admin/users" && request.method === "POST";
-    const post = search || mutations.includes(path) || action || moduleRoute?.[2];
-    check(post || callback || admin || market || plots || trading || moduleRoute || path === "/api/session",404);
+    const post = (parcels && request.method === "POST") || search || mutations.includes(path) || action || moduleRoute?.[2];
+    check(parcels || post || callback || admin || market || plots || trading || moduleRoute || path === "/api/session",404);
     check(request.method === (post ? "POST" : "GET"),405);
     const versioned = ["/market/app.js","/market/style.css"].includes(path) && /^\?v=\d+$/.test(url.search);
     check(callback || versioned || (!search && path === "/api/admin/users") || !url.search);
@@ -87,7 +89,7 @@ async function route(request, env, url, access) {
         await identity.verify(env.DB);
         return exchange(request,env,url,identity,access);
     }
-    const body = post ? await jsonBody(request,1024) : null;
+    const body = post ? await jsonBody(request,parcels ? propertyLimit : 1024) : null;
     if (path === gate) return unlock(env,access,body);
     if (path === signIn) {
         exact(body);
@@ -114,13 +116,14 @@ async function route(request, env, url, access) {
         return end(env.DB,identity.ownerKey,session,true);
     }
     const user = await account(env.DB,session);
-    if (market || plots || trading || moduleRoute) {
-        const scope = market ? "ncme" : plots ? "ncpa" : trading ? "nctc" : moduleRoute[1];
+    if (parcels || market || plots || trading || moduleRoute) {
+        const scope = market ? "ncme" : (plots || parcels) ? "ncpa" : trading ? "nctc" : moduleRoute[1];
         const module = modules.find(m => m.id === scope);
         check(module,404);
-        if (post) exact(body,"module");
+        if (post && !parcels) exact(body,"module");
         const required = post ? "Editor" : "Viewer";
-        check(authorize(user,module,post ? body.module : module.id,required),403);
+        check(authorize(user,module,post && !parcels ? body.module : module.id,required),403);
+        if (parcels) return properties(env.DB,session,body);
         if (plots || trading) return env.ASSETS.fetch(new Request(origin+path));
         if (market) return marketResponse(env,path,path === "/market/" ? summary(user,session.csrf) : null);
         // Capability check only. No domain data or editor mutations.

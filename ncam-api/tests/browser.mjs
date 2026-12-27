@@ -103,6 +103,12 @@ const {send,close} = launch(binary,profile);
 
 try {
     for (const width of [1280,360]) {
+        // Each viewport exercises a complete login and navigation suite.
+        // Keep its synthetic accounts and protected asset request budget independent.
+        if (width === 360) {
+            env.DB.sql.close();
+            env.DB = database();
+        }
         const {targetId} = await send("Target.createTarget",{url:"about:blank"});
         const {sessionId} = await send("Target.attachToTarget",{targetId,flatten:true});
         const command = (method,params) => send(method,params,sessionId);
@@ -168,7 +174,7 @@ try {
         await waitFor("document.querySelector('[role=status]')?.textContent.includes('Discord sign-in failed')");
         await waitFor(restricted + " && !location.hash");
         assert.equal(await signIn(env.OWNER_DISCORD_ID),"/");
-        if (width === 1280) seedMembers();
+        seedMembers();
         await command("Page.navigate",{url:site + "/"});
         await waitFor("document.querySelector('#admin')?.offsetWidth > 0");
         await waitFor("document.querySelector('#identity img')?.naturalWidth > 0");
@@ -180,6 +186,7 @@ try {
         await evaluate("document.querySelector('#toggle').click()");
         assert.ok(await evaluate(width < 801 ? "document.body.classList.contains('drawer')" : "document.body.classList.contains('compact')"));
         assert.ok(await evaluate("!document.querySelector('#member-account') && !document.querySelector('#erase')"));
+        await waitFor("document.querySelector('#rail .ncme-logo')?.naturalWidth > 0 && document.querySelector('#rail .ncme-logo').width === 28");
         await waitFor("document.querySelector('#rail .nctc-logo')?.naturalWidth === 1024");
         assert.ok(await evaluate("document.querySelector('#rail .nctc-logo').offsetWidth === 28"));
         if (width === 360 && process.env.NCAM_SCREENSHOTS) {
@@ -277,7 +284,9 @@ try {
             assert.equal(await evaluate("document.querySelector('#greeting').textContent"),
                 "Welcome to the collective information matrix, where knowledge empowers progress and possibilities are limitless.");
             assert.ok(await evaluate("!document.querySelector('[role=status]').textContent && document.documentElement.scrollWidth <= innerWidth"));
+            assert.equal(await evaluate("!!document.querySelector('#modules .ncme-logo')"),expected.includes("ncme"));
             if (mask !== 7) continue;
+            await waitFor("document.querySelector('#modules .ncme-logo')?.naturalWidth > 0 && document.querySelector('#modules .ncme-logo').width === 56");
             await waitFor("document.querySelector('#modules .nctc-logo')?.naturalWidth === 1024 && document.querySelector('#modules .nctc-logo').width === 56");
             await capture("member");
             await evaluate("document.querySelector('#member-account > button').focus()");
@@ -348,7 +357,7 @@ try {
         await evaluate("document.querySelector('#bar a').click()");
         await waitFor("location.pathname === '/' && document.querySelectorAll('#modules button').length === 2");
         await evaluate("document.querySelector('#modules button:last-child').click()");
-        await waitFor("document.querySelector('#role')?.textContent === 'Editor'");
+        await waitFor("document.querySelector('#role')?.textContent === 'Editor' && !document.querySelector('#draft').hidden");
         await waitFor("document.querySelector('canvas').getContext('2d').imageSmoothingEnabled === false && document.querySelector('#terrain').checked");
         assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
         assert.equal(await evaluate("document.querySelector('#block').textContent"),"X -2216   Z 14456");
@@ -383,6 +392,102 @@ try {
         for (const k of ["Enter","ArrowRight","Enter","ArrowRight","Enter","ArrowUp","Enter"])
             await key(k);
         assert.equal(await evaluate("document.querySelector('#result').textContent"),"4 chunks · 1024 blocks²");
+        await key("Enter");
+        assert.ok(await evaluate("document.querySelector('#result').textContent.startsWith('3 chunks')"));
+        const tap = selector => evaluate("document.querySelector('"+selector+"').click()");
+        const result = () => evaluate("document.querySelector('#result').textContent");
+        await tap("#cancel");
+        const right = (type,x,shift=false) => command("Input.dispatchMouseEvent",{
+            type,x:canvasLeft+x,y:270,button:"right",buttons:type==="mouseReleased" ? 0 : 2,
+            modifiers:shift ? 8 : 0,clickCount:1
+        });
+        await right("mousePressed",135);
+        await right("mouseReleased",135);
+        assert.ok(await evaluate("document.querySelector('#menu').innerText.includes('Start selection')"));
+        await command("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape"});
+        assert.ok(await evaluate("document.activeElement===document.querySelector('canvas')"));
+        const sweep = async shift => {
+            await right("mousePressed",120,shift);
+            await right("mouseMoved",230,shift);
+            await right("mouseReleased",120,shift);
+        };
+        await sweep(true);
+        assert.ok(await evaluate("document.querySelector('#actions').hidden && document.querySelector('#draft').getAttribute('aria-pressed')==='false'"));
+        await sweep(false);
+        const strokeResult = await result();
+        assert.ok(parseInt(strokeResult)>5);
+        await sweep(true);
+        assert.equal(await result(),"0 chunks · 0 blocks²");
+        for (const k of ["z","y","z"]) {
+            await command("Input.dispatchKeyEvent",{type:"keyDown",key:k,modifiers:2});
+            assert.equal(await result(),k==="y" ? "0 chunks · 0 blocks²" : strokeResult);
+        }
+        await tap("#cancel");
+        if (width===360) {
+            await command("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+            await tap("#draft");
+            await tap("#add");
+            for (const [type,x] of [["touchStart",120],["touchMove",200],["touchEnd",0]])
+                await command("Input.dispatchTouchEvent",{type,touchPoints:x ? [{x:canvasLeft+x,y:270}] : []});
+            await waitFor("parseInt(document.querySelector('#result').textContent)>5");
+            await tap("#cancel");
+            await command("Emulation.setTouchEmulationEnabled",{enabled:false});
+        }
+        await tap("#home");
+        await tap("#draft");
+        for (const k of ["Enter","ArrowRight","Enter","ArrowRight","Enter","ArrowUp","Enter","ArrowLeft","Enter","ArrowLeft","Enter","ArrowUp","Enter"])
+            await key(k);
+        await tap("#save");
+        const submit = async (name,kind) => {
+            await evaluate("document.querySelector('#name').value="+JSON.stringify(name)+";document.querySelector('#kind').value="+JSON.stringify(kind));
+            await tap("#confirm");
+            await waitFor("document.querySelector('#result').textContent.startsWith("+JSON.stringify(name)+")");
+        };
+        const privateOptions = "Array.from(document.querySelector('#kind').options).filter(o=>['private','taken'].includes(o.value)).map(o=>o.text).join('|')";
+        assert.equal(await evaluate(privateOptions),"Private|Taken private land");
+        await evaluate("document.querySelector('#name').value='<invalid>'");
+        await tap("#confirm");
+        assert.ok(await evaluate("document.querySelector('dialog').open && !!document.querySelector('#failure').textContent"));
+        const longName = "King's_House/West;".padEnd(64,"W");
+        await submit(longName,"taken");
+        // Verify actual canvas text and screen-space type at maximum zoom.
+        await evaluate(`(() => {
+            const ctx = document.querySelector("canvas").getContext("2d");
+            const original = ctx.fillText;
+            window.drawn = [];
+            ctx.fillText = function(text,...args) {
+                window.drawn.push([text,this.font]);
+                return original.call(this,text,...args);
+            };
+            for (let i=0;i<18;i++) document.querySelector("#plus").click();
+        })()`);
+        await waitFor("window.drawn.some(([s,f])=>s==='Taken private land' && f.includes('12px'))");
+        assert.equal(await evaluate("window.drawn.filter(([,f])=>f.includes('16px')).map(([s])=>s).join('').slice(0,64)"),longName);
+        await evaluate("delete document.querySelector('canvas').getContext('2d').fillText");
+        for (let i=0;i<18;i++) await tap("#minus");
+        assert.ok((await result()).includes("Taken private land"));
+        const tool = async title => {
+            await tap("#tools");
+            await evaluate("Array.from(document.querySelectorAll('#menu button')).find(b=>b.textContent==='"+title+"').click()");
+        };
+        await tool("Change plot type");
+        assert.equal(await evaluate(privateOptions),"Private|Taken private land");
+        assert.equal(await evaluate("document.querySelector('#kind').value"),"taken");
+        await submit("West House","private");
+        assert.ok((await result()).includes("Private"));
+        await tool("Rename property");
+        await submit("Civic Park","landmark");
+        await tool("Edit boundaries");
+        await key("ArrowUp");
+        await key("Enter");
+        await tap("#save");
+        await submit("Civic Park","landmark");
+        assert.ok((await result()).includes("8 chunks"));
+        await evaluate("document.querySelector('#opacity').value=70;document.querySelector('#opacity').dispatchEvent(new Event('input'))");
+        assert.equal(await evaluate("document.querySelector('#percent').textContent"),"70%");
+        for (let i=0;i<(width===360 ? 9 : 8);i++) await key("+");
+        await key("ArrowDown"); await key("ArrowDown");
+        await key("ArrowRight");
         if (process.env.PLOT_SCREENSHOTS) {
             await delay(350);
             const height = await evaluate("document.documentElement.scrollHeight");
@@ -390,10 +495,14 @@ try {
                 clip:{x:0,y:0,width,height,scale:1}});
             writeFileSync(new URL("../screenshots/plots-"+width+".png",import.meta.url),Buffer.from(data,"base64"));
         }
-        await key("Enter");
-        assert.ok(await evaluate("document.querySelector('#result').textContent.startsWith('3 chunks')"));
-        for (const id of ["terrain","grid","plus","minus","home","clear"])
-            await evaluate("document.querySelector('#"+id+"').click()");
+        await tool("Delete property");
+        await tap("#back");
+        assert.ok((await result()).includes("Civic Park"));
+        await tool("Delete property");
+        await tap("#confirm");
+        await waitFor("document.querySelector('#result').textContent==='No chunk selected' && !document.querySelector('dialog').open");
+        for (const id of ["terrain","grid","labels","selection","properties","plus","minus","home","clear"])
+            await tap("#"+id);
         assert.ok(await evaluate("!document.querySelector('input:checked') && document.querySelector('#clear').disabled"));
         await evaluate("document.querySelector('#bar a').click()");
         await waitFor("location.pathname === '/' && document.querySelectorAll('#modules button').length === 2");

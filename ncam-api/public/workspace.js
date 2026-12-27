@@ -21,13 +21,18 @@ function icon(parent,d) {
     svg.append(path);
     parent.append(svg);
 }
+const moduleLogos = new Map([
+    ["ncme","/market/assets/ncme-logo.png"],
+    ["nctc","/nctc-logo.webp"]
+]);
 function moduleIcon(parent,module,size) {
-    if (module.id !== "nctc") return icon(parent,module.icon);
+    const src = moduleLogos.get(module.id);
+    if (!src) return icon(parent,module.icon);
     const image = node("img",parent);
-    image.src = "/nctc-logo.webp";
+    image.src = src;
     image.alt = "";
     image.width = image.height = size;
-    image.className = "nctc-logo";
+    image.className = module.id+"-logo";
 }
 function action(parent,label,d) {
     const button = node("button",parent);

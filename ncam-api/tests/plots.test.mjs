@@ -45,3 +45,73 @@ test("Caeldun corners and half-open edges at desktop and mobile fit scales",() =
         assert.equal(outline(new Set(["-164,878","-163,878","-163,879"])).length,8);
     }
 });
+
+import {stroke} from "../public/plots/geometry.js";
+import {anchor,labels} from "../public/plots/labels.js";
+import {classification,validPropertyName} from "../public/plots/land.js";
+
+test("strokes cross every intervening cell, including narrow diagonal crossings",()=>{
+    const a = {x:-2623,z:14049}, b={x:-1809,z:14049};
+    assert.equal(stroke(a,b,terrain).size,51);
+    assert.deepEqual(stroke(a,b,terrain),stroke(b,a,terrain));
+    assert.deepEqual([...stroke(a,{x:-2591,z:14066},terrain)],["-164,878","-163,878","-163,879","-162,879"]);
+    assert.equal(stroke({x:-3000,z:14049},a,terrain).size,1);
+});
+
+test("label rectangles fit entirely within concave, hollow and disconnected terrain",()=>{
+    const chunks = [[0,0],[1,0],[2,0],[0,1],[2,1],[0,2],[1,2],[2,2],[9,9]];
+    const p = {chunks,cells:new Set(chunks.map(c=>c.join())),cx:1.5,cz:1.5};
+    assert.equal(anchor(p,2,2),null);
+    assert.deepEqual(anchor(p,3,1),[1.5,0.5]);
+    assert.deepEqual(classification({kind:"private",occupied:true}),["Taken private land","#BF6666"]);
+    assert.deepEqual(classification({kind:"private",occupied:false}),["Private","#E87924"]);
+});
+
+
+test("property names accept municipal punctuation without markup or controls",()=>{
+    for (const name of ["_East/West; King's Hall","O’Brien & Co. (1)","A".repeat(64)])
+        assert.ok(validPropertyName(name));
+    for (const name of ["","<script>","Hall\nEast","A\tB","A\u0000B","A\u007fB","A".repeat(65)])
+        assert.equal(validPropertyName(name),false);
+});
+
+test("adjacent long labels yield to an inspected multiline box and return after deselection",()=>{
+    const parcel = (name,x,z) => ({name,kind:"private",chunks:[[x,z]],cells:new Set([[x,z].join()]),cx:x+0.5,cz:z+0.5});
+    const upper = parcel("Upper_Long_House",2,1);
+    const lower = parcel("W".repeat(64),2,2);
+    const far = parcel("Depot",5,1);
+    const parcels = [upper,far,lower];
+    let boxes;
+    const ctx = {
+        save(){},restore(){},beginPath(){},fill(){},
+        measureText(text) {
+            const width = text.length*(this.font.includes("12px") ? 6 : 10);
+            return {width,actualBoundingBoxLeft:width/2,actualBoundingBoxRight:width/2,
+                actualBoundingBoxAscent:8,actualBoundingBoxDescent:8};
+        },
+        roundRect(x,y,w,h) {
+            for (const b of boxes)
+                assert.ok(x>=b.x+b.w || x+w<=b.x || y>=b.y+b.h || y+h<=b.y);
+            boxes.push({x,y,w,h,lines:[]});
+        },
+        fillText(text,x,y) {
+            const b = boxes.at(-1), half = this.measureText(text).width/2;
+            assert.ok(x-half>=b.x && x+half<=b.x+b.w && y-8>=b.y && y+8<=b.y+b.h);
+            if (b.lines.length) assert.ok(y>=b.lastY+16);
+            b.lastY = y;
+            b.lines.push(text);
+        }
+    };
+    function render(selected,step=120,left=0) {
+        boxes = [];
+        labels(ctx,parcels,left,0,step,850,620,selected);
+        return boxes.map(b=>b.lines.join(""));
+    }
+    assert.deepEqual(render(null),[upper.name+"Private","DepotPrivate"]);
+    assert.deepEqual(render(lower),[lower.name+"Private","DepotPrivate"]);
+    assert.ok(boxes[0].lines.length>2 && boxes[0].y+boxes[0].h<240);
+    assert.deepEqual(render(null),[upper.name+"Private","DepotPrivate"]);
+    assert.ok(render(lower,160,-80).includes(lower.name+"Private"));
+    assert.deepEqual(render(lower,20),[lower.name]);
+    assert.deepEqual(render(lower,120,-500),["DepotPrivate"]);
+});

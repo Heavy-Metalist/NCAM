@@ -853,7 +853,7 @@ test("NCPA routes require their own grant and draft checks require Editor", asyn
         reads++;
         return new Response("fixture");
     }};
-    const paths = ["/plots/","/plots/map.css","/plots/map.js","/plots/geometry.js","/plots/terrain.js","/plots/terrain.png"];
+    const paths = ["/plots/land.js","/plots/labels.js","/plots/","/plots/map.css","/plots/map.js","/plots/geometry.js","/plots/terrain.js","/plots/terrain.png"];
     async function verify(session,status) {
         const before = reads;
         for (const path of paths) {
@@ -912,4 +912,92 @@ test("Trading Company workspace requires a live NCTC grant or owner",async () =>
     env.NCAM_ACCESS_MODE = "closed";
     assert.equal((await call(page,admin)).status,503);
     assert.equal(count,3);
+});
+
+test("municipal edits require live Editor access, CSRF, valid bounds and atomic revisions",async () => {
+    const path = "/api/ncpa/properties";
+    const draft = {action:"create",name:"North Park",kind:"landmark",chunks:[[-164,878],[-163,878],[-163,879]]};
+    assert.equal((await call(path)).status,401);
+    const pending = await join();
+    assert.equal((await call(path,pending,draft)).status,403);
+    const admin = await login(owner);
+    await mutate(admin,"approve",await first(admin));
+    const set = async level => mutate(admin,"permission",await first(admin),{module:"ncpa",level});
+    await set("Viewer");
+    const viewer = await login();
+    assert.deepEqual(await (await call(path,viewer)).json(),[]);
+    assert.equal((await call(path,viewer,draft)).status,403);
+    await set("Editor");
+    const editor = await login();
+    assert.equal((await call(path,{...editor,csrf:""},draft)).status,403);
+    assert.equal((await call(path,editor,draft,{Origin:"https://example.invalid"})).status,403);
+    for (const patch of [{chunks:[]},{chunks:[[0,878]]},{chunks:[[-114,929]]},{chunks:[[-115.5,900]]},
+        {chunks:[[-114,928],[-114,928]]},{chunks:[null]},{kind:"occupied"},{color:"red"},{occupied:true},
+        {name:""},{name:"<svg>"},{name:"a".repeat(65)},{kind:"__proto__"}]) {
+        assert.equal((await call(path,editor,{...draft,...patch})).status,400);
+    }
+    assert.ok(!(await call(path,editor,{...draft,name:"a".repeat(66000)})).ok);
+    const result = await call(path,editor,draft);
+    assert.equal(result.status,200);
+    const {id} = await result.json();
+    const update = {...draft,action:"update",id,revision:1,name:"West Park",kind:"private"};
+    const other = {...draft,chunks:[[-114,928]]};
+    assert.equal((await call(path,admin,other)).status,200);
+    const read = async () => (await (await call(path,admin)).json()).find(p => p.id===id);
+    assert.equal((await call(path,editor,{...update,chunks:[[-115,928],[-114,928]]})).status,409);
+    assert.deepEqual((await read()).chunks,draft.chunks);
+    assert.equal((await call(path,admin,draft)).status,409);
+    const replies = await Promise.all([call(path,editor,update),call(path,admin,update)]);
+    assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
+    assert.deepEqual(await read(),{id,name:update.name,kind:"private",occupied:0,chunks:draft.chunks,revision:2});
+    const remove = {action:"delete",id,revision:2};
+    assert.equal((await call(path,editor,{...remove,revision:1})).status,409);
+    await set("Viewer");
+    assert.equal((await call(path,editor,remove)).status,401);
+    assert.equal((await call(path,await login(),remove)).status,403);
+    assert.equal((await call(path,admin,remove)).status,200);
+    assert.equal((await call(path,admin,draft)).status,200);
+});
+
+test("private occupancy changes are validated, atomic and blocked for unreclaimed parcels",async () => {
+    const path = "/api/ncpa/properties", admin = await login(owner);
+    const draft = {action:"create",name:"West House",kind:"private",occupied:true,chunks:[[-161,880]]};
+    for (const patch of [{occupied:1},{occupied:"false"},{occupied:null},{kind:"public"},
+        {kind:"taken"},{resident:"Nobody"},{reclamation_required:0}])
+        assert.equal((await call(path,admin,{...draft,...patch})).status,400);
+    const {id} = await (await call(path,admin,draft)).json();
+    const read = () => sql.prepare("SELECT kind,occupied,revision FROM ncpa_properties WHERE id=?").get(id);
+    assert.equal(read().occupied,1);
+    const edit = {...draft,action:"update",revision:1,id,occupied:false};
+    assert.equal((await call(path,admin,{...draft,chunks:[[-160,880]]})).status,200);
+    assert.equal((await call(path,admin,{...edit,chunks:[[-160,880]]})).status,409);
+    assert.equal(read().occupied,1);
+    assert.equal((await call(path,admin,edit)).status,200);
+    assert.equal(read().occupied,0);
+    assert.equal(read().kind,"private");
+    assert.equal((await call(path,admin,{...edit,occupied:true})).status,409);
+    assert.equal((await call(path,admin,{...edit,revision:2,occupied:true})).status,200);
+    const legacy = {...edit,revision:3,name:"East House"};
+    delete legacy.occupied;
+    assert.equal((await call(path,admin,legacy)).status,200);
+    assert.equal(read().occupied,1);
+    sql.prepare("UPDATE ncpa_properties SET occupied=0,reclamation_required=1 WHERE id=?").run(id);
+    for (const patch of [{...edit,occupied:true},{...legacy,kind:"public"},{action:"delete",id}])
+        assert.equal((await call(path,admin,{...patch,revision:4})).status,409);
+    assert.equal(read().occupied,0);
+    assert.equal(read().kind,"private");
+});
+
+test("NCPA stores punctuated names literally and rejects markup and controls",async()=>{
+    const session = await login(owner), path = "/api/ncpa/properties";
+    const name = "King's_House/West;".padEnd(64,"x");
+    const draft = {action:"create",name,kind:"private",chunks:[[-150,890]]};
+    for (const invalid of ["A\nB","A\u0000B","A\tB","<b>Hall</b>",name+"!","A".repeat(65)])
+        assert.equal((await call(path,session,{...draft,name:invalid})).status,400);
+    const {id} = await (await call(path,session,draft)).json();
+    const read = async () => (await (await call(path,session)).json())[0].name;
+    assert.equal(await read(),name);
+    const renamed = "_Market/Hall; O’Brien's";
+    assert.equal((await call(path,session,{...draft,id,revision:1,action:"update",name:renamed})).status,200);
+    assert.equal(await read(),renamed);
 });
