@@ -1,3 +1,5 @@
+import {configured} from "./gate.mjs";
+
 // The built-in version metadata binding changes on every new Worker version.
 // Never re-activate a retired version. Publish a fresh version for rollback.
 const versionId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -7,6 +9,7 @@ export function accessPolicy(env) {
     const id = env.NCAM_VERSION?.id;
     // Even legacy "true" is a veto. keep_vars may retain dashboard variables.
     if (env.NCAM_OPEN !== undefined || (mode !== "owner_only" && mode !== "public")
+        || (mode === "owner_only" && !configured(env))
         || typeof id !== "string" || !versionId.test(id)) {
         return {mode:"closed", scope:null};
     }

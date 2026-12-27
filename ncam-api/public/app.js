@@ -81,6 +81,13 @@ async function directory(modules) {
 }
 
 $("#login").onclick = run(async () => {
+    if (!$("#gate").hidden) {
+        const input = $("#test-secret");
+        const attempt = request("/auth/owner/gate",{secret:input.value});
+        input.value = "";
+        try { await attempt; }
+        catch { notice.textContent = "Sign-in unavailable. Please try again later."; return; }
+    }
     const url = new URL((await request("/auth/discord/start", {})).authorize);
     if (url.origin !== "https://discord.com" || url.pathname !== "/oauth2/authorize") throw 400;
     location.assign(url.href);
@@ -132,6 +139,7 @@ load().catch(code => {
     if (!csrf) {
         $("#welcome").hidden = false;
         $("#identity-note").hidden = false;
+        $("#gate").hidden = $("#owner-testing").hidden || code !== 401;
         $("#login").disabled = code !== 401;
         if (code === 401) return;
     }

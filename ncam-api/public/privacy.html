@@ -28,7 +28,7 @@
       <h2>What happens during Discord sign-in</h2>
       <p>NCAM uses Discord OAuth2 with the <code>identify</code> permission to verify your Discord account. Discord handles your sign-in. NCAM does not request your email address, messages, friends or server list from Discord.</p>
       <p>During sign-in, the Worker briefly processes your Discord ID. It uses HMAC-SHA256 with a private key to create a stable identifier. It discards the raw ID, profile and Discord tokens after processing. The owner's Discord ID is held separately as an encrypted secret to verify owner access.</p>
-      <p>During owner-only testing, anyone can start the Discord sign-in process. NCAM must check the returned identity before it knows who is signing in. Only the verified owner can start a session. An unsuccessful attempt does not create an account or store the visitor’s identity key.</p>
+      <p>During owner-only testing, NCAM requires a private testing secret before starting Discord sign-in. NCAM checks the submission without saving it. Failed attempts count toward abuse limits. NCAM must check the returned identity before it knows who is signing in. Only the verified owner can start a session. An unsuccessful attempt does not create an account or store the visitor’s identity key.</p>
 
       <h2>What NCAM stores in D1</h2>
       <p><strong>This is pseudonymous personal data.</strong> The identifier links your visits. Someone with the secret and your Discord ID could match it to your records. Your Minecraft username may also identify you.</p>
@@ -36,7 +36,7 @@
       <p>When you register, NCAM stores your identifier, a random account ID, your chosen Minecraft username, approval status, module permissions, a revision and the time of the last change. NCAM does not verify Minecraft account ownership. The owner can see usernames, statuses and permissions to review requests and manage access.</p>
 
       <h2>Cookies and sessions</h2>
-      <p>Two secure, first-party, HttpOnly cookies support sign-in. The sign-in cookie lasts up to five minutes. The session cookie lasts up to 12 hours. Sessions expire after 30 minutes of inactivity or 12 hours in total. Signing out, signing in again or changes to your access can end a session sooner.</p>
+      <p>Owner testing adds a secure, HttpOnly cookie for one sign-in attempt lasting up to five minutes. NCAM stores a digest of its random ticket with the access mode, version and expiry. Two secure, first-party, HttpOnly cookies support normal sign-in. The sign-in cookie lasts up to five minutes. The session cookie lasts up to 12 hours. Sessions expire after 30 minutes of inactivity or 12 hours in total. Signing out, signing in again or changes to your access can end a session sooner.</p>
       <p>NCAM stores SHA-256 digests of the sign-in state, verifier and session token in D1. Sign-ins and sessions are tied to the access mode and Worker version. Updates can require you to sign in again. The session record also contains the pseudonymous identifier and expiry times, even before registration. Viewing this notice and revealing the contact do not require a session.</p>
 
       <h2>Security and retention</h2>

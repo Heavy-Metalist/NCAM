@@ -1,12 +1,14 @@
+import {ticket} from "./gate.mjs";
 import {origin, callback, flow, sessionCookie, stateCookie, absolute, idle, random, valid,
     digest, readCookie, cookie, check, jsonBody, now} from "./security.mjs";
 
-export async function start(env, access) {
+export async function start(env, access, grant) {
     const state = random();
     const verifier = random();
     const challenge = await digest(verifier);
     await env.DB.prepare("INSERT INTO states(digest,binding,expires) VALUES(?,?,?)")
-        .bind(await digest(state), challenge + ":" + access.scope, now() + flow).run();
+        .bind(await digest(state), challenge + ":" + access.scope + (grant ? ":" + grant.key : ""),
+            grant?.expires ?? now() + flow).run();
     const url = new URL("https://discord.com/oauth2/authorize");
     url.search = new URLSearchParams({
         client_id: env.DISCORD_CLIENT_ID, response_type:"code", scope:"identify",
@@ -62,7 +64,8 @@ export async function exchange(request, env, url, identity, access) {
     const consumed = await env.DB.prepare(`DELETE FROM states
         WHERE digest=? AND substr(binding,1,43)=? AND expires>? RETURNING binding`)
         .bind(await digest(state), challenge, now()).first();
-    check(consumed?.binding === challenge + ":" + access.scope && !params.has("error") && params.getAll("code").length === 1
+    const suffix = access.mode === "owner_only" ? ":" + await ticket(request) : "";
+    check(consumed?.binding === challenge + ":" + access.scope + suffix && !params.has("error") && params.getAll("code").length === 1
         && /^[A-Za-z0-9._~-]{1,512}$/.test(code));
     const identityKey = await identify(env, code, verifier, identity.derive);
     // Do this before generating a token or passing the derived key to D1.

@@ -1,3 +1,5 @@
+import {unlock, spend, gateCookie} from "./gate.mjs";
+import {cookie} from "./security.mjs";
 import {accessPolicy} from "./access.mjs";
 import {modules} from "../ncam/modules.mjs";
 import {origin, check, Failure, jsonBody, exact, now, snowflake, limit, expiredLimits, cleanup} from "./security.mjs";
@@ -6,10 +8,11 @@ import {start, exchange, finish} from "./oauth.mjs";
 import {authenticate, account, authorize, summary, register, administer, list, end} from "./accounts.mjs";
 
 const callbackPath = "/auth/discord/callback";
+const gate = "/auth/owner/gate";
 const signIn = "/auth/discord/start";
 const files = ["/","/app.js","/style.css","/matrix.svg","/privacy","/privacy.js"];
 const contact = "/api/privacy/contact";
-const mutations = [signIn,"/api/register","/api/logout","/api/delete"];
+const mutations = [gate,signIn,"/api/register","/api/logout","/api/delete"];
 const actions = ["approve","reject","revoke","delete","permission"];
 
 function sameOriginPost(request) {
@@ -58,6 +61,7 @@ async function route(request, env, url, access) {
     check(post || callback || admin || moduleRoute || path === "/api/session",404);
     check(request.method === (post ? "POST" : "GET"),405);
     check(callback || path === "/api/admin/users" || !url.search);
+    if (path === gate) check(access.mode === "owner_only",403);
     const logout = path === "/api/logout";
     check(access.mode !== "closed" || logout,503);
     check(snowflake(env.DISCORD_CLIENT_ID)
@@ -66,7 +70,8 @@ async function route(request, env, url, access) {
     if (post) sameOriginPost(request);
     const identity = await identityContext(env.IDENTITY_HMAC_SECRET,env.OWNER_DISCORD_ID);
     const time = now();
-    const policy = callback || path === signIn ? ["auth",120,20]
+    const policy = path === gate ? ["gate",60,6]
+        : callback || path === signIn ? ["auth",120,20]
         : path === "/api/register" ? ["registration",60,6]
         : admin ? ["admin",240,90] : ["session",600,120];
     await limit(env.DB,request,...policy,time);
@@ -76,10 +81,12 @@ async function route(request, env, url, access) {
         return exchange(request,env,url,identity,access);
     }
     const body = post ? await jsonBody(request,1024) : null;
+    if (path === gate) return unlock(env,access,body);
     if (path === signIn) {
         exact(body);
+        const grant = access.mode === "owner_only" ? await spend(request,env.DB,access) : null;
         await identity.verify(env.DB,true);
-        return start(env,access);
+        return start(env,access,grant);
     }
     const session = await authenticate(request,env.DB,identity,access,logout);
     if (logout) {
@@ -125,6 +132,8 @@ export default {
                 ? finish() : Response.json({error:"Request unavailable"}, {status});
         }
         const response = new Response(result.body, result);
+        if (url.origin === origin && url.pathname === callbackPath && access.mode === "owner_only")
+            response.headers.append("Set-Cookie",cookie(gateCookie,"",0));
         // The signed-out shell needs the testing label on a 401 as well.
         if (url.origin === origin && url.pathname === "/api/session" && request.method === "GET")
             response.headers.set("X-NCAM-Access-Mode",access.mode);
