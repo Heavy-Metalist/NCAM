@@ -249,6 +249,26 @@ async function run() {
         check(state.marketPeriod === days && period.value === days
             && find(".market-period-filters .active").dataset.period === days, "Selected period " + days);
     }
+    const hidden = items[0];
+    hidden.name = "Custom item 0123456789";
+    search.value = "";
+    calculator.value = hidden.id;
+    await loadMarketData();
+    showMatches(first);
+    check(!state.itemsById.has(hidden.id) && state.marketData.history[hidden.id].length
+        && find("#total-items").textContent === "5" && !find("#catalog-coverage").hidden,
+        "Hidden commodity remains in market totals and history");
+    check(!state.panels.some(p => p.itemId === hidden.id)
+        && !Array.from(calculator.options).some(o=>o.value===hidden.id)
+        && !find("main").textContent.includes(hidden.name) && matchingItems("").length === 4
+        && document.querySelectorAll(".trend-row").length===4,
+        "No placeholder in table, chart picker, calculator or rankings");
+    hidden.name = "Iron";
+    await loadMarketData();
+    check(state.itemsById.has(hidden.id) && find("#catalog-coverage").hidden,
+        "Approved name restores the same commodity");
+    check(createCommodityIcon("minecraft:cooked_mutton#smoked mutton").querySelector("use")
+        .getAttribute("href").endsWith("#food"), "Smoked mutton uses the food icon");
     result.textContent = "PASS";
 }
 

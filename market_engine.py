@@ -5,6 +5,7 @@
 # =========================================
 
 import json
+import re
 import os
 from tempfile import TemporaryDirectory
 
@@ -289,6 +290,7 @@ def build_market_trends(periods, valuations):
         dict(item, unit_price=week[item["id"]]["unit_price"],
              stack_price=week[item["id"]]["stack_price"])
         for item in valuations if item["transactions_7d"]
+        and not re.fullmatch(r"Custom item [a-f0-9]{10}", item["name"])
     ]
 
     # Require at least 5 transactions in both

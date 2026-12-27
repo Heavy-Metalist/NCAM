@@ -83,7 +83,10 @@ def public_item(key):
     digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:20]
     base = key.split("#")[0]
     prefix = base + "#" if base in PUBLIC_BASES else "ncme:"
-    return prefix + digest, "Custom item " + digest[:10]
+    # A reviewer may approve a name against the already published ID.
+    # Do not change the ID, normalize distinct suffixes together or trust source labels.
+    public_id = prefix + digest
+    return public_id, PUBLIC_ITEMS.get(public_id, "Custom item " + digest[:10])
 
 
 def validate_market(data, now_ms, previous=None):

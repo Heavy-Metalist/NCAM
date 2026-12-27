@@ -158,5 +158,14 @@ IDs. Add new commodities there after checking both fields for identifying
 text. Other items remain distinct under neutral labels and deterministic
 SHA-256-derived IDs. These IDs support matching across refreshes and are
 not secret. Someone who already knows a candidate item ID can test a match.
+For an already published placeholder, add the reviewed display name under its
+**existing public ID** in `public_items.json`. Check the exact source identity
+before approval. Do not copy unreviewed labels or infer names from the base
+material. Distinct suffixes stay distinct. Add an exact icon mapping in
+`assets/items.js` if the base icon is unsuitable. The next normal build uses
+the approved label without rekeying history. Unidentified commodities remain
+in full-market totals and history but are omitted from selectors, tables and
+rankings. Existing snapshots may show shorter rankings until the next build.
+
 Shop and player fields are discarded before valuation. Logs contain counts
 and fixed diagnostics only. Daily aggregates can reflect a single sale.

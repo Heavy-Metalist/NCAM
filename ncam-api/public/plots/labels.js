@@ -56,7 +56,7 @@ function wrap(ctx,name,limit,words) {
 // Cache only measurements for this scale. Positions and collisions are
 // always recomputed, including when a neighbouring parcel is selected.
 const metrics = new WeakMap();
-function box(ctx,p,limit,full,font,lineHeight,words=true) {
+function box(ctx,p,names,limit,full,font,lineHeight,words=true) {
     const available = limit-2*padding;
     if (available<8) return null;
     const [type,color] = classification(p);
@@ -64,7 +64,7 @@ function box(ctx,p,limit,full,font,lineHeight,words=true) {
     const subWidth = full ? measure(ctx,type) : 0;
     if (subWidth>available) return null;
     ctx.font = font;
-    const lines = wrap(ctx,p.name,available,words);
+    const lines = names.flatMap(name=>wrap(ctx,name,available,words));
     const w = Math.max(subWidth,...lines.map(line=>measure(ctx,line)))+2*padding;
     for (const line of lines) {
         const m = ctx.measureText(line);
@@ -86,20 +86,27 @@ function candidate(ctx,p,left,top,step,width,height,priority) {
 
     // Try wider rectangles first, then wrap to narrower ones. Reserve the
     // complete padded background, including the subtitle, before drawing.
+    // Only the map substitutes residents. Cap height for large households.
+    const residents = p.kind==="private" && p.occupied ? p.residents : null;
+    const names = residents?.length ? residents.slice(0,6) : [p.name];
+    if (residents?.length>6) names.push("+"+(residents.length-6)+" more");
+    const signature = names.join("\n");
     let cache = metrics.get(p);
     if (!cache || cache.ctx!==ctx || cache.step!==step || cache.width!==width ||
-        cache.name!==p.name || cache.kind!==p.kind || cache.occupied!==p.occupied) {
-        cache = {ctx,step,width,name:p.name,kind:p.kind,occupied:p.occupied,boxes:new Map()};
+        cache.signature!==signature || cache.kind!==p.kind || cache.occupied!==p.occupied) {
+        cache = {ctx,step,width,signature,kind:p.kind,occupied:p.occupied,boxes:new Map()};
         metrics.set(p,cache);
     }
     function measured(limit,full,words=true) {
         const key = [limit,full,words].join();
-        if (!cache.boxes.has(key)) cache.boxes.set(key,box(ctx,p,limit,full,font,lineHeight,words));
+        if (!cache.boxes.has(key)) cache.boxes.set(key,box(ctx,p,names,limit,full,font,lineHeight,words));
         return cache.boxes.get(key);
     }
     const max = Math.min(Math.ceil(screen/step),p.chunks.length);
     for (const full of [true,false]) {
         if (full && step<28) continue;
+        // Prefer a complete inspected household callout over a bare or split name.
+        if (priority && residents?.length && large && !full) break;
         for (let cols=max;cols>=1;cols--) {
             const limit = Math.min(cols*step-gutter,screen);
             let b = measured(limit,full);
@@ -107,7 +114,7 @@ function candidate(ctx,p,left,top,step,width,height,priority) {
                 const dense = measured(limit,full,false);
                 if (dense && dense.h<b.h && dense.h+gutter<=step) b = dense;
             }
-            if (!b || b.h>height-2*gutter) continue;
+            if (!b || b.h>height-2*gutter || (priority && residents?.length && large && b.lines.length>names.length)) continue;
             const nx = Math.ceil((b.w+gutter)/step), nz = Math.ceil((b.h+gutter)/step);
             const centre = anchor(p,nx,nz,(x,z) => {
                 const px = left+x*step, py = top+z*step;

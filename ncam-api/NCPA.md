@@ -167,3 +167,10 @@ See the [desktop](screenshots/plots-1280.png) and [mobile](screenshots/plots-360
 Apply 0005_property_archive.sql after 0004. The inspector's **Property Archive** lists deleted parcels with retained events for all authorized NCPE roles. Choose a result to read its existing timeline. Search matches part of a name (ASCII case insensitive) or stable ID (case sensitive). Ten results per page. The read-only POST /api/ncpa/archive uses the session and CSRF header and keeps queries out of URLs.
 
 The deletion trigger records only parcel metadata and captures renames after the last resident event. Earlier deletions use the last known event name. Backfilled entries follow last-event order because deletion times were not recorded. History remains separate. Include the index in any future retention cleanup.
+
+### Map labels
+
+Taken private land uses the assigned Minecraft names on separate lines.
+Beyond six names the label shows a count of the remainder. Select the property
+for label priority and read the complete list in the inspector. Property names
+remain independent of occupants and are used again after the last removal.

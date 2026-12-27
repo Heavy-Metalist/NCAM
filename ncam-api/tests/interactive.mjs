@@ -72,6 +72,10 @@ try {
         assert.ok(await evaluate(noSessionFetch));
         await click("[data-tab=items]");
         await wait("document.querySelector('#market-table-body tr')?.offsetWidth > 0");
+        assert.ok(await evaluate(`state.itemsById.size + state.unresolved.size === state.marketData.summary.registered_items &&
+            document.querySelectorAll('#market-table-body tr').length === state.itemsById.size &&
+            document.querySelector('#calculator-item').options.length === state.itemsById.size+1 &&
+            !document.querySelector('main').textContent.includes('Custom item ')`));
         await click("[data-tab=trending]");
         await click("#calculator-toggle");
         await wait("document.querySelector('#calculator-total').textContent.includes('GN')");
