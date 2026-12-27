@@ -261,7 +261,7 @@ The functional New Constance Trading Company workspace must wait until in-game s
 
 ## NCPA workspace
 
-[Plot Arrangement](NCPA.md) covers the protected synthetic map, Atlas review, controls, screenshots and future property model.
+[Plot Arrangement](NCPA.md) covers the protected Caeldun map and private Xaero preview, Atlas review, controls, screenshots and future property model.
 
 ## NCME workspace
 

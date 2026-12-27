@@ -1,17 +1,13 @@
 import {workspace} from "/workspace.js";
-import {chunk,locate,outline,size,zoom} from "./geometry.js";
+import {terrain as area} from "./terrain.js";
+import {fit,inside,chunk,locate,outline,size,zoom} from "./geometry.js";
 
 const $ = selector => document.querySelector(selector);
 const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
 const terrain = new Image();
-terrain.src = "terrain.svg";
-const boundary = [[-8,-6],[-4,-6],[-4,-8],[3,-8],[3,-5],[6,-5],[6,1],[5,1],[5,6],[1,6],[1,8],[-6,8],[-6,5],[-9,5],[-9,-1],[-8,-1]];
-const zones = [
-    ["Old Town","#80ddc9",[[-6,-4],[0,-4],[0,1],[-4,1],[-4,0],[-6,0]],-3,-2],
-    ["East Bank","#beafff",[[1,-4],[4,-4],[4,-2],[6,-2],[6,0],[1,0]],3.5,-1.3],
-    ["Harbour","#85ceff",[[-2,3],[5,3],[5,5],[3,5],[3,6],[-2,6]],1,4.5]
-];
+let loaded = false, autoFit = true;
+$(".badge").textContent = area.world;
 const cells = new Set();
 let width,height,view,cursor,drag,csrf,drafting = false;
 let frame;
@@ -19,7 +15,8 @@ function redraw() {
     if (!frame) frame = requestAnimationFrame(draw);
 }
 function centre() {
-    view = {x:-8,z:-8,scale:Math.min(width/13,height/19)/size};
+    autoFit = true;
+    view = fit(area,width,height);
     pointer(0,0);
 }
 new ResizeObserver(() => {
@@ -28,38 +25,41 @@ new ResizeObserver(() => {
     const ratio = Math.min(devicePixelRatio,2);
     canvas.width = width*ratio;
     canvas.height = height*ratio;
-    if (!view) centre();
+    if (!width || !height) return;
+    if (autoFit) centre();
     redraw();
 }).observe(canvas);
-terrain.onload = redraw;
-terrain.onerror = () => { $("#error").textContent = "Terrain unavailable."; };
-
-function polygon(points,color,fill) {
-    ctx.beginPath();
-    for (const [x,z] of points) ctx.lineTo(x,z);
-    ctx.closePath();
-    if (fill) {
-        ctx.fillStyle = color+"46";
-        ctx.fill();
+terrain.onload = () => {
+    if (terrain.naturalWidth !== area.width || terrain.naturalHeight !== area.height) {
+        $("#error").textContent = "Terrain dimensions do not match the map.";
+        return;
     }
-    ctx.strokeStyle = color;
-    ctx.stroke();
-}
+    loaded = true;
+    $("#terrain").disabled = false;
+    $("#terrain").checked = true;
+    redraw();
+};
+terrain.onerror = () => { $("#error").textContent = "No terrain loaded. Grid only."; };
+terrain.src = "terrain.png";
 
 function draw() {
     frame = null;
+    if (!view || !width || !height) return;
     const step = size*view.scale;
     const left = width/2-view.x*view.scale;
     const top = height/2-view.z*view.scale;
     ctx.setTransform(canvas.width/width,0,0,canvas.height/height,0,0);
     ctx.clearRect(0,0,width,height);
+    ctx.imageSmoothingEnabled = false;
     ctx.save();
     ctx.translate(left,top);
     ctx.scale(step,step);
-    if (terrain.naturalWidth) ctx.drawImage(terrain,-24,-18,48,36);
+    const x0 = area.x/size, z0 = area.z/size;
+    const x1 = x0+area.width/size, z1 = z0+area.height/size;
+    if (loaded && $("#terrain").checked) {
+        ctx.drawImage(terrain,x0,z0,x1-x0,z1-z0);
+    }
     if ($("#grid").checked) {
-        const x0 = Math.floor(-left/step), z0 = Math.floor(-top/step);
-        const x1 = x0+Math.ceil(width/step)+1, z1 = z0+Math.ceil(height/step)+1;
         ctx.beginPath();
         for (let x=x0;x<=x1;x++) { ctx.moveTo(x,z0); ctx.lineTo(x,z1); }
         for (let z=z0;z<=z1;z++) { ctx.moveTo(x0,z); ctx.lineTo(x1,z); }
@@ -68,12 +68,6 @@ function draw() {
         ctx.stroke();
     }
     ctx.lineWidth = 2/step;
-    if ($("#zones").checked) for (const [,color,points] of zones) polygon(points,color,true);
-    if ($("#territory").checked) {
-        ctx.setLineDash([8/step,4/step]);
-        polygon(boundary,"#ffda85",false);
-        ctx.setLineDash([]);
-    }
     ctx.fillStyle = "#ffc44977";
     for (const key of cells) ctx.fillRect(...key.split(",").map(Number),1,1);
     ctx.beginPath();
@@ -81,21 +75,8 @@ function draw() {
     ctx.strokeStyle = "#ffe09b";
     ctx.stroke();
     ctx.strokeStyle = "#fff";
-    ctx.strokeRect(...chunk(cursor),1,1);
+    if (inside(area,cursor)) ctx.strokeRect(...chunk(cursor),1,1);
     ctx.restore();
-    if ($("#zones").checked && step >= 19) {
-        ctx.font = "600 12px system-ui";
-        ctx.textAlign = "center";
-        for (const [name,color,,x,z] of zones) {
-            const w = ctx.measureText(name).width+16;
-            ctx.fillStyle = "#111720e6";
-            ctx.beginPath();
-            ctx.roundRect(left+x*step-w/2,top+z*step-11,w,22,5);
-            ctx.fill();
-            ctx.fillStyle = color;
-            ctx.fillText(name,left+x*step,top+z*step+4);
-        }
-    }
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -107,14 +88,15 @@ function draw() {
 }
 
 function pointer(x,y) {
-    view.x = Math.min(24*size,Math.max(-24*size,view.x));
-    view.z = Math.min(18*size,Math.max(-18*size,view.z));
+    view.x = Math.min(area.x+area.width-0.5,Math.max(area.x+0.5,view.x));
+    view.z = Math.min(area.z+area.height-0.5,Math.max(area.z+0.5,view.z));
     cursor = locate(view,x,y);
     $("#block").textContent = "X "+Math.floor(cursor.x)+"   Z "+Math.floor(cursor.z);
     $("#chunk").textContent = "Chunk "+chunk(cursor).join(", ");
     redraw();
 }
 function select() {
+    if (!inside(area,cursor)) return;
     const key = chunk(cursor).join();
     if (!drafting) cells.clear();
     if (!cells.delete(key)) cells.add(key);
@@ -140,7 +122,8 @@ function mode(enabled) {
     clear();
 }
 function magnify(factor,x=0,y=0) {
-    view = zoom(view,x,y,factor);
+    autoFit = false;
+    view = zoom(view,x,y,factor,fit(area,width,height).scale);
     pointer(x,y);
 }
 function offset(event) {
@@ -158,7 +141,10 @@ canvas.onpointermove = event => {
     if (drag?.id === event.pointerId) {
         const dx = drag.start[0]-x, dy = drag.start[1]-y;
         if (Math.hypot(dx,dy)>4) drag.moved = true;
-        if (drag.moved) view = {...drag.view,...locate(drag.view,dx,dy)};
+        if (drag.moved) {
+            autoFit = false;
+            view = {...drag.view,...locate(drag.view,dx,dy)};
+        }
     }
     pointer(x,y);
 };
@@ -176,6 +162,7 @@ canvas.onwheel = event => {
 canvas.onkeydown = event => {
     const delta = {ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[event.key];
     if (delta) {
+        autoFit = false;
         view.x += delta[0]*size;
         view.z += delta[1]*size;
         pointer(0,0);

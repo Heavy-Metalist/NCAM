@@ -1,3 +1,4 @@
+import {fixture as terrainFixture} from "./terrain-fixture.mjs";
 import {members} from "./members.mjs";
 import {buildMarket} from "../build-market.mjs";
 import {identityContext} from "../identity.mjs";
@@ -27,6 +28,7 @@ const env = {NCAM_ACCESS_MODE:"closed",NCAM_VERSION:{id:crypto.randomUUID()}, DB
         IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
     ASSETS:{fetch(request) {
         const path = new URL(request.url).pathname;
+        if (path === "/plots/terrain.png") return new Response(terrainFixture(),{headers:{"Content-Type":"image/png"}});
         const name = path.endsWith("/") ? path+"index.html" : path === "/privacy" ? "/privacy.html" : path;
         const body = readFileSync(new URL("../public" + name,import.meta.url));
         return new Response(body,{headers:{"Content-Type":types[name.split(".").at(-1)]}});
@@ -347,8 +349,20 @@ try {
         await waitFor("location.pathname === '/' && document.querySelectorAll('#modules button').length === 2");
         await evaluate("document.querySelector('#modules button:last-child').click()");
         await waitFor("document.querySelector('#role')?.textContent === 'Editor'");
-        await waitFor("document.querySelector('canvas').getContext('2d').getImageData(0,0,100,100).data.some(v=>v>0)");
+        await waitFor("document.querySelector('canvas').getContext('2d').imageSmoothingEnabled === false && document.querySelector('#terrain').checked");
         assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
+        assert.equal(await evaluate("document.querySelector('#block').textContent"),"X -2216   Z 14456");
+        await waitFor(`(() => {
+            const c = document.querySelector("canvas");
+            const ctx = c.getContext("2d");
+            const scale = Math.min(c.clientWidth,c.clientHeight)/816;
+            const points = [[-400,-400,39], [400,-400,83], [-400,400,36], [400,400,52]];
+            return points.every(([dx,dz,red]) => {
+                const x = c.width*(0.5+dx*scale/c.clientWidth);
+                const y = c.height*(0.5+dz*scale/c.clientHeight);
+                return ctx.getImageData(x,y,1,1).data[0] === red;
+            });
+        })()`);
         const canvasLeft = await evaluate("document.querySelector('canvas').getBoundingClientRect().left");
         const mouse = (type,x) => command("Input.dispatchMouseEvent",{
             type,x:canvasLeft+x,y:260,button:"left",buttons:type === "mouseReleased" ? 0 : 1,clickCount:1
@@ -378,7 +392,7 @@ try {
         }
         await key("Enter");
         assert.ok(await evaluate("document.querySelector('#result').textContent.startsWith('3 chunks')"));
-        for (const id of ["territory","grid","zones","plus","minus","home","clear"])
+        for (const id of ["terrain","grid","plus","minus","home","clear"])
             await evaluate("document.querySelector('#"+id+"').click()");
         assert.ok(await evaluate("!document.querySelector('input:checked') && document.querySelector('#clear').disabled"));
         await evaluate("document.querySelector('#bar a').click()");

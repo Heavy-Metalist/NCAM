@@ -1,3 +1,5 @@
+import {fixture} from "./terrain-fixture.mjs";
+import {loadTerrain} from "./private-terrain.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
@@ -13,7 +15,14 @@ test("local preview isolates cookies, fixtures, role checks and login origin",{t
     mkdirSync(join(dir,"data"));
     writeFileSync(join(dir,"data","market.json"),'{"fixture":true}');
     const script = fileURLToPath(new URL("./preview.mjs",import.meta.url));
-    const child = spawn(process.execPath,[script,dir],{stdio:["ignore","pipe","inherit"]});
+    const file = join(dir,"map_x-2624_z14048.png");
+    const wrong = join(dir,"map_x-2623_z14048.png");
+    writeFileSync(wrong,fixture());
+    assert.throws(() => loadTerrain(wrong),/chunk-aligned/);
+    writeFileSync(file,fixture(800));
+    assert.throws(() => loadTerrain(file),/816/);
+    writeFileSync(file,fixture());
+    const child = spawn(process.execPath,[script,dir,file],{stdio:["ignore","pipe","inherit"]});
     t.after(async () => {
         if (child.exitCode === null && child.signalCode === null) {
             const exited = once(child,"exit");
@@ -47,6 +56,14 @@ test("local preview isolates cookies, fixtures, role checks and login origin",{t
     assert.equal((await get("api/admin/users",member)).status,403);
     assert.equal((await get("plots/",pending)).status,403);
     assert.equal((await get("plots/",member)).status,200);
+    assert.equal((await get("plots/terrain.png")).status,401);
+    assert.equal((await get("plots/terrain.png",pending)).status,403);
+    for (const cookie of [owner,member,await session("4")]) {
+        const image = await get("plots/terrain.png",cookie);
+        assert.equal(image.headers.get("cache-control"),"no-store");
+        assert.equal(image.headers.get("content-type"),"image/png");
+        assert.deepEqual(Buffer.from(await image.arrayBuffer()),fixture());
+    }
     assert.equal((await get("market/")).status,401);
     for (const cookie of [owner,member,await session("1")]) {
         const page = await get("market/",cookie);

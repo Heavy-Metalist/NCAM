@@ -6,9 +6,9 @@ export function locate(view,x,y) {
 export function chunk({x,z}) {
     return [Math.floor(x/size),Math.floor(z/size)];
 }
-export function zoom(view,x,y,factor) {
+export function zoom(view,x,y,factor,minimum=0.65) {
     const anchor = locate(view,x,y);
-    const scale = Math.max(0.65,Math.min(10,view.scale*factor));
+    const scale = Math.max(minimum,Math.min(10,view.scale*factor));
     return {x:anchor.x-x/scale,z:anchor.z-y/scale,scale};
 }
 
@@ -23,4 +23,13 @@ export function outline(cells) {
         if (!cells.has([x,z+1].join())) edges.push([x,z+1,x+1,z+1]);
     }
     return edges;
+}
+
+export function fit(area,width,height) {
+    return {x:area.x+area.width/2,z:area.z+area.height/2,
+        scale:Math.min(width/area.width,height/area.height)};
+}
+
+export function inside(area,{x,z}) {
+    return x >= area.x && x < area.x+area.width && z >= area.z && z < area.z+area.height;
 }

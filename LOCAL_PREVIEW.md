@@ -21,6 +21,21 @@ Keep the terminal open. To choose a browser yourself, add `--no-browser`.
 Press **Ctrl+C** to stop. Restarting creates a new database and resets all
 changes. A Node SQLite experimental warning on some releases is expected.
 
+## Private Caeldun terrain
+
+Keep the original Xaero ZIP or PNG outside this checkout. From the extracted
+NCAM project, run this instead of the plain launcher if the ZIP is in Downloads.
+
+```powershell
+py -3 -B .\preview.py --terrain "$HOME\Downloads\2026-12-27_18.17.25_x-2624_z14048.zip"
+```
+
+Choose **Owner** or **CopperFox** and open **Plot Arrangement**. Use
+**EmberQuill** for read-only inspection. The terrain is local to this run.
+Keep the preview on a trusted PC. Anyone who can reach the loopback preview
+can select a synthetic Owner and download the image. Never tunnel it or share
+private screenshots. [Terrain replacement and bounds](ncam-api/NCPA.md).
+
 ## Walkthrough
 
 1. On the real welcome screen choose **Owner** and **Connect locally**.
@@ -32,7 +47,7 @@ changes. A Node SQLite experimental warning on some releases is expected.
    Refresh checks read that same snapshot until restart.
 3. In the sidebar open **Plot Arrangement** and select **Draft
    shape**. Click adjacent chunks to form an L, then click one again to
-   remove it. The map and temporary selection are synthetic.
+   remove it. Selections are temporary. Without a local export only the grid is shown.
 4. Sign out and choose **EmberQuill** to see all three member cards.
    Choose **CopperFox** for Market and Plot only. Grant CopperFox Trading
    access as Owner, then sign in again to see the new middle card.

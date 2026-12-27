@@ -853,7 +853,7 @@ test("NCPA routes require their own grant and draft checks require Editor", asyn
         reads++;
         return new Response("fixture");
     }};
-    const paths = ["/plots/","/plots/map.css","/plots/map.js","/plots/geometry.js","/plots/terrain.svg"];
+    const paths = ["/plots/","/plots/map.css","/plots/map.js","/plots/geometry.js","/plots/terrain.js","/plots/terrain.png"];
     async function verify(session,status) {
         const before = reads;
         for (const path of paths) {

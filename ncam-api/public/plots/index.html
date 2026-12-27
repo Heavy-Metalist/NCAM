@@ -12,7 +12,7 @@
 <body class="workspace gis">
 
   <main>
-    <div class="title"><strong>NCPA</strong><span>Municipal map</span><span class="badge">Synthetic map</span></div>
+    <div class="title"><strong>NCPA</strong><span>Municipal map</span><span class="badge"></span></div>
     <div class="layout">
       <section aria-label="Municipal map">
         <canvas tabindex="0" aria-label="Map. Arrow keys move one chunk, plus and minus zoom, Enter selects the centre."></canvas>
@@ -28,8 +28,7 @@
       <aside>
         <div class="card">
           <h2>Map layers</h2>
-          <label><i class="boundary"></i>Territory<input id="territory" type="checkbox" checked></label>
-          <label><i class="zone"></i>Municipal zones<input id="zones" type="checkbox" checked></label>
+          <label><i class="zone"></i>Terrain<input id="terrain" type="checkbox" disabled></label>
           <label><i class="grid"></i>Chunk grid<input id="grid" type="checkbox" checked></label>
         </div>
         <div class="card">
@@ -40,7 +39,7 @@
           <button id="clear" disabled>Clear selection</button>
           <p id="error" role="alert"></p>
         </div>
-        <p>Illustrative boundaries. Selections are temporary and stay in this tab.</p>
+        <p>Map coverage does not indicate ownership. Selections are temporary and stay in this tab.</p>
       </aside>
     </div>
 

@@ -32,7 +32,6 @@ h2 { font-size:15px; margin:0 0 12px }
 label { gap:10px; padding:5px 0; cursor:pointer }
 input { margin-left:auto; accent-color:var(--gold); width:18px; height:18px }
 i { width:17px; height:14px }
-.boundary { border:2px dashed var(--gold) }
 .zone { background:#467e82; border:1px solid #76d6c6 }
 .grid { border:1px solid #94a3b8; background:repeating-linear-gradient(90deg,transparent 0 5px,#94a3b8 5px 6px),repeating-linear-gradient(transparent 0 5px,#94a3b8 5px 6px) }
 .modes { display:flex; gap:5px }
