@@ -1,3 +1,4 @@
+import {modules} from "../../ncam/modules.mjs";
 import {test, beforeEach, afterEach} from "node:test";
 import assert from "node:assert/strict";
 import {createHmac, randomBytes} from "node:crypto";
@@ -728,4 +729,50 @@ test("callback requires original ticket and deadline and consumes state on bypas
         {cookie:permit+"; "+cookie(start,"__Host-ncam-flow")});
     assert.equal(cookie(callback),undefined);
     assert.equal(requests.length,0);
+});
+
+for (const target of modules) test("module access matrix and session revocation: " + target.id, async () => {
+    const path = "/api/modules/" + target.id;
+    const edit = (session,id=target.id) => call(path+"/edit-check",session,{module:id});
+    const ownerSession = await login(owner);
+    assert.equal((await call(path)).status,401);
+    assert.equal((await call(path,ownerSession)).status,200);
+    assert.equal((await edit(ownerSession)).status,target.capabilities.includes("Editor") ? 200 : 403);
+    assert.deepEqual(ownerSession.modules.map(m => m.id),modules.map(m => m.id));
+
+    async function verify(member,level) {
+        const visible = level ? [target.id] : [];
+        assert.deepEqual(member.modules.map(m => m.id),visible);
+        if (level) {
+            assert.equal(member.modules[0].level,level);
+            assert.deepEqual(member.modules[0].capabilities,level === "Viewer" ? ["Viewer"] : ["Viewer","Editor"]);
+        }
+        assert.equal((await call(users,member)).status,403);
+        assert.equal((await mutate(member,"approve",{id:random(),revision:random()})).status,403);
+        for (const {id} of modules) {
+            const route = "/api/modules/" + id;
+            assert.equal((await call(route,member)).status,id === target.id && level ? 200 : 403);
+            assert.equal((await call(route+"/edit-check",member,{module:id})).status,
+                id === target.id && level === "Editor" ? 200 : 403);
+            if (id !== target.id) assert.equal((await edit(member,id)).status,403);
+        }
+    }
+
+    await verify(await login());
+    const pending = await join();
+    await verify(pending);
+    assert.equal((await mutate(ownerSession,"approve",await first(ownerSession))).status,200);
+    let member = await login();
+    await verify(member);
+    for (const level of [...target.capabilities,"No access"]) {
+        const second = await login();
+        const result = await mutate(ownerSession,"permission",await first(ownerSession),{module:target.id,level});
+        assert.equal(result.status,200);
+        for (const stale of [member,second]) {
+            assert.equal((await call(path,stale)).status,401);
+            assert.equal((await edit(stale)).status,401);
+        }
+        member = await login();
+        await verify(member,level === "No access" ? undefined : level);
+    }
 });

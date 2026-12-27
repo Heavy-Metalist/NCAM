@@ -20,7 +20,7 @@ function icon(path) {
 }
 
 const seed = [
-    {name: "Matrix_Owner", owner: true, status: "Approved", grants: {ncme:"Editor", nctc:"Editor", ncpa:"Editor"}},
+    {name: "Matrix_Owner", owner: true, status: "Approved", grants: {}},
     {name: "Slate_Builder", status: "Pending", grants: {}},
     {name: "Copper_Arch", status: "Approved", grants: {ncme:"Viewer", ncpa:"Editor"}},
     {name: "Quartz_Forge", status: "Approved", grants: {ncme:"Editor", nctc:"Viewer"}},

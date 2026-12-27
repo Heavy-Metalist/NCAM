@@ -184,6 +184,15 @@ migration or secret change. The revised 0001 is only for a fresh database.
   receive 409 and must reload. Revoke returns an approved account to
   Pending and clears grants. Reject deletes a pending request. Delete
   removes the account. Neither operation creates a permanent ban.
+- Module access uses the shared registry and the authenticated account
+  loaded by the Worker on each request. The session lists only accessible
+  modules and effective capabilities. Pending, unregistered and ungranted
+  members see none. Viewer can read, Editor can read and modify only the
+  granted module. Neither grants administration. The configured owner
+  receives all declared capabilities automatically. Register new modules
+  in `ncam/modules.mjs` with a fresh stable ID. Never reuse retired IDs.
+  Always update grants through the administration API so the user revision
+  changes and the existing trigger invalidates every session.
 - GET `/api/modules/{id}` checks Viewer access. POST
   `/api/modules/{id}/edit-check` takes module matching the path and checks
   Editor access without writing domain data. These are capability probes.

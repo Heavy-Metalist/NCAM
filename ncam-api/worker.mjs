@@ -114,7 +114,7 @@ async function route(request, env, url, access) {
         if (post) exact(body,"module");
         const required = post ? "Editor" : "Viewer";
         check(authorize(user,module,post ? body.module : module.id,required),403);
-        // Capability check only. Phase 2 has no domain data or editor mutations.
+        // Capability check only. No domain data or editor mutations.
         return Response.json({module:module.id, permission:required});
     }
     return summary(user,session.csrf);
