@@ -1051,3 +1051,78 @@ test("Resident changes are authorized, atomic and retained after parcel deletion
     assert.equal(events[0].property_name,"East House");
     assert.ok(events.every(e=>e.source==="manual" && e.occurred>0 && !("actor_ref" in e)));
 });
+
+test("Archive discovery, literal search, cursor pages and module authorization",async()=>{
+    const path="/api/ncpa/properties", list="/api/ncpa/archive";
+    const page=(session,query="",before=null)=>call(list,session,{query,before});
+    assert.equal((await page({})).status,401);
+    const pending=await join(), admin=await login(owner);
+    assert.equal((await page(pending)).status,403);
+    await mutate(admin,"approve",await first(admin));
+    assert.equal((await page(await login())).status,403);
+    const grant=async level=>mutate(admin,"permission",await first(admin),{module:"ncpa",level});
+    await grant("Viewer");
+    const viewer=await login();
+    const ids=[];
+    for (let i=0;i<13;i++) {
+        const draft={action:"create",name:"House "+i,kind:"private",chunks:[[-150,890]]};
+        const {id}=await (await call(path,admin,draft)).json();
+        ids.push(id);
+        const change={id,action:"assign",revision:1,username:"River_01"};
+        if (i!==0) {
+            assert.equal((await call(path,admin,change)).status,200);
+            if (i===12) break; // Active property must not appear
+            assert.equal((await call(path,admin,{...change,action:"remove",revision:2})).status,200);
+        }
+        if(i===11) assert.equal((await call(path,admin,{...draft,id,revision:3,action:"update",name:"Final_House"})).status,200);
+        assert.equal((await call(path,admin,{id,action:"delete",revision:i===0?1:i===11?4:3})).status,200);
+    }
+    const response=await page(viewer);
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get("cache-control"),"no-store");
+    const {items,next}=await response.json();
+    assert.equal(items.length,10);
+    assert.deepEqual(items[0],{id:ids[11],name:"Final_House"});
+    const tail=await (await page(viewer,"",next)).json();
+    assert.deepEqual(tail,{items:[{id:ids[1],name:"House 1"}],next:null});
+    assert.deepEqual(items.map(p=>p.id),ids.slice(2,12).reverse());
+    for (const q of ["FINAL_HOUSE",ids[11]])
+        assert.deepEqual((await (await page(viewer,q)).json()).items,[items[0]]);
+    assert.equal((await (await page(viewer,"%")).json()).items.length,0);
+    assert.equal((await (await page(viewer,"River_01")).json()).items.length,0);
+    const timeline=await (await call("/api/ncpa/history/"+ids[11],viewer)).json();
+    assert.equal(timeline.events.length,2);
+    assert.equal((await page(viewer,"",0)).status,400);
+    assert.equal((await page(viewer,"x".repeat(65))).status,400);
+    assert.equal((await page({...viewer,csrf:""})).status,403);
+    await grant("Editor");
+    assert.equal((await page(viewer)).status,401);
+    assert.equal((await page(await login())).status,200);
+    assert.equal((await page(admin)).status,200);
+});
+
+test("Archive migration recovers the latest recorded name and keeps timeline cursor pages",async()=>{
+    // Reproduce a pre-0005 database in the disposable in-memory fixture.
+    sql.exec("DROP TRIGGER ncpa_archive_deleted; DROP TABLE ncpa_archive;");
+    const admin=await login(owner), path="/api/ncpa/properties";
+    const draft={action:"create",name:"Original",kind:"private",chunks:[[-150,890]]};
+    const {id}=await (await call(path,admin,draft)).json();
+    const event=sql.prepare(`INSERT INTO ncpa_history
+        (property_id,world,property_name,username,event,occurred,actor_ref,source)
+        SELECT id,world,name,'Blue_Fox',?,?, 'owner','manual' FROM ncpa_properties WHERE id=?`);
+    for(let i=0;i<52;i++) {
+        if(i===50) sql.prepare("UPDATE ncpa_properties SET name=? WHERE id=?").run("Renamed",id);
+        event.run(i%2 ? "remove" : "assign",now(),id);
+    }
+    assert.equal((await call(path,admin,{action:"delete",id,revision:53})).status,200);
+    sql.exec(readFileSync(new URL("../migrations/0005_property_archive.sql",import.meta.url),"utf8"));
+    const list=await call("/api/ncpa/archive",admin,{query:"",before:null});
+    assert.deepEqual(await list.json(),{items:[{id,name:"Renamed"}],next:null});
+    const url="/api/ncpa/history/"+id;
+    const firstPage=await (await call(url,admin)).json();
+    assert.equal(firstPage.events.length,50);
+    const lastPage=await (await call(url+"/"+firstPage.next,admin)).json();
+    assert.equal(lastPage.events.length,2);
+    assert.equal(lastPage.next,null);
+    assert.ok(lastPage.events[0].sequence<firstPage.events.at(-1).sequence);
+});

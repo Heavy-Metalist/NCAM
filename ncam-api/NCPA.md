@@ -161,3 +161,9 @@ Run `PLOT_SCREENSHOTS=1 python3 tests/browser_ci.py` from the repository root
 using Node 24, Python and Chrome. The loopback harness uses synthetic accounts,
 the real Worker router and local fixtures. No production sign-in is needed.
 See the [desktop](screenshots/plots-1280.png) and [mobile](screenshots/plots-360.png) captures. They use a synthetic four-colour test image.
+
+## Property Archive
+
+Apply 0005_property_archive.sql after 0004. The inspector's **Property Archive** lists deleted parcels with retained events for all authorized NCPE roles. Choose a result to read its existing timeline. Search matches part of a name (ASCII case insensitive) or stable ID (case sensitive). Ten results per page. The read-only POST /api/ncpa/archive uses the session and CSRF header and keeps queries out of URLs.
+
+The deletion trigger records only parcel metadata and captures renames after the last resident event. Earlier deletions use the last known event name. Backfilled entries follow last-event order because deletion times were not recorded. History remains separate. Include the index in any future retention cleanup.

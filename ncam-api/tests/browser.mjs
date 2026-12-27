@@ -519,6 +519,16 @@ try {
         await tool("Delete property");
         await tap("#confirm");
         await waitFor("document.querySelector('#result').textContent==='No chunk selected' && !document.querySelector('dialog').open");
+        await tap("#archive");
+        await waitFor("document.querySelector('.archive-link')?.textContent.includes('Civic Park')");
+        await evaluate("document.querySelector('#archive-query').value='civic'");
+        await tap("#archive-search button");
+        await waitFor("!!document.querySelector('.archive-link')");
+        await tap(".archive-link");
+        await waitFor("document.querySelector('#entries').children.length===4 && document.querySelector('#assignment').hidden");
+        await tap("#return-archive");
+        await waitFor("!!document.querySelector('.archive-link') && document.querySelector('#archive-query').value==='civic'");
+        await tap("#done");
         for (const id of ["terrain","grid","labels","selection","properties","plus","minus","home","clear"])
             await tap("#"+id);
         assert.ok(await evaluate("!document.querySelector('input:checked') && document.querySelector('#clear').disabled"));

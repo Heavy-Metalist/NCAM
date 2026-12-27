@@ -89,3 +89,8 @@ dialog small { display:block }
 .entry { display:flex; gap:8px; align-items:center; justify-content:space-between }
 .entry input { margin:0; min-width:0 }
 #notice { color:#ffc09b }
+
+#archive { width:100%; margin-top:6px }
+#archive-search { margin-top:12px }
+#entries .archive-link { width:100%; text-align:left; height:auto; white-space:normal; overflow-wrap:anywhere }
+.archive-link small { margin-top:4px; font-family:monospace }

@@ -6,6 +6,24 @@ import {kinds,validPropertyName} from "./public/plots/land.js";
 export const propertyPath = "/api/ncpa/properties";
 export const propertyLimit = 65536;
 
+// Read-only POST keeps search terms out of URLs. Never return resident or actor data.
+export async function archive(db,body) {
+    exact(body,"query","before");
+    const {query,before}=body;
+    check(typeof query==="string" && query.length<=64 && !/[\x00-\x1f\x7f]/.test(query));
+    check(before===null || (Number.isSafeInteger(before) && before>0));
+    const term=query.trim();
+    const {results}=await db.prepare(`SELECT sequence,property_id AS id,property_name AS name
+        FROM ncpa_archive a WHERE world=? AND sequence<?
+        AND (instr(lower(property_name),lower(?)) OR instr(property_id,?))
+        AND EXISTS (SELECT 1 FROM ncpa_history h WHERE h.world=a.world AND h.property_id=a.property_id)
+        AND NOT EXISTS (SELECT 1 FROM ncpa_properties p WHERE p.id=a.property_id)
+        ORDER BY sequence DESC LIMIT 11`)
+        .bind(terrain.world,before ?? Number.MAX_SAFE_INTEGER,term,term).all();
+    return Response.json({items:results.slice(0,10).map(({id,name})=>({id,name})),
+        next:results.length>10 ? results[9].sequence : null});
+}
+
 export async function history(db,id,before) {
     const cursor = before ? Number(before) : Number.MAX_SAFE_INTEGER;
     check(Number.isSafeInteger(cursor) && cursor>0);

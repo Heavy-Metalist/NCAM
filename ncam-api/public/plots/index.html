@@ -45,6 +45,7 @@
             <button id="cancel">Cancel draft</button>
           </div>
           <button id="clear" disabled>Clear selection</button>
+          <button id="archive">Property Archive</button>
           <p id="error" role="alert"></p>
         </div>
         <div class="card">
@@ -78,6 +79,14 @@
     </dialog>
     <dialog id="directory" aria-labelledby="directory-title">
       <h2 id="directory-title"></h2>
+      <button id="return-archive" hidden>Back to archive</button>
+      <form id="archive-search" hidden>
+        <label for="archive-query">Property name or ID</label>
+        <div class="entry">
+          <input id="archive-query" type="search" maxlength="64" autocomplete="off">
+          <button>Search</button>
+        </div>
+      </form>
       <p id="parcel"></p>
       <form id="assignment" hidden>
         <label for="resident">Minecraft username</label>
@@ -90,6 +99,8 @@
       <ul id="entries"></ul>
       <p id="notice" role="status"></p>
       <div class="modes">
+        <button id="prev-page" hidden>Previous</button>
+        <button id="next-page" hidden>Next</button>
         <button id="older" hidden>Load older</button>
         <button id="done">Close</button>
       </div>

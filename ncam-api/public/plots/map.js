@@ -194,12 +194,12 @@ async function changeResident(action,name) {
 }
 
 let pageToken = 0;
-async function loadHistory(before) {
+async function loadHistory(id,before) {
     const token = ++pageToken;
     $("#older").hidden = true;
     $("#notice").textContent = "Loading…";
     try {
-        const path = "/api/ncpa/history/"+inspected.id+(before ? "/"+before : "");
+        const path = "/api/ncpa/history/"+id+(before ? "/"+before : "");
         const {events,next} = await request(path);
         if (!directory.open || token!==pageToken) return;
         for (const event of events) {
@@ -211,14 +211,78 @@ async function loadHistory(before) {
         }
         $("#notice").textContent = entries.childElementCount ? "" : "No assignment history.";
         $("#older").hidden = !next;
-        $("#older").onclick = () => loadHistory(next);
+        $("#older").onclick = () => loadHistory(id,next);
     } catch {
         if (token===pageToken) $("#notice").textContent = "History unavailable.";
     }
 }
 
+const searchForm=$("#archive-search"), query=$("#archive-query");
+const previous=$("#prev-page"), nextPage=$("#next-page"), backToArchive=$("#return-archive");
+let cursors,term;
+function archiveControls(listing,detail=false) {
+    searchForm.hidden=!listing;
+    previous.hidden=nextPage.hidden=true;
+    backToArchive.hidden=!detail;
+}
+async function archivePage() {
+    const token=++pageToken;
+    archiveControls(true);
+    $("#directory-title").textContent="Property Archive";
+    $("#parcel").textContent="Deleted properties with ownership history";
+    $("#assignment").hidden=$("#older").hidden=true;
+    $("#notice").textContent="Loading…";
+    entries.replaceChildren();
+    query.value=term;
+    query.focus();
+    try {
+        const {items,next}=await request("/api/ncpa/archive",{query:term,before:cursors.at(-1)});
+        if (!directory.open || token!==pageToken) return;
+        for (const {id,name} of items) {
+            const button=document.createElement("button");
+            button.className="archive-link";
+            button.textContent=name;
+            const key=document.createElement("small");
+            key.textContent=id;
+            button.append(key);
+            entry("").append(button);
+            button.onclick=()=>{
+                archiveControls(false,true);
+                $("#directory-title").textContent="Ownership history";
+                $("#parcel").textContent=name+" · "+id;
+                entries.replaceChildren();
+                backToArchive.focus();
+                loadHistory(id);
+            };
+        }
+        $("#notice").textContent=items.length ? "" : "No matching archived properties.";
+        nextPage.hidden=!next;
+        nextPage.onclick=()=>{ cursors.push(next); archivePage(); };
+    } catch {
+        if (token!==pageToken) return;
+        $("#notice").textContent="Archive unavailable. Search again to retry.";
+    }
+    previous.hidden=cursors.length===1;
+}
+previous.onclick=()=>{ cursors.pop(); archivePage(); };
+backToArchive.onclick=archivePage;
+searchForm.onsubmit=event=>{
+    event.preventDefault();
+    term=query.value;
+    cursors=[null];
+    archivePage();
+};
+$("#archive").onclick=()=>{
+    if (busy) return;
+    cursors=[null];
+    term="";
+    directory.showModal();
+    archivePage();
+};
+
 function openDirectory(manage) {
     if (!inspected || busy || (manage && (!editor || inspected.kind!=="private"))) return;
+    archiveControls(false);
     pageToken++;
     $("#directory-title").textContent = manage ? "Manage residents" : "Ownership history";
     $("#parcel").textContent = inspected.name;
@@ -230,7 +294,7 @@ function openDirectory(manage) {
     if (manage) {
         listResidents();
         username.focus();
-    } else loadHistory();
+    } else loadHistory(inspected.id);
 }
 $("#assignment").onsubmit = event => {
     event.preventDefault();
