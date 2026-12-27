@@ -1,3 +1,4 @@
+import {buildMarket} from "../build-market.mjs";
 import {identityContext} from "../identity.mjs";
 // Run from tests/browser_ci.py. Only the test adapter maps loopback to the Worker's origin.
 import assert from "node:assert/strict";
@@ -11,15 +12,21 @@ import worker from "../worker.mjs";
 import {database} from "./db.mjs";
 
 const [binary,profile] = process.argv.slice(2);
+buildMarket(new URL("../public/market/",import.meta.url));
+const fixture = readFileSync(profile + "/data/market.json");
+globalThis.fetch = async url => {
+    assert.equal(url,"https://heavy-metalist.github.io/NCAM/data/market.json");
+    return new Response(fixture,{headers:{"Content-Type":"application/json"}});
+};
 const email = "test." + "a".repeat(55) + "@example.invalid";
-const types = {html:"text/html",js:"text/javascript",svg:"image/svg+xml",css:"text/css"};
+const types = {png:"image/png",html:"text/html",js:"text/javascript",svg:"image/svg+xml",css:"text/css"};
 const env = {NCAM_ACCESS_MODE:"closed",NCAM_VERSION:{id:crypto.randomUUID()}, DB:database(), DISCORD_CLIENT_ID:"100000000000000003",
     DISCORD_CLIENT_SECRET:"fixture",OWNER_DISCORD_ID:"100000000000000004",
     OWNER_TEST_SECRET:randomBytes(32).toString("hex"),
         IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
     ASSETS:{fetch(request) {
         const path = new URL(request.url).pathname;
-        const name = path === "/" ? "/index.html" : path === "/privacy" ? "/privacy.html" : path;
+        const name = path.endsWith("/") ? path+"index.html" : path === "/privacy" ? "/privacy.html" : path;
         const body = readFileSync(new URL("../public" + name,import.meta.url));
         return new Response(body,{headers:{"Content-Type":types[name.split(".").at(-1)]}});
     }}};
@@ -79,7 +86,7 @@ const server = createServer(async (req,res) => {
         reveals++;
         assert.ok(!headers.has("cookie") && !headers.has("x-ncam-csrf"));
     }
-    if (sessionCookie && req.url.startsWith("/api/") && req.url !== "/api/privacy/contact")
+    if (sessionCookie && (req.url.startsWith("/api/") || req.url.startsWith("/market/")) && req.url !== "/api/privacy/contact")
         headers.set("Cookie",sessionCookie);
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -217,12 +224,38 @@ try {
             "Market Exchange · Viewer|Plot Arrangement · Editor");
         assert.ok(await evaluate("document.querySelector('#admin').hidden && " + layout));
         await evaluate("document.querySelector('#modules button').click()");
-        await waitFor("document.querySelector('[role=status]').textContent.includes('access confirmed')");
+        await waitFor("location.pathname === '/market/' && state.panels.length === 4 && state.panels.every(p => p.chart instanceof Chart)");
+        await waitFor("document.querySelector('.history-panel .commodity-icon use')?.getBBox().width > 0");
+        assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
+        await command("Page.bringToFront");
+        const painted = `state.panels.every(({chart}) => chart.width > 0 && chart.height > 0 &&
+            chart.ctx.getImageData(0,0,chart.width,chart.height).data.some(value => value > 0))`;
+        await waitFor(painted);
+        if (process.env.MARKET_SCREENSHOTS) {
+            const height = width >= 1000 ? 1530 : await evaluate("document.documentElement.scrollHeight");
+            await command("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:width<600});
+            await delay(500);
+            await waitFor(painted);
+            const {data} = await command("Page.captureScreenshot",{format:"png"});
+            writeFileSync(new URL("../screenshots/market-"+width+".png",import.meta.url),Buffer.from(data,"base64"));
+            await command("Emulation.setDeviceMetricsOverride",{width,height:800,deviceScaleFactor:1,mobile:width<600});
+        }
+        await evaluate("document.querySelector('[data-range=all]').click()");
+        assert.ok(await evaluate("state.panels[0].range === 'all' && state.panels[1].range === '30'"));
+        await evaluate("document.querySelector('[data-tab=items]').click()");
+        await waitFor("document.querySelector('#market-table-body tr')?.offsetWidth > 0");
+        await evaluate("document.querySelector('[data-tab=trending]').click()");
+        await waitFor("document.querySelector('#most-traded')?.offsetWidth > 0 && document.querySelector('#most-traded').textContent.includes('Iron')");
+        await evaluate("document.querySelector('#calculator-toggle').click()");
+        await evaluate("document.querySelector('#calculator-quantity').value=128; document.querySelector('#calculator-quantity').dispatchEvent(new Event('input'))");
+        assert.ok(await evaluate("document.querySelector('#calculator-total').textContent === formatNumber(19835 / 1568 * 128,4) + ' GN'"));
+        await evaluate("document.querySelector('.workspace-return').click()");
+        await waitFor("location.pathname === '/' && document.querySelectorAll('#modules button').length === 2");
         env.DB.sql.prepare("DELETE FROM users WHERE id=?").run(id);
         await evaluate("document.querySelector('#modules button').click()");
         await waitFor("document.querySelector('#welcome')?.hidden === false && !document.querySelector('#modules button')");
         await send("Target.closeTarget",{targetId});
-        console.log("PASS NCAM privacy, closed, restricted login/denial/owner and public login/registration",width);
+        console.log("PASS NCAM privacy, closed, restricted login/denial/owner and public login/registration and NCME",width);
     }
 } finally {
     close();

@@ -1,3 +1,4 @@
+import {marketPath,marketResponse} from "./market.mjs";
 import {unlock, spend, gateCookie} from "./gate.mjs";
 import {cookie} from "./security.mjs";
 import {accessPolicy} from "./access.mjs";
@@ -55,13 +56,15 @@ async function route(request, env, url, access) {
     }
     const callback = path === callbackPath;
     const action = actions.find(a => path === "/api/admin/" + a);
+    const market = marketPath(path);
     const moduleRoute = /^\/api\/modules\/([a-z0-9-]+)(\/edit-check)?$/.exec(path);
     const admin = path === "/api/admin/users" || action;
     const search = path === "/api/admin/users" && request.method === "POST";
     const post = search || mutations.includes(path) || action || moduleRoute?.[2];
-    check(post || callback || admin || moduleRoute || path === "/api/session",404);
+    check(post || callback || admin || market || moduleRoute || path === "/api/session",404);
     check(request.method === (post ? "POST" : "GET"),405);
-    check(callback || (!search && path === "/api/admin/users") || !url.search);
+    const versioned = ["/market/app.js","/market/style.css"].includes(path) && /^\?v=\d+$/.test(url.search);
+    check(callback || versioned || (!search && path === "/api/admin/users") || !url.search);
     if (path === gate) check(access.mode === "owner_only",403);
     const logout = path === "/api/logout";
     check(access.mode !== "closed" || logout,503);
@@ -89,7 +92,7 @@ async function route(request, env, url, access) {
         await identity.verify(env.DB,true);
         return start(env,access,grant);
     }
-    const session = await authenticate(request,env.DB,identity,access,logout);
+    const session = await authenticate(request,env.DB,identity,access,logout,!market || path === "/market/");
     if (logout) {
         exact(body);
         return end(env.DB,identity.ownerKey,session,false);
@@ -108,12 +111,14 @@ async function route(request, env, url, access) {
         return end(env.DB,identity.ownerKey,session,true);
     }
     const user = await account(env.DB,session);
-    if (moduleRoute) {
-        const module = modules.find(m => m.id === moduleRoute[1]);
+    if (market || moduleRoute) {
+        const scope = market ? "ncme" : moduleRoute[1];
+        const module = modules.find(m => m.id === scope);
         check(module,404);
         if (post) exact(body,"module");
         const required = post ? "Editor" : "Viewer";
         check(authorize(user,module,post ? body.module : module.id,required),403);
+        if (market) return marketResponse(env,path);
         // Capability check only. No domain data or editor mutations.
         return Response.json({module:module.id, permission:required});
     }

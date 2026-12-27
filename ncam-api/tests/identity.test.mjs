@@ -776,3 +776,65 @@ for (const target of modules) test("module access matrix and session revocation:
         await verify(member,level === "No access" ? undefined : level);
     }
 });
+
+test("NCME protects the document, assets and published snapshot independently of navigation",async () => {
+    const paths = ["/market/","/market/app.js?v=5","/market/assets/items.svg","/market/data/market.json"];
+    const member = await join();
+    const admin = await login(owner);
+    const original = globalThis.fetch;
+    let reads = 0;
+    env.ASSETS = {fetch(request) {
+        assert.equal(request.headers.get("cookie"),null);
+        reads++;
+        return new Response("static");
+    }};
+    globalThis.fetch = async (url,options) => {
+        if (url !== "https://heavy-metalist.github.io/NCAM/data/market.json") return original(url,options);
+        assert.equal(options.redirect,"error");
+        assert.ok(!options.headers);
+        reads++;
+        return Response.json({fixture:true});
+    };
+    async function verify(session,status) {
+        const before = reads;
+        for (const path of paths) {
+            const response = await call(path,session);
+            assert.equal(response.status,status,path);
+            assert.equal(response.headers.get("cache-control"),"no-store");
+        }
+        assert.equal(reads-before,status === 200 ? paths.length : 0);
+    }
+    await verify({},401);
+    await verify(member,403);
+    await verify(admin,200);
+    await mutate(admin,"approve",await first(admin));
+    await mutate(admin,"permission",await first(admin),{module:"ncpa",level:"Editor"});
+    await verify(await login(),403);
+    for (const level of ["Viewer","Editor"]) {
+        await grant(admin,level);
+        const session = await login();
+        await verify(session,200);
+        assert.equal((await call(paths[3],session,{})).status,405);
+        assert.equal((await call(paths[3]+"?url=other",session)).status,400);
+        assert.equal((await call("/market/index.html",session)).status,404);
+        await grant(admin,"No access");
+        await verify(session,401);
+    }
+    env.NCAM_ACCESS_MODE = "closed";
+    await verify(admin,503);
+});
+
+test("NCME polling preserves idle expiry, bounds downloads and rejects upstream failures",async () => {
+    const admin = await login(owner);
+    const path = "/market/data/market.json";
+    const expiry = now()+60;
+    sql.prepare("UPDATE sessions SET idle=?").run(expiry);
+    globalThis.fetch = async () => Response.json({fixture:true});
+    assert.deepEqual(await (await call(path,admin)).json(),{fixture:true});
+    assert.equal(sql.prepare("SELECT idle FROM sessions").get().idle,expiry);
+    for (const response of [new Response(null,{status:302}),new Response("html"),
+        new Response(new Uint8Array(4194305),{headers:{"Content-Type":"application/json"}})]) {
+        globalThis.fetch = async () => response;
+        assert.equal((await call(path,admin)).status,503);
+    }
+});

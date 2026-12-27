@@ -24,13 +24,22 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
-def prepare(root):
+def prepare(root, *, module=False):
     for name in ("index.html", "style.css", "app.js", "tests/browser.html", "tests/snapshot.js"):
         (root / name).parent.mkdir(exist_ok=True)
         shutil.copyfile(ROOT / name, root / name)
     shutil.copytree(ROOT / "assets", root / "assets")
     now = time.time_ns() // 1_000_000
-    data = validate_market(feed(now), now)
+    source = feed(now)
+    if module:
+        # Keep the existing Iron Ingot fixture intact. Populate the other charts.
+        for i, name in enumerate(("diamond", "coal", "gold_ingot")):
+            key = "minecraft:" + name
+            source["items"][key] = name
+            for day, price in enumerate((16, 14, 17, 15, 11, 12, 14, 10, 13, 9, 8, 11, 7, 9)):
+                source["trades"].append([now // 1000 - day * 86400, key, 1, "s",
+                                         64, price * (i + 1) + day % (i + 2), "fixture"])
+    data = validate_market(source, now)
     periods = engine.build_period_valuations(data)
     values = engine.build_market_valuations(data, periods)
     with patch.object(engine, "OUTPUT_FILE", root / "data/market.json"):
@@ -59,6 +68,7 @@ def run():
                                    timeout=50, check=True, env={**os.environ, "HOME": profile})
                 server.shutdown()
     with tempfile.TemporaryDirectory() as profile:
+        prepare(Path(profile), module=True)
         subprocess.run(["node", str(ROOT / "ncam-api/tests/browser.mjs"), chrome, profile],
                        timeout=50, check=True, env={**os.environ, "HOME": profile})
 

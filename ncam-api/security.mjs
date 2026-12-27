@@ -34,7 +34,7 @@ export function check(condition, status = 400) {
     if (!condition) throw new Failure(status);
 }
 
-export async function jsonBody(message, limit) {
+export async function boundedBody(message, limit) {
     check(message.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/json", 415);
     check(Number(message.headers.get("content-length")) <= limit && message.body, 413);
     const reader = message.body.getReader();
@@ -51,8 +51,13 @@ export async function jsonBody(message, limit) {
     } finally {
         reader.cancel().catch(() => {});
     }
+    return buffer.subarray(0,offset);
+}
+
+export async function jsonBody(message, limit) {
+    const bytes = await boundedBody(message,limit);
     try {
-        const data = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(buffer.subarray(0, offset)));
+        const data = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes));
         check(data && typeof data === "object" && !Array.isArray(data));
         return data;
     } catch {
