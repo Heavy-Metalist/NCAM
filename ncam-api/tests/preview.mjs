@@ -2,7 +2,7 @@ import {propertyPath,propertyLimit} from "../properties.mjs";
 // Test-only adapter. No Worker entry point imports this file.
 import {loadTerrain} from "./private-terrain.mjs";
 import {createServer} from "node:http";
-import {randomBytes} from "node:crypto";
+import {createHash,randomBytes} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {database} from "./db.mjs";
@@ -124,7 +124,11 @@ const server = createServer(async (req,res) => {
             if (req.headers[name]) headers.set(name,req.headers[name]);
         if (post) headers.set("Origin",origin);
         const token = readCookie({headers:new Headers({cookie:req.headers.cookie || ""})},localCookie);
-        if (token) headers.set("Cookie",sessionCookie+"="+token);
+        if (token) {
+            headers.set("Cookie",sessionCookie+"="+token);
+            // Simulate independent clients in the loopback preview. Never trust a forwarded IP.
+            headers.set("CF-Connecting-IP",createHash("sha256").update(token).digest("hex"));
+        }
         let body;
         if (post) {
             const chunks = [];

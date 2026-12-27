@@ -30,7 +30,7 @@ NCAM project, run this instead of the plain launcher if the ZIP is in Downloads.
 py -3 -B .\preview.py --terrain "$HOME\Downloads\2026-12-27_18.17.25_x-2624_z14048.zip"
 ```
 
-Choose **Owner** or **CopperFox** and open **Plot Arrangement**. Use
+Choose **Owner** or **CopperFox** and open **Plot Editor**. Use
 **EmberQuill** for read-only inspection. The terrain is local to this run.
 Keep the preview on a trusted PC. Anyone who can reach the loopback preview
 can select a synthetic Owner and download the image. Never tunnel it or share
@@ -45,7 +45,7 @@ private screenshots. [Terrain replacement and bounds](ncam-api/NCPA.md).
    collapse it on desktop or open it on mobile. Test the four charts, commodity table, trends
    and calculator. The engine builds a synthetic snapshot at startup.
    Refresh checks read that same snapshot until restart.
-3. Open **Plot Arrangement**. Right-drag across free chunks, then Shift +
+3. Open **Plot Editor**. Right-drag across free chunks, then Shift +
    right-drag to erase. On touch choose **Draft shape** and **Paint** or
    **Erase**. Use **Create property**, name it, choose a classification and
    save. Reload, select the property and open **Tools** to edit or delete.
@@ -86,3 +86,10 @@ the browser requested the authorized workspace. The second confirms the
 market script requested data. Failed asset requests also print a status.
 If navigation fails, report just these status lines, your browser and
 the address bar path. Never share cookies, headers or page source.
+
+### Residents
+
+Use Owner or CopperFox to select a private property and choose **Manage residents**.
+Add fictional usernames such as River_01 and Birch, then remove them individually.
+Check **Ownership history** as EmberQuill. The local preview gives each synthetic
+session a separate simulated client rate budget. Records last until shutdown.

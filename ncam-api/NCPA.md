@@ -1,6 +1,6 @@
 # New Constance Plot Editor
 
-## Step 33.2 · New Constance Municipality, Tirwenn
+## Step 34 · New Constance Municipality, Tirwenn
 
 Open **Plot Editor**. The map uses Caeldun world coordinates. The export
 is a working extent and makes no claim about municipal jurisdiction.
@@ -28,7 +28,7 @@ Inspection always shows the full name. Unclassified land is the absence of
 a property. Owners and Editors can choose **Private** (#E87924) or
 **Taken private land** (#BF6666) when creating or changing a plot.
 Both store the private classification. The separate occupancy flag is
-manual and has no resident identity. Shift + right-drag without a selection
+set manually on unassigned parcels and maintained automatically for resident changes. Shift + right-drag without a selection
 does nothing. No automatic reclassification or reclamation occurs. Landmarks include churches, parks, monuments and
 cultural sites. Use fictional names and no personal information in previews.
 
@@ -40,7 +40,7 @@ CI uses generated images and synthetic properties. Keep private maps and
 screenshots off GitHub.
 
 Review [0002_properties.sql](migrations/0002_properties.sql) and [0003_private_reclamation.sql](migrations/0003_private_reclamation.sql)
-in order after 0001. Existing properties start without a reclamation hold.
+and [0004_residents.sql](migrations/0004_residents.sql) in order after 0001. Existing properties start without a reclamation hold.
 Rehearse on an isolated local database with the existing Wrangler setup:
 
 ```sh
@@ -55,8 +55,7 @@ this step.
 
 The Worker checks Viewer access on the assets and GET /api/ncpa/properties.
 POST requires the live Editor capability or owner access, same origin and
-CSRF. Only this endpoint accepts up to 64 KiB. No actor or custom
-colour is stored. Only private land accepts a boolean occupied flag.
+CSRF. Only this endpoint accepts up to 64 KiB. Assignment events record a server-derived actor reference. No custom colour is stored. Only private land accepts a boolean occupied flag.
 Omitting it preserves existing private occupancy or defaults to false on creation. Names are limited to 64 characters and may include underscores, forward
 slashes, apostrophes and semicolons. Use at least one letter or number.
 Outer whitespace, control characters and markup are rejected.

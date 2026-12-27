@@ -4,7 +4,7 @@ import {buildMarket} from "../build-market.mjs";
 import {identityContext} from "../identity.mjs";
 // Run from tests/browser_ci.py. Only the test adapter maps loopback to the Worker's origin.
 import assert from "node:assert/strict";
-import {randomBytes} from "node:crypto";
+import {createHash,randomBytes} from "node:crypto";
 import {readFileSync,writeFileSync} from "node:fs";
 import {createServer} from "node:http";
 import {setTimeout as delay} from "node:timers/promises";
@@ -83,12 +83,13 @@ let reveals = 0;
 const server = createServer(async (req,res) => {
     if (req.url === "/api/delete") deletions++;
     const headers = new Headers(req.headers);
+    if (sessionCookie) headers.set("CF-Connecting-IP",createHash("sha256").update(sessionCookie).digest("hex"));
     if (headers.get("origin") === site) headers.set("origin",origin);
     if (req.url === "/api/privacy/contact") {
         reveals++;
         assert.ok(!headers.has("cookie") && !headers.has("x-ncam-csrf"));
     }
-    if (sessionCookie && (req.url.startsWith("/api/") || req.url.startsWith("/market/") || req.url.startsWith("/plots/") || req.url.startsWith("/trading/")) && req.url !== "/api/privacy/contact")
+    if (sessionCookie && (req.url === "/ncpe-logo.png" || req.url.startsWith("/api/") || req.url.startsWith("/market/") || req.url.startsWith("/plots/") || req.url.startsWith("/trading/")) && req.url !== "/api/privacy/contact")
         headers.set("Cookie",sessionCookie);
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -494,7 +495,8 @@ try {
         await tool("Rename property");
         await submit("Civic Park","landmark");
         await tool("Edit boundaries");
-        await key("ArrowUp");
+        // Minimum zoom now restores the overview. The draft already extends north.
+        await key("ArrowDown");
         await key("Enter");
         await tap("#save");
         await submit("Civic Park","landmark");
