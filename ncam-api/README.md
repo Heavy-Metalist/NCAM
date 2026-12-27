@@ -1,4 +1,4 @@
-# NCAM Phase 5 · Authenticated market workspace
+# NCAM Phase 6 · Municipal map and market workspaces
 
 **Closed by default.** This separate Worker serves the NCAM shell and its API at
 `https://ncam-api.espyros1997.workers.dev`. There is no Pages session, CORS
@@ -237,6 +237,10 @@ Other admitted API requests prune at most 32 expired rows per maintenance
 table. Expiry checks apply even before pruning. During inactivity physical
 deletion can lag. Audit events contain only action and time, retained for
 30 days plus cleanup lag. See the [privacy review](PRIVACY.md).
+
+## NCPA workspace
+
+[Plot Arrangement](NCPA.md) covers the protected synthetic map, Atlas review, controls, screenshots and future property model.
 
 ## NCME workspace
 
