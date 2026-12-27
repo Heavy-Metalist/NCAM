@@ -13,7 +13,7 @@
     <header><img src="/matrix.svg" width="48" alt="">NCAM</header>
     <h1>Privacy notice</h1>
     <article>
-      <p>New Constance Architects Matrix (NCAM) uses account information to verify sign-ins, manage access to modules and protect the service. You can read this notice and contact the operator without signing in.</p>
+      <p><strong>Heavy_Metalist</strong> is the public-facing operator of New Constance Architects Matrix (NCAM), an independently operated, non-commercial New Constance community platform. NCAM uses account information to verify sign-ins, manage access to modules and protect the service. You can read this notice and contact the operator without signing in.</p>
       <section class="contact" aria-labelledby="contact-title">
         <h2 id="contact-title">Privacy enquiries</h2>
         <p>Email the operator with your question or request. Include only what is needed to understand it. Never send a password, sign-in code, token or session cookie.</p>
@@ -21,6 +21,9 @@
         <p id="contact" role="status"></p>
         <noscript>Enable JavaScript to reveal the contact address.</noscript>
       </section>
+
+      <h2>Why we process account information</h2>
+      <p>The proposed lawful basis is legitimate interests in managing access and preventing abuse. This depends on applicable law and an assessment of necessity and the effects on your rights. The legal controller’s identity, applicable complaints authority, international transfer arrangements and retention requirements remain under review.</p>
 
       <h2>What happens during Discord sign-in</h2>
       <p>NCAM uses Discord OAuth2 with the <code>identify</code> permission to verify your Discord account. Discord handles your sign-in. NCAM does not request your email address, messages, friends or server list from Discord.</p>
@@ -45,9 +48,9 @@
       <p>Recovery copies may retain deleted data until they expire. The applicable backup period has not been confirmed.</p>
 
       <h2>Cloudflare infrastructure and network reports</h2>
-      <p>Cloudflare hosts NCAM. Its infrastructure processes requests even when sign-in is closed. Worker application logs and traces were disabled at review time. Cloudflare’s separate HTTP request logs were still accessible to the operator.</p>
-      <p>The reviewed Worker settings showed no telemetry export destinations. The account’s Logpush screen showed a subscription prompt. The review could not confirm whether other Workers receive events through Cloudflare’s Tail feature.</p>
-      <p>Inspected records showed the raw source IP address, country, time, hostname, request method and path, response and cache status, a Cloudflare request identifier (Ray ID) and the security action taken.</p>
+      <p>Cloudflare hosts NCAM. Its infrastructure processes requests even when sign-in is closed. Worker application logs and traces were disabled at review time. Cloudflare’s separate HTTP analytics and request logs were still accessible to the operator.</p>
+      <p>The reviewed Worker settings showed no telemetry export destinations. Worker Observability and Logpush were disabled. The ordinary Tail consumer list was empty. Streaming Tail status remains unconfirmed.</p>
+      <p>Inspected records showed the raw source IP address, country, timestamp, hostname, request method and path, response and cache status, a Cloudflare request identifier (Ray ID) and the security action taken.</p>
       <p>The sign-in callback briefly includes a code and state in its URL. NCAM redirects to a clean address. A test with fake values showed neither parameter in the inspected HTTP record. Cloudflare may still process or retain query parameters internally.</p>
       <p>A 30-day search showed historical activity. The provider’s exact retention period is unknown. Cloudflare also adds Network Error Logging (NEL) and Report-To headers. Supporting browsers may send network reports to Cloudflare. The operator found no per-Worker control for disabling these reports on this host.</p>
       <p>NCAM specifies EU jurisdiction for its Cloudflare D1 database. This applies to database storage. Network traffic and other provider processing may take place outside the EU.</p>

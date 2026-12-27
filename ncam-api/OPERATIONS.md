@@ -4,6 +4,15 @@ Use Wrangler **4.177.0** for the reviewed procedure. All remote steps require
 separate operator authorization. Do not change any other Worker or account-wide
 setting. Authentication must stay closed throughout the initial release.
 
+## Completed Phase 2.3 deployment
+
+The operator confirmed the closed deployment of version
+`ebe3e2b3-4582-4330-82cd-aa99530b8274`. The legacy `NCAM_OPEN` binding was
+removed and `NCAM_ACCESS_MODE` was `closed`. Both `sessions` and `states`
+contained zero rows at verification. These are deployment-time observations.
+The following migration procedure is retained for reference. Do not
+reintroduce the legacy variable on the current deployment.
+
 ## Closed deployment and legacy migration
 
 1. Confirm the current `ncam-api` release is closed with legacy
@@ -95,10 +104,8 @@ read-only inspection of existing controls and module checks, then sign out.
 Do not modify real registrations for a smoke test. Use synthetic fixtures
 for denial and replay testing. Close, drain and invalidate after testing.
 
-**Public launch prerequisites.** Complete the [privacy decisions](PRIVACY.md),
-verify contact and deletion handling, and confirm an independently recoverable
-encrypted backup of the original HMAC key through a controlled recovery test.
-Backup completion is unverified. Confirm the expected public registration,
+**Public launch prerequisites.** Complete the [privacy decisions](PRIVACY.md)
+and verify contact and deletion handling. Confirm the expected public registration,
 pending denial, manual approval and explicit module grants with synthetic
 tests first. Owner-only testing is not authorization for a public release.
 
@@ -130,11 +137,9 @@ client secret or a session token for this purpose.
    directly to a trusted secret manager's stdin import, stripping only the
    terminal newline. Never print the output in a recorded terminal, use a
    web generator or pass the secret as a command argument.
-2. Keep the original in an access-controlled encrypted vault. Maintain a
-   separately recoverable encrypted backup under restricted access, apart
-   from D1 exports. Record the environment, version and creation date in
-   the operations inventory without the value. Verify recovery before
-   opening access. Use distinct keys for different environments.
+2. Keep the original in access-controlled Bitwarden, separate from D1
+   exports. Record the environment, version and creation date without
+   the value. Use distinct keys for different environments.
 3. Set `IDENTITY_HMAC_SECRET` as an encrypted secret on the existing
    `ncam-api` Worker via the Cloudflare dashboard in the approved release
    window. Preserve `OWNER_DISCORD_ID` and `DISCORD_CLIENT_SECRET`. Do not
@@ -149,8 +154,14 @@ client secret or a session token for this purpose.
 
 ## Recovery, loss and rotation
 
+The operator explicitly accepts Bitwarden as the sole recovery store for
+the HMAC key. The encrypted Worker binding is the runtime copy. An independent
+backup is optional and is no longer a launch gate. Permanent loss of vault
+access or the key could leave no way to restore identity matching if the
+runtime key is lost. A replacement key cannot reconnect existing accounts.
+
 - For an unexpected change, close access and investigate before allowing
-  sign-in. Restore the **same key version** from the protected backup with
+  sign-in. Restore the **same key version** from Bitwarden with
   the matching Worker and database. Do not delete the check row to force
   access. Invalidate sessions and in-flight OAuth states during recovery.
   Reconcile deletions and revocations if restoring storage. Test with
@@ -276,13 +287,20 @@ The versioned deploy path in Wrangler 4.177.0 can activate a version
 warning. A dry run proves local serialization only. A successful upload,
 version-only operation or rollback does not prove remote configuration.
 
-**Before and after any approved release**, verify independently.
+The operator observed disabled Worker Observability, `logpush = false` and
+an empty ordinary Tail consumer list. Streaming Tail status remains unconfirmed.
+Repeat Tail verification only when configuration changes or new evidence
+warrants it. The streaming uncertainty alone does not trigger recurring checks.
+
+Before and after approved releases, verify the following controls, applying
+the separate trigger in step 2.
 
 1. In Workers & Pages select the exact account and `ncam-api`. Check the
    current deployment, routes, preview URLs, observability, application
    and invocation logs, tracing, Issues and configured export destinations.
    Keep callback URLs, bodies, cookies and identifying fields out of logs.
-2. Check ordinary and streaming tail consumers on the producer. If the
+2. Only on configuration changes or relevant new evidence, check ordinary
+   and streaming Tail consumers on the producer. If the
    dashboard is inconclusive, have an authorized operator inspect only
    the relevant fields of the Worker settings via the read-only Cloudflare
    API or obtain provider confirmation. Do not record binding values or
@@ -290,7 +308,7 @@ version-only operation or rollback does not prove remote configuration.
    detaching an unexpected integration and obtain independent review.
 3. Confirm the Worker Logpush flag independently of account-level jobs and
    destinations. A subscription prompt cannot confirm all export paths.
-   Do not modify account-wide jobs. If any setting is unknown, record the
+   Do not modify account-wide jobs. If the Worker Logpush setting is unknown, record the
    gap and keep authentication closed pending review.
 4. Separately inspect the HTTP logging surface and response headers using
    benign requests without credentials. Verify `NEL` and `Report-To` on

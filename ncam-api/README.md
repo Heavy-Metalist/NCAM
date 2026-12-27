@@ -224,8 +224,8 @@ Follow [closed installation, migration and rollback](OPERATIONS.md).
 Use Wrangler 4.177.0 and the existing EU D1 database. Phase 2.3 adds no
 tables or migration. Do not edit or replay an applied 0001. Keep authentication
 closed during legacy removal, configuration review and recovery. Public launch
-requires a verified, independently recoverable encrypted backup of the original
-HMAC key and completion of the [privacy review](PRIVACY.md).
+requires completion of the [privacy review](PRIVACY.md). The operator accepts
+[Bitwarden as the sole HMAC recovery store](OPERATIONS.md#recovery-loss-and-rotation).
 
 A future custom domain can serve this entire shell and API on one host or
 route both through a single same-origin gateway. Update the exact origin,

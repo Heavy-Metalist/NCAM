@@ -1,3 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="#D9B76E" stroke-width="2.4" stroke-linejoin="round">
- <path d="M24 2 44 13.5v21L24 46 4 34.5v-21zM4 13.5 24 25l20-11.5M24 25v21M14 40V19.25l20-11.5M34 40V19.25L14 7.75"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" stroke="#d9b76e">
+  <title>NCAM</title>
+  <style>
+    @media (max-width: 32px) {
+      #letters, #rim { display: none }
+      #case { stroke-width: 8 }
+      #pins { stroke-width: 6 }
+    }
+  </style>
+  <defs>
+    <g id="pins" stroke-width="4">
+      <path d="M-30-39v-14M-10-39v-14M10-39v-14M30-39v-14"/>
+      <g fill="#d9b76e" stroke="none">
+        <circle cx="-30" cy="-53" r="4"/>
+        <circle cx="-10" cy="-53" r="4"/>
+        <circle cx="10" cy="-53" r="4"/>
+        <circle cx="30" cy="-53" r="4"/>
+      </g>
+    </g>
+  </defs>
+  <g transform="translate(64 64) rotate(45)">
+    <use href="#pins"/>
+    <use href="#pins" transform="rotate(90)"/>
+    <use href="#pins" transform="rotate(180)"/>
+    <use href="#pins" transform="rotate(270)"/>
+    <rect id="case" x="-39" y="-39" width="78" height="78" rx="3" fill="#19222e" stroke-width="4"/>
+    <rect id="rim" x="-32" y="-32" width="64" height="64" rx="1" stroke-width="2.5"/>
+  </g>
+  <g id="letters" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="square">
+    <path d="M33 72V56l11 16V56"/>
+    <path d="M60 56h-7q-3 0-3 3v10q0 3 3 3h7"/>
+    <path d="M65 72l6-16 6 16M67 67h8"/>
+    <path d="M82 72V56l6.5 10L95 56v16"/>
+  </g>
 </svg>
