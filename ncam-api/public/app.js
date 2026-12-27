@@ -184,6 +184,7 @@ async function load() {
     for (const module of user.modules) {
         $("#modules").append(button(module.name + " · " + module.level, async () => {
             await request("/api/modules/" + module.id);
+            if (module.id === "ncme") return location.assign("/market/");
             notice.textContent = module.name + " access confirmed. Workspace coming in a later phase.";
         }));
     }

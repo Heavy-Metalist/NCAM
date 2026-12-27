@@ -17,6 +17,9 @@ enabled = false
 [observability.traces]
 enabled = false
 
+[build]
+command = "node build-market.mjs"
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

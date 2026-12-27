@@ -3,7 +3,7 @@ import {validIdentity} from "./identity.mjs";
 import {modules} from "../ncam/modules.mjs";
 import {check, exact, now, digest, valid, random, readCookie, cookie, sessionCookie, idle} from "./security.mjs";
 
-export async function authenticate(request, db, identity, access, logout) {
+export async function authenticate(request, db, identity, access, logout, renew = true) {
     const token = readCookie(request, sessionCookie);
     check(token, 401);
     await identity.verify(db);
@@ -22,10 +22,13 @@ export async function authenticate(request, db, identity, access, logout) {
     }
     check(access.scope,503);
     const key = hash + ":" + access.scope;
-    const session = await db.prepare(`UPDATE sessions SET idle=min(expires,?)
-        WHERE digest=? AND idle>? AND expires>? AND (?='public' OR identity_key=?)
-        RETURNING identity_key,expires`)
-        .bind(time + idle, key, time, time, access.mode, identity.ownerKey).first();
+    // Background market polling and subresources must not renew an idle session.
+    const active = "WHERE digest=? AND idle>? AND expires>? AND (?='public' OR identity_key=?)";
+    const params = [key,time,time,access.mode,identity.ownerKey];
+    const session = renew
+        ? await db.prepare(`UPDATE sessions SET idle=min(expires,?) ${active} RETURNING identity_key,expires`)
+            .bind(time + idle,...params).first()
+        : await db.prepare(`SELECT identity_key,expires FROM sessions ${active}`).bind(...params).first();
     check(session && validIdentity(session.identity_key), 401);
     if (request.method === "POST") check(request.headers.get("X-NCAM-CSRF") === csrf, 403);
     return {key, csrf, expires:session.expires, owner:session.identity_key === identity.ownerKey};

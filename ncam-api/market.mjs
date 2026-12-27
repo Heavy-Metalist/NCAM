@@ -1,0 +1,32 @@
+import {check, origin, boundedBody} from "./security.mjs";
+
+// Relative URLs in the standalone NCME document resolve under this protected prefix.
+export const marketFiles = ["index.html","style.css","app.js","assets/items.js","assets/items.svg",
+    "assets/ncme-logo.png","assets/chart-4.4.9.js","assets/chart-LICENSE.md"];
+export const snapshot = "/market/data/market.json";
+const paths = new Set(["/market/",snapshot,...marketFiles.filter(f => f !== "index.html").map(f => "/market/"+f)]);
+export const marketPath = path => paths.has(path);
+
+export async function marketResponse(env,path) {
+    if (path !== snapshot) {
+        // Never forward cookies, client-supplied headers or query strings.
+        const asset = await env.ASSETS.fetch(new Request(origin+path));
+        check(asset.status === 200,503);
+        return asset;
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(),15000);
+    try {
+        const response = await fetch("https://heavy-metalist.github.io/NCAM/data/market.json",{
+            redirect:"error",cache:"no-store",signal:controller.signal
+        });
+        check(response.status === 200,503);
+        // Keep the published bytes intact. NCME validates the snapshot before rendering.
+        const bytes = await boundedBody(response,4*1024*1024);
+        return new Response(bytes,{headers:{"Content-Type":"application/json"}});
+    } catch {
+        check(false,503);
+    } finally {
+        clearTimeout(timeout);
+    }
+}

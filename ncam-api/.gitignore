@@ -3,3 +3,4 @@
 .env*
 wrangler.toml
 node_modules/
+public/market/

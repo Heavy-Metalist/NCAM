@@ -1,4 +1,4 @@
-# NCAM Phase 2.4 · Controlled sign-in and privacy
+# NCAM Phase 5 · Authenticated market workspace
 
 **Closed by default.** This separate Worker serves the NCAM shell and its API at
 `https://ncam-api.espyros1997.workers.dev`. There is no Pages session, CORS
@@ -28,7 +28,7 @@ The Worker requires the exact origin above and the registered callback
 bindings must be decimal Discord snowflakes. Keep runtime secrets in Cloudflare.
 The public OAuth application identifier is necessarily included in Discord's
 authorization URL. The owner ID and secret are never returned to the browser.
-Missing configuration fails closed. Static assets and a minimal liveness check
+Missing configuration fails closed. Public shell assets and a minimal liveness check
 remain available. Closing the gate still permits authenticated logout when
 the other bindings are valid. Closing denies access immediately on the new
 version. Retired rows may remain until expiry cleanup or operator invalidation.
@@ -196,7 +196,7 @@ migration or secret change. The revised 0001 is only for a fresh database.
 - GET `/api/modules/{id}` checks Viewer access. POST
   `/api/modules/{id}/edit-check` takes module matching the path and checks
   Editor access without writing domain data. These are capability probes.
-  No protected market, trading or plot resources are connected. Future
+  The separate NCME document and snapshot routes enforce Viewer access. Future
   handlers must load resource scope from trusted storage and check it in
   the same transaction as the action. Never use a successful probe or a
   client-supplied scope as authority for another operation.
@@ -237,6 +237,42 @@ Other admitted API requests prune at most 32 expired rows per maintenance
 table. Expiry checks apply even before pruning. During inactivity physical
 deletion can lag. Audit events contain only action and time, retained for
 30 days plus cleanup lag. See the [privacy review](PRIVACY.md).
+
+## NCME workspace
+
+Select **Market Exchange** from the authenticated workspace. Use **← NCAM
+workspace** to return. The owner, NCME Viewer and NCME Editor see the same
+read-only interface. The calculator runs locally. No market mutation endpoint
+exists. The standalone Pages market and the published JSON remain public.
+
+The Worker checks the session and the NCME grant for each GET under
+`/market/`, including assets and `data/market.json`. Only the document
+renews idle time. If access lapses the next protected request fails.
+An open tab can still display its last valid public prices. Return to the
+workspace to sign in again. Background checks never keep a session alive.
+
+The Worker retrieves the same published JSON as Discord from the fixed
+GitHub Pages URL. It sends no application cookies, usernames or search
+terms. Each refresh uses one outbound request with a 15-second deadline,
+no redirects and a 4 MiB limit. NCME performs the existing snapshot checks
+and uses the published valuations. No Settlers collection, extra price
+pipeline or persistent snapshot copy is involved.
+
+### Packaging and review
+
+Use Node 24.2+ and run `node build-market.mjs` from `ncam-api/` for local
+packaging. The example Wrangler build runs this automatically. Existing
+ignored Wrangler configurations need the same `[build]` section. Keep
+`run_worker_first = true`, `ASSETS` pointing at `./public` and access closed.
+Use a clean checkout and package Worker and assets together. The generated
+`public/market/` is ignored. Never commit it or serve the static directory
+directly. The build reuses the root document, CSS, JS, icons, Chart.js and
+license and adds the workspace return link. Check the asset list in
+`market.mjs` on frontend upgrades. Roll back the Worker and assets together.
+
+[Desktop](screenshots/market-1280.png) and [mobile](screenshots/market-360.png)
+show synthetic data. To regenerate, run
+`MARKET_SCREENSHOTS=1 python3 tests/browser_ci.py` from the repository root.
 
 ## Local review
 
