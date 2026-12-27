@@ -16,14 +16,11 @@ export function buildMarket(target) {
         if (file === "index.html") {
             const html = body.toString();
             if (!html.includes("<body>")) throw Error("Missing market layout");
-            body = html.replace("<body>",`<body>
-    <a class="workspace-return" href="/">← NCAM workspace</a>`);
+            body = html.replace("<body>",'<body class="workspace exchange" data-workspace="ncme">')
+                .replace("</head>",`<link rel="stylesheet" href="/workspace.css">
+    <script type="module" src="/workspace.js"></script>
+</head>`);
         }
-        if (file === "style.css") body += `
-.workspace-return { display:block; padding:7px max(3%, (100% - 1500px) / 2);
-    color:#d9b76e; font-weight:600; text-decoration:none; font-size:13px }
-.workspace-return:hover { text-decoration:underline }
-`;
         writeFileSync(output,body);
     }
 }

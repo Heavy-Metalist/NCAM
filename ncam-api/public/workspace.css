@@ -1,0 +1,74 @@
+body.workspace { box-sizing:border-box; --rail:218px; --bar:54px; margin:0; padding-left:var(--rail); padding-top:var(--bar); display:block; min-height:100dvh; background:#111720; color:#e5e7eb; font:14px/1.5 system-ui,sans-serif; font-variant-numeric:tabular-nums }
+body.workspace.compact { --rail:64px }
+#shell { color:#b9c6d6; font:500 14px/1.4 system-ui,sans-serif; letter-spacing:normal; text-align:left }
+#shell * { box-sizing:border-box }
+#shell a,#shell button { display:flex; gap:12px; align-items:center; justify-content:start; margin:0; text-decoration:none; border:0; background:none; color:inherit; font:inherit; letter-spacing:normal; cursor:pointer; padding:10px 12px; border-radius:5px }
+#shell :is(a,button):hover { background:#233143; color:white }
+#shell :focus-visible { outline:2px solid #d9b76e; outline-offset:1px }
+#shell svg { width:20px; height:20px; flex:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; fill:none }
+#rail,#bar { position:fixed; top:0; display:flex; background:#161f2b; z-index:2000 }
+#rail { bottom:0; left:0; width:var(--rail); border-right:1px solid #303d4e; flex-direction:column; padding:0 10px 10px; overflow:auto }
+#bar { height:var(--bar); left:var(--rail); right:0; border-bottom:1px solid #303d4e; align-items:center; gap:12px; padding:0 12px; color:#e5e7eb }
+#shell #bar a { color:#94a3b8; padding:0; font-size:13px }
+#bar strong { font-weight:600 }
+#bar strong:before { content:"/"; color:#66768b; margin-right:12px }
+#shell #identity { height:var(--bar); flex:none; color:#d9b76e; letter-spacing:3px; font-size:19px; padding:0 5px; gap:9px }
+#identity img { width:41px; height:41px }
+#rail nav { display:flex; flex-flow:column nowrap; align-items:stretch; justify-content:start; margin:16px 0; gap:5px }
+#rail nav small,#profile small { display:block; font-size:11px; color:#99abc1; font-weight:500; margin:3px 0 0 }
+#rail nav > small { text-transform:uppercase; font-weight:650; letter-spacing:1.5px; margin:19px 12px 4px }
+#rail nav a[aria-current] { color:#ebc87c; background:#d9b76e15; box-shadow:inset 3px 0 #d9b76e }
+#profile { margin-top:auto; border-top:1px solid #344151; padding:15px 6px; display:flex; gap:10px; overflow-wrap:anywhere; align-items:center }
+#profile b { display:grid; place-items:center; background:#29384b; color:#eac781; flex:none; width:32px; height:32px; font-size:12px; border-radius:50% }
+#shell #toggle { padding:9px }
+.compact #rail :is(span,nav>small,#identity b) { display:none }
+.compact #shell #identity { padding:0 }
+.compact #rail nav a { min-height:44px }
+#shade { display:none }
+@media(max-width:800px) {
+    body.workspace { --bar:46px; padding-left:0 }
+    #rail { display:none; top:var(--bar); z-index:2100 }
+    #bar { left:0; gap:9px; padding:0 6px }
+    #shell #bar a { color:#d9b76e; font-weight:700; letter-spacing:1px }
+    .drawer #shell #identity { display:none }
+    .drawer #rail { display:flex }
+    .drawer { overflow:hidden }
+    .drawer #shade { display:block; position:fixed; inset:var(--bar) 0 0; background:#060b14ae; z-index:1900 }
+}
+
+/* Trading Centre */
+.trading main { min-height:calc(100dvh - var(--bar)); display:grid; align-content:center; justify-items:center; text-align:center; padding:24px; box-sizing:border-box }
+.trading main svg { width:min(340px,88%); stroke:#405066; stroke-width:1.5; fill:none; margin-bottom:16px }
+.trading main svg g { stroke:#d9b76e; fill:#19222e }
+.trading main strong { color:#d9b76e; letter-spacing:4px }
+.trading h1 { font-size:clamp(20px,3vw,26px); margin:8px 0 }
+.trading p { color:#bdcadb; margin:0 0 28px }
+.trading a { color:#d9b76e; text-decoration:none }
+
+/* Keep NCME overrides specific to the packaged workspace. */
+.exchange header { padding:0 18px; gap:12px }
+.exchange .branding p { display:none }
+.exchange .branding h1 { font-size:18px }
+.exchange .mark { width:42px; grid-row:auto }
+.exchange .mark img { width:84px }
+.exchange .navigation { gap:16px }
+.exchange main,.exchange .freshness { padding-inline:18px }
+.exchange .market-stats { padding:10px 0; margin-bottom:12px }
+.exchange .history-grid { gap:12px }
+.exchange :is(.history-panel,.market-stats,.trend-card,.table-container) { border-radius:5px }
+.exchange .stat-card { display:block; padding:0 12px }
+.exchange .stat-card svg { display:none }
+.exchange .chart-container { height:clamp(150px,50vh - 255px,340px) }
+@media(max-width:1050px) {
+    .exchange header { flex-wrap:wrap; gap:0 }
+    .exchange .navigation { order:3; justify-content:space-between; width:100%; gap:4px }
+    .exchange .tab { padding:10px 0; font-size:clamp(11px,3.3vw,14px) }
+    .exchange .history-grid { grid-template-columns:minmax(0,1fr) }
+    .exchange .chart-container { height:210px }
+    .exchange main,.exchange header,.exchange .freshness { padding-inline:12px }
+}
+@media(max-width:800px) {
+    #shell #bar a::before { content:""; width:30px; height:30px; background:url("/matrix.svg") center/contain no-repeat }
+    #shell #bar a { gap:5px }
+    #bar strong { font-size:13px }
+}

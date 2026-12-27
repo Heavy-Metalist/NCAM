@@ -1,35 +1,35 @@
 :root { color-scheme:dark; background:#111720; color:#e5e7eb; font:15px/1.5 system-ui,sans-serif; --gold:#d9b76e; --line:#344151 }
 * { box-sizing:border-box }
 body { margin:0 }
-header,.title,header a,h2,label,.coords { display:flex; align-items:center; justify-content:space-between }
-header { padding:10px 4%; border-bottom:1px solid var(--line); background:#19222e }
-a { color:var(--gold); gap:10px; text-decoration:none }
-a:first-child { font-size:21px; letter-spacing:3px; font-weight:650 }
-a:hover { text-decoration:underline }
-main { width:min(92%,1540px); margin:auto }
-h1 { font-size:clamp(20px,3vw,30px); margin:19px 0 }
+.title,h2,label,.coords { display:flex; align-items:center; justify-content:space-between }
+main { width:100%; margin:0 }
+.title { height:42px; padding:0 15px; justify-content:start; gap:12px; font-size:13px; border-bottom:1px solid var(--line) }
+.title strong { color:var(--gold); letter-spacing:1px }
 .badge,small { font-size:12px; color:var(--gold); font-weight:500 }
-.badge { border:1px solid #665837; background:#302c25; padding:4px 10px; border-radius:20px }
-.layout { display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:18px }
-section,.card { border-radius:12px; border:1px solid var(--line); background:#19222e }
-section { position:relative; overflow:hidden; min-height:max(490px,calc(100dvh - 221px)); background:#183a4a }
+.badge { margin-left:auto }
+.layout { display:grid; grid-template-columns:minmax(0,1fr) 248px; height:max(500px,calc(100dvh - var(--bar) - 42px)) }
+section { position:relative; overflow:hidden; background:#183a4a }
+aside { background:#19222e; border-left:1px solid var(--line); display:flex; flex-direction:column; overflow:auto }
+aside > p { padding:0 15px; margin-top:auto }
+.card { border-bottom:1px solid var(--line) }
+.card + .card { order:-1 }
 canvas { position:absolute; width:100%; height:100%; touch-action:none; cursor:crosshair }
 canvas:focus-visible { outline:2px solid var(--gold); outline-offset:-3px }
 .zoom,.north,.scale,.coords { position:absolute; display:grid; gap:5px }
-.zoom { right:14px; top:14px }
-button { font:inherit; font-size:14px; color:inherit; background:#111720; border:1px solid #435368; padding:9px; border-radius:7px; cursor:pointer }
+.zoom { right:12px; top:12px; display:flex; gap:2px }
+button { font:inherit; font-size:14px; color:inherit; background:#111720; border:1px solid #435368; padding:9px; border-radius:4px; cursor:pointer }
 button:enabled:hover { border-color:var(--gold) }
 button:disabled { opacity:.55; cursor:default }
-.zoom button { padding:0; width:39px; height:39px; font-size:23px }
+.zoom button { padding:0; width:35px; height:35px; font-size:23px }
 .north,.coords,.scale { pointer-events:none; font-weight:600; text-shadow:0 1px 3px #111720 }
 .north { top:15px; left:18px; text-align:center; gap:1px }
 .scale { bottom:16px; right:14px; font-size:12px }
 .coords { left:12px; bottom:12px; font:13px/1.45 monospace; background:#111720ed; padding:8px 12px; border-radius:6px; gap:1px }
 #chunk { color:var(--gold) }
-.card { padding:17px }
-.card + .card { margin-top:14px }
-h2 { font-size:17px; margin:0 0 12px }
-label { gap:10px; padding:8px 0; cursor:pointer }
+.card { padding:14px }
+
+h2 { font-size:15px; margin:0 0 12px }
+label { gap:10px; padding:5px 0; cursor:pointer }
 input { margin-left:auto; accent-color:var(--gold); width:18px; height:18px }
 i { width:17px; height:14px }
 .boundary { border:2px dashed var(--gold) }
@@ -44,11 +44,12 @@ output { display:block; white-space:pre-line; color:#e5e7eb; font-size:14px }
 #error { color:#ffc09b }
 #error:empty { display:none }
 @media(max-width:800px) {
-  .layout { grid-template-columns:1fr; gap:12px }
-  section { min-height:clamp(320px,51dvh,520px) }
-  .card { padding:13px }
-  aside { display:flex; flex-direction:column-reverse; gap:12px }
-  .card + .card { margin:0 }
+  .layout { grid-template-columns:1fr; height:auto }
+  section { min-height:clamp(305px,54dvh,565px) }
+  .card { padding:12px }
+  aside { border:0 }
+  aside > p { margin:12px 0 }
   .coords { font-size:11px }
-  .badge { padding:4px 6px; font-size:11px }
+  .badge { font-size:11px }
+  .title { padding:0 10px; gap:7px }
 }

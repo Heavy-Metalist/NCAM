@@ -1,4 +1,4 @@
-# NCAM Phase 6 · Municipal map and market workspaces
+# NCAM · Municipal workspace
 
 **Closed by default.** This separate Worker serves the NCAM shell and its API at
 `https://ncam-api.espyros1997.workers.dev`. There is no Pages session, CORS
@@ -238,14 +238,27 @@ table. Expiry checks apply even before pruning. During inactivity physical
 deletion can lag. Audit events contain only action and time, retained for
 30 days plus cleanup lag. See the [privacy review](PRIVACY.md).
 
+## Shared navigation
+
+Approved members and the owner share a collapsible sidebar. The session
+returns registered icons and authorized module names only. Administration
+is exclusive to the owner. The desktop width preference uses one tab-scoped
+sessionStorage flag with no identity or permission data. The mobile menu
+starts closed. Sign out from any module. Use the NCAM breadcrumb to return
+to the account page. The shell uses full same-origin navigation, so leaving
+a module discards temporary drafts and unsaved controls.
+
+Trading Centre at `/trading/` requires NCTC Viewer or Editor access and
+shows only the [Coming Soon page](screenshots/trading-1280.png). No
+monitoring, shop data or financial operations are connected.
+
 ## NCPA workspace
 
 [Plot Arrangement](NCPA.md) covers the protected synthetic map, Atlas review, controls, screenshots and future property model.
 
 ## NCME workspace
 
-Select **Market Exchange** from the authenticated workspace. Use **← NCAM
-workspace** to return. The owner, NCME Viewer and NCME Editor see the same
+Select **Market Exchange** from the authenticated workspace. Use **NCAM** to return. The owner, NCME Viewer and NCME Editor see the same
 read-only interface. The calculator runs locally. No market mutation endpoint
 exists. The standalone Pages market and the published JSON remain public.
 
@@ -271,7 +284,7 @@ ignored Wrangler configurations need the same `[build]` section. Keep
 Use a clean checkout and package Worker and assets together. The generated
 `public/market/` is ignored. Never commit it or serve the static directory
 directly. The build reuses the root document, CSS, JS, icons, Chart.js and
-license and adds the workspace return link. Check the asset list in
+license and loads the shared workspace navigation. Check the asset list in
 `market.mjs` on frontend upgrades. Roll back the Worker and assets together.
 
 [Desktop](screenshots/market-1280.png) and [mobile](screenshots/market-360.png)

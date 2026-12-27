@@ -878,3 +878,31 @@ test("NCPA routes require their own grant and draft checks require Editor", asyn
     env.NCAM_ACCESS_MODE = "closed";
     await verify(admin,503);
 });
+
+test("Trading Centre workspace requires a live NCTC grant or owner",async () => {
+    let count = 0;
+    env.ASSETS = {fetch(request) {
+        count++;
+        assert.equal(request.headers.get("cookie"),null);
+        return new Response("fixture");
+    }};
+    const page = "/trading/";
+    assert.equal((await call(page)).status,401);
+    assert.equal((await call(page,await join())).status,403);
+    const admin = await login(owner);
+    assert.equal((await call(page,admin)).status,200);
+    await mutate(admin,"approve",await first(admin));
+    await grant(admin,"Editor");
+    assert.equal((await call(page,await login())).status,403);
+    for (const level of ["Viewer","Editor"]) {
+        await mutate(admin,"permission",await first(admin),{module:"nctc",level});
+        const member = await login();
+        assert.equal((await call(page,member)).status,200);
+        assert.equal((await call(page,member,{})).status,405);
+        await mutate(admin,"permission",await first(admin),{module:"nctc",level:"No access"});
+        assert.equal((await call(page,member)).status,401);
+    }
+    env.NCAM_ACCESS_MODE = "closed";
+    assert.equal((await call(page,admin)).status,503);
+    assert.equal(count,3);
+});

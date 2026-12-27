@@ -1,3 +1,4 @@
+import {workspace,routes} from "/workspace.js";
 const $ = selector => document.querySelector(selector);
 const notice = $('[role="status"]');
 let csrf;
@@ -181,18 +182,20 @@ async function load() {
         : user.status === "Unregistered" ? "Registration" : user.username;
     $("form").hidden = !$("#owner-testing").hidden || user.status !== "Unregistered";
     $("#erase").hidden = user.owner || user.status === "Unregistered";
-    for (const module of user.modules) {
+    if (user.owner || user.status === "Approved") {
+        $("header").hidden = true;
+        $("#logout").hidden = true;
+        workspace(user);
+    }
+    for (const module of user.owner ? [] : user.modules) {
         $("#modules").append(button(module.name + " · " + module.level, async () => {
             await request("/api/modules/" + module.id);
-            if (module.id === "ncpa") return location.assign("/plots/");
-            if (module.id === "ncme") return location.assign("/market/");
+            if (routes.has(module.id)) return location.assign(routes.get(module.id));
             notice.textContent = module.name + " access confirmed. Workspace coming in a later phase.";
         }));
     }
     if (user.owner) {
         document.body.classList.add("console");
-        const header = $("header");
-        header.append($("#modules"),$("#logout"));
         $("#admin").hidden = false;
         $("#search").oninput = () => {
             clearTimeout(timer);

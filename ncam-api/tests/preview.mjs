@@ -63,6 +63,11 @@ function asset(request) {
             .replace("Connect with Discord","Connect locally")
             .replace(/<p id="identity-note".*<\/p>/,'<p id="identity-note" hidden>No Discord connection. Use fictional usernames only.</p>');
     }
+    if (path === "/workspace.css") {
+        body += `
+#profile small::after { content:" · Local preview"; color:#d9b76e }
+`;
+    }
     if (path === "/app.js") {
         // Append a local handler in the same module. The HTTP adapter also blocks /auth/.
         body += `

@@ -1,3 +1,4 @@
+import {workspace} from "/workspace.js";
 import {chunk,locate,outline,size,zoom} from "./geometry.js";
 
 const $ = selector => document.querySelector(selector);
@@ -206,6 +207,7 @@ function denied() {
 access().then(session => {
     const grant = session.modules.find(m => m.id === "ncpa");
     if (!grant) return denied();
+    workspace(session);
     csrf = session.csrf;
     $("#role").textContent = grant.level;
     $("#draft").hidden = grant.level !== "Editor";

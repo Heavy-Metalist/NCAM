@@ -26,10 +26,11 @@ changes. A Node SQLite experimental warning on some releases is expected.
 1. On the real welcome screen choose **Owner** and **Connect locally**.
    Review the six members, filter the directory, approve Birchwood and
    change their module permissions. No real Discord sign-in occurs.
-2. Open **Market Exchange**. Test the four charts, commodity table, trends
+2. Use the sidebar to open **Market Exchange**. Use the menu button to
+   collapse it on desktop or open it on mobile. Test the four charts, commodity table, trends
    and calculator. The engine builds a synthetic snapshot at startup.
    Refresh checks read that same snapshot until restart.
-3. Return to the workspace. Open **Plot Arrangement** and select **Draft
+3. In the sidebar open **Plot Arrangement** and select **Draft
    shape**. Click adjacent chunks to form an L, then click one again to
    remove it. The map and temporary selection are synthetic.
 4. Sign out to switch accounts. Use a private browser window with the same
@@ -46,7 +47,7 @@ changes. A Node SQLite experimental warning on some releases is expected.
 | Birchwood and FlintRiver | Pending |
 | New member | Registration. Use a fictional Minecraft username |
 
-Trading Centre remains a capability check. No local changes are sent to any
+Trading Centre displays a permission-protected Coming Soon page. No local changes are sent to any
 service. The test process uses the Worker router, synthetic OAuth responses,
 random per-run secrets and SQLite in memory. Server fetches are intercepted
 and unknown destinations are rejected. Only the local welcome page gets the

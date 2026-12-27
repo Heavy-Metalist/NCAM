@@ -84,7 +84,7 @@ const server = createServer(async (req,res) => {
         reveals++;
         assert.ok(!headers.has("cookie") && !headers.has("x-ncam-csrf"));
     }
-    if (sessionCookie && (req.url.startsWith("/api/") || req.url.startsWith("/market/") || req.url.startsWith("/plots/")) && req.url !== "/api/privacy/contact")
+    if (sessionCookie && (req.url.startsWith("/api/") || req.url.startsWith("/market/") || req.url.startsWith("/plots/") || req.url.startsWith("/trading/")) && req.url !== "/api/privacy/contact")
         headers.set("Cookie",sessionCookie);
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -167,10 +167,19 @@ try {
         if (width === 1280) seedMembers();
         await command("Page.navigate",{url:site + "/"});
         await waitFor("document.querySelector('#admin')?.offsetWidth > 0");
-        await checkLogo(60);
+        await waitFor("document.querySelector('#identity img')?.naturalWidth > 0");
         await waitFor("document.querySelector('#registered').textContent === '6'");
         assert.ok(await evaluate(restricted + " && " + layout));
         assert.ok(await evaluate("document.querySelectorAll('#users select').length === 12"));
+        assert.ok(await evaluate("document.querySelector('#rail [aria-current]').textContent === 'Administration'"));
+        assert.equal(await evaluate("document.querySelectorAll('#rail nav a').length"),4);
+        await evaluate("document.querySelector('#toggle').click()");
+        assert.ok(await evaluate(width < 801 ? "document.body.classList.contains('drawer')" : "document.body.classList.contains('compact')"));
+        if (width === 360 && process.env.NCAM_SCREENSHOTS) {
+            const {data} = await command("Page.captureScreenshot",{format:"png"});
+            writeFileSync(new URL("../screenshots/menu-360.png",import.meta.url),Buffer.from(data,"base64"));
+        }
+        await evaluate("document.querySelector('#toggle').click()");
         if (process.env.NCAM_SCREENSHOTS) {
             const height = await evaluate("document.documentElement.scrollHeight");
             const {data} = await command("Page.captureScreenshot",{format:"png",captureBeyondViewport:true,
@@ -197,6 +206,21 @@ try {
         }
         env.DB.sql.prepare("INSERT INTO users VALUES(?,?,?,'Pending',?,?)")
             .run(random(),randomBytes(32).toString("hex"),"Birchwood",random(),1);
+        await evaluate("document.querySelector('#toggle').click()");
+        await evaluate("document.querySelector('#rail a[href*=trading]').click()");
+        await waitFor("location.pathname === '/trading/' && document.querySelector('#rail [aria-current]')?.textContent.includes('Trading Centre')");
+        if (width === 1280) {
+            assert.ok(await evaluate("document.body.classList.contains('compact')"));
+            await evaluate("document.querySelector('#toggle').click()");
+        }
+        assert.ok(await evaluate("document.querySelector('main').textContent.includes('Coming soon') && document.documentElement.scrollWidth <= innerWidth"));
+        if (process.env.NCAM_SCREENSHOTS) {
+            const {data} = await command("Page.captureScreenshot",{format:"png"});
+            writeFileSync(new URL("../screenshots/trading-"+width+".png",import.meta.url),Buffer.from(data,"base64"));
+        }
+        if (width === 360) await evaluate("document.querySelector('#toggle').click()");
+        await evaluate("document.querySelector('#signout').click()");
+        await waitFor("document.querySelector('#login')?.disabled === false");
         env.NCAM_ACCESS_MODE = "public";
         env.NCAM_VERSION = {id:crypto.randomUUID()};
         await command("Page.navigate",{url:site + "/"});
@@ -221,6 +245,8 @@ try {
         assert.equal(await evaluate("Array.from(document.querySelectorAll('#modules button'),b=>b.textContent).join('|')"),
             "Market Exchange · Viewer|Plot Arrangement · Editor");
         assert.ok(await evaluate("document.querySelector('#admin').hidden && " + layout));
+        assert.equal(await evaluate("document.querySelectorAll('#rail nav a').length"),3);
+        assert.ok(await evaluate("!document.querySelector('#rail a[href*=trading]') && !document.querySelector('#rail').textContent.includes('Administration')"));
         await evaluate("document.querySelector('#modules button').click()");
         await waitFor("location.pathname === '/market/' && state.panels.length === 4 && state.panels.every(p => p.chart instanceof Chart)");
         await waitFor("document.querySelector('.history-panel .commodity-icon use')?.getBBox().width > 0");
@@ -247,14 +273,16 @@ try {
         await evaluate("document.querySelector('#calculator-toggle').click()");
         await evaluate("document.querySelector('#calculator-quantity').value=128; document.querySelector('#calculator-quantity').dispatchEvent(new Event('input'))");
         assert.ok(await evaluate("document.querySelector('#calculator-total').textContent === formatNumber(19835 / 1568 * 128,4) + ' GN'"));
-        await evaluate("document.querySelector('.workspace-return').click()");
+        assert.ok(await evaluate("document.querySelector('#rail [aria-current]').textContent.includes('Market Exchange')"));
+        await evaluate("document.querySelector('#bar a').click()");
         await waitFor("location.pathname === '/' && document.querySelectorAll('#modules button').length === 2");
         await evaluate("document.querySelector('#modules button:last-child').click()");
         await waitFor("document.querySelector('#role')?.textContent === 'Editor'");
         await waitFor("document.querySelector('canvas').getContext('2d').getImageData(0,0,100,100).data.some(v=>v>0)");
         assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
+        const canvasLeft = await evaluate("document.querySelector('canvas').getBoundingClientRect().left");
         const mouse = (type,x) => command("Input.dispatchMouseEvent",{
-            type,x,y:260,button:"left",buttons:type === "mouseReleased" ? 0 : 1,clickCount:1
+            type,x:canvasLeft+x,y:260,button:"left",buttons:type === "mouseReleased" ? 0 : 1,clickCount:1
         });
         await mouse("mousePressed",120);
         const start = await evaluate("document.querySelector('#block').textContent");
@@ -284,13 +312,13 @@ try {
         for (const id of ["territory","grid","zones","plus","minus","home","clear"])
             await evaluate("document.querySelector('#"+id+"').click()");
         assert.ok(await evaluate("!document.querySelector('input:checked') && document.querySelector('#clear').disabled"));
-        await evaluate("document.querySelector('a[href] + a').click()");
+        await evaluate("document.querySelector('#bar a').click()");
         await waitFor("location.pathname === '/' && document.querySelectorAll('#modules button').length === 2");
         env.DB.sql.prepare("DELETE FROM users WHERE id=?").run(id);
         await evaluate("document.querySelector('#modules button').click()");
         await waitFor("document.querySelector('#welcome')?.hidden === false && !document.querySelector('#modules button')");
         await send("Target.closeTarget",{targetId});
-        console.log("PASS NCAM privacy, closed, restricted login/denial/owner and public login/registration, NCME and NCPA",width);
+        console.log("PASS NCAM privacy, closed, restricted login/denial/owner and public login/registration, NCME, NCTC and NCPA",width);
     }
 } finally {
     close();
