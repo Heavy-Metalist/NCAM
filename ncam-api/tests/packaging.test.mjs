@@ -1,4 +1,5 @@
 import test from "node:test";
+import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -29,6 +30,9 @@ test("native and file URL destinations isolate the market from same-named siblin
         assert.match(html,/data-workspace="ncme"/);
         assert.match(html,/<canvas /);
         assert.match(html,/id="market-table-body"/);
+        const chart = readFileSync(join(output,"assets","chart-4.4.9.js"));
+        const digest = createHash("sha384").update(chart).digest("base64");
+        assert.ok(html.includes('integrity="sha384-'+digest+'"'),"Chart.js bytes must match the dashboard integrity pin");
         for (const tab of ["history","items","trending"]) assert.ok(html.includes('data-tab="'+tab+'"'));
         assert.doesNotMatch(html,/Connect with Discord|id="(?:admin|welcome|username|greeting|login)"/);
         for (const file of marketFiles.slice(1))
