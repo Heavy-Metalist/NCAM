@@ -103,14 +103,11 @@ or importing any guild records.
   interface. Do not scrape, mirror, proxy around restrictions or forward
   NCAM credentials. Use the grid alone when an authorized export is absent.
 
-## Geometry and future data model
+## Geometry and persistent terrain
 
-The [local launcher](../LOCAL_PREVIEW.md#private-caeldun-terrain) accepts
-a private PNG or a single-image ZIP. Only the preview adapter supplies the
-bytes at the protected, no-store route `/plots/terrain.png`. There is no
-production image or public Pages asset. No image is embedded in the code.
-The grid, terrain and temporary selection render independently. The grid
-rectangle shows image coverage only. No guild or property boundaries are known.
+The [terrain implementation](TERRAIN.md) stores independent, private regional
+tile pyramids in R2 and bounded metadata in D1. The original New Constance
+home remains:
 
 | Corner | Inclusive block X, Z | Chunk X, Z |
 | --- | --- | --- |
@@ -119,34 +116,27 @@ rectangle shows image coverage only. No guild or property boundaries are known.
 | SW | −2624, 14863 | −164, 928 |
 | SE | −1809, 14863 | −114, 928 |
 
-North is up. Add pixel column to X and row to Z. One pixel equals one block.
-The image covers 816 × 816 blocks or 51 × 51 chunks (2,601). The camera
-centres on (−2216, 14456). East and south edges at −1808 and 14864 are
-excluded. Floor each absolute block coordinate divided by 16, including
-negative X. Drafts are sets of absolute chunk pairs with exposed edges
-preserving holes, islands and concave corners.
+North is up. Add pixel column to X and row to Z. One native pixel equals one
+block. The home rectangle covers 816 × 816 blocks or 51 × 51 chunks (2,601);
+camera centre (−2216, 14456). East/south exclusive boundaries are −1808 and
+14864. Floor absolute block coordinates divided by 16, including negatives.
+Drafts remain sets of absolute chunk pairs. Terrain version changes never
+translate properties or change ownership. New coverage does not expand
+editing permission: the separate working-region registry begins with exactly
+this rectangle. Only Owner may add aligned working regions.
 
-### Manual replacement
+### Replacement, expansion and rollback
 
-1. Stop the launcher. Export north-up at 1 pixel per block in Caeldun.
-   Keep the PNG outside Git. Retain the Xaero suffix `_x-2624_z14048.png`
-   or the corresponding new northwest block coordinates. Date prefixes
-   are ignored. A ZIP must contain just that PNG at its root, unencrypted,
-   stored or deflated. Both files must be at most 32 MiB.
-2. Check dimensions in image properties. For the same footprint no code
-   changes are needed. For a different footprint update only the signed
-   origin and positive pixel dimensions in [terrain.js](public/plots/terrain.js)
-   and update test expectations for the new coverage. All four values must
-   be multiples of 16. Compute the inclusive southeast by adding width
-   minus one and height minus one. Never shift existing absolute chunk keys.
-3. Restart with `--terrain` and the external path. ZIP input is unpacked to
-   one temporary file outside the repository and removed after loading.
-   The launcher checks filename coordinates, PNG header and dimensions.
-   The browser checks decoded dimensions before drawing. Verify the world,
-   orientation and scale yourself. They cannot be inferred from dimensions.
-4. Reset the camera and inspect all four corners. Check a known landmark
-   before relying on the map. Missing terrain leaves only grid and selection.
-   Never add real exports or screenshots to Git, CI or public assets.
+Use the NCPE Owner terrain manager, not edits to `terrain.js`. Choose a
+private Xaero PNG or single-image ZIP, confirm northwest coordinates and
+dimensions, stage the bounded local tiles and explicitly activate. Update
+only a changed rectangle, add distant regional exports, or restore a previous
+version. See [TERRAIN.md](TERRAIN.md) for all supported formats, limits,
+private R2 configuration and review procedures. Native map orientation and
+scale must be independently verified against landmarks; no automatic
+external terrain retrieval. No actual terrain exports are committed.
+The [local launcher](../LOCAL_PREVIEW.md) continues to accept the original
+external PNG/ZIP, and the Owner may generate synthetic imports in the preview.
 
 Future work outside this migration:
 
