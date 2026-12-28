@@ -2,6 +2,8 @@
 import contextlib
 import importlib.util
 import io
+import json
+import tomllib
 from pathlib import Path
 import sqlite3
 import unittest
@@ -119,6 +121,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(db.state()["phase"], "failed")
         db = self.fixture()
         db.p["bucket"] = "mock-bucket"
+        db.p["r2_jurisdiction"] = "eu"
         layer = "a"*43
         db.query("INSERT INTO ncpa_terrain_regions VALUES(?,1,0,0,1,1,8,1,'published')", layer)
         for level in range(8):
@@ -126,6 +129,124 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(release,"request",return_value=(200,{},b"x")) as fetch:
             db.terrain({"layers":[layer]})
             self.assertEqual(fetch.call_count, 8)
+            for call in fetch.call_args_list:
+                self.assertEqual(call.kwargs, {"r2_jurisdiction":"eu", "limit":300000})
+                self.assertEqual(call.args[1], "NCAM_R2_READ_TOKEN")
         for response in [(404,{},b""),(200,{},b"y")]:
             with patch.object(release,"request",return_value=response), self.assertRaises(ValueError):
                 db.terrain({"layers":[layer]})
+
+    def test_jurisdiction_plan_and_generated_toml(self):
+        db = self.fixture()
+        self.assertNotIn("r2_buckets", tomllib.loads(db.configuration()))
+        with self.assertRaises(ValueError):
+            release.validate(dict(db.p, r2_jurisdiction="eu"))
+        db.p["bucket"] = "synthetic-terrain"
+        with self.assertRaises(ValueError):
+            release.validate(db.p)
+        for invalid in ("", None, "EU", "fedramp", "weur", "unknown", False):
+            with self.assertRaises(ValueError):
+                release.validate(dict(db.p, r2_jurisdiction=invalid))
+        for jurisdiction in ("eu", "default"):
+            db.p["r2_jurisdiction"] = jurisdiction
+            cfg = tomllib.loads(db.configuration())
+            self.assertFalse(cfg["workers_dev"])
+            self.assertFalse(cfg["preview_urls"])
+            self.assertNotIn("vars", cfg)
+            expected = dict(binding="TERRAIN", bucket_name=db.p["bucket"])
+            if jurisdiction == "eu":
+                expected["jurisdiction"] = "eu"
+            self.assertEqual(cfg["r2_buckets"], [expected])
+            with patch.object(db, "cf", return_value={"enabled": True, "previews_enabled": False}):
+                live = tomllib.loads(db.configuration(serving=True))
+                self.assertTrue(live["workers_dev"])
+                self.assertFalse(live["preview_urls"])
+                self.assertEqual(live["r2_buckets"], [expected])
+
+    def test_isolated_endpoint_never_enabled_by_routine_deploy(self):
+        db = self.fixture()
+        for state in ({"enabled":False, "previews_enabled":False},
+                      {"enabled":True, "previews_enabled":True}, {"enabled":True}):
+            with patch.object(db, "cf", return_value=state), patch.object(release.subprocess,"run") as process:
+                with self.assertRaises((ValueError, KeyError)):
+                    db.wrangler("deploy", "--keep-vars")
+                process.assert_not_called()
+
+    def test_metadata_and_object_request_headers(self):
+        db = self.fixture()
+        db.p["bucket"] = "synthetic-terrain"
+        for jurisdiction in ("eu", "default"):
+            db.p["r2_jurisdiction"] = jurisdiction
+            with patch.dict(release.os.environ, NCAM_R2_READ_TOKEN="fixture"), \
+                    patch.object(release.urllib.request, "build_opener") as opener:
+                response = opener.return_value.open.return_value
+                response.code = 200
+                response.read.return_value = b"x"
+                for suffix in ("", "/objects/caeldun/v1/fixture.png"):
+                    db.r2(suffix)
+                    req = opener.return_value.open.call_args.args[0]
+                    self.assertEqual(req.full_url, db.base+"/r2/buckets/synthetic-terrain"+suffix)
+                    self.assertEqual(req.get_header("Cf-r2-jurisdiction"), "eu" if jurisdiction=="eu" else None)
+                    self.assertEqual(req.get_header("Authorization"), "Bearer fixture")
+
+    def test_bootstrap_verifies_binding_and_bucket_even_with_no_tiles(self):
+        db = self.fixture()
+        db.query("UPDATE maintenance SET phase='active',job='bootstrap'")
+        db.p.update(operation="verify", bucket="synthetic-terrain", r2_jurisdiction="eu")
+        p = db.p
+        binding = dict(name="TERRAIN", type="r2_bucket", bucket_name=p["bucket"], jurisdiction="eu")
+        items = [binding, dict(name="DB", type="d1", id=p["database"]),
+                 dict(name="ASSETS", type="assets"), dict(name="NCAM_VERSION", type="version_metadata"),
+                 dict(name="DISCORD_CLIENT_ID", type="plain_text", text="1"*18)]
+        items.extend(dict(name=k, type="secret_text") for k in
+                     ("DISCORD_CLIENT_SECRET","OWNER_DISCORD_ID","IDENTITY_HMAC_SECRET","PRIVACY_CONTACT_EMAIL"))
+        items.extend(dict(name=k, type="plain_text", text=v)
+                     for k,v in dict(p["flags"], NCAM_ACCESS_MODE="closed").items())
+        metadata = dict(name=p["bucket"], jurisdiction="eu", location="WEUR")
+        responses = {
+            db.db: dict(name="ncam-db", uuid=p["database"]),
+            db.worker+"/deployments": {"deployments":[dict(id=p["deployment"], versions=[
+                dict(percentage=100, version_id=p["version"])])]},
+            db.worker+"/settings": dict(bindings=items),
+            db.worker+"/subdomain": dict(enabled=True, previews_enabled=False)
+        }
+
+        def fetch(url, token, **kwargs):
+            self.assertEqual(url, db.base+"/r2/buckets/"+p["bucket"])
+            self.assertEqual(token, "NCAM_R2_READ_TOKEN")
+            self.assertEqual(kwargs["r2_jurisdiction"], p["r2_jurisdiction"])
+            return 200, {}, json.dumps(dict(success=True, result=metadata))
+
+        with patch.object(db, "cf", side_effect=responses.__getitem__), \
+                patch.object(db, "target", wraps=release.Cloud.target.__get__(db)), \
+                patch.object(release, "request", side_effect=fetch) as read:
+            for source in (binding, metadata):
+                for invalid in (None, "default", "weur", "us"):
+                    source["jurisdiction"] = invalid
+                    with self.assertRaises(ValueError):
+                        self.execute(db)
+                del source["jurisdiction"]
+                with self.assertRaises(ValueError):
+                    self.execute(db)
+                source["jurisdiction"] = "eu"
+            metadata["name"] = "other"
+            with self.assertRaises(ValueError):
+                self.execute(db)
+            metadata["name"] = p["bucket"]
+            self.assertEqual(db.state()["job"], "bootstrap")
+            read.reset_mock()
+            self.execute(db)
+            self.assertGreaterEqual(read.call_count, 3)
+            self.assertEqual(db.state()["phase"], "normal")
+            self.assertFalse(db.deployed)
+            del binding["jurisdiction"]
+            p["r2_jurisdiction"] = metadata["jurisdiction"] = "default"
+            db.target(db.version)
+            del metadata["jurisdiction"]
+            with self.assertRaises(ValueError):
+                db.target(db.version)
+            items.remove(binding)
+            p.update(bucket="", r2_jurisdiction="")
+            read.reset_mock()
+            db.target(db.version)
+            read.assert_not_called()

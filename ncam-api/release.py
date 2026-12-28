@@ -37,8 +37,12 @@ class Fixed(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def request(url, token=None, body=None, limit=4000000):
+def request(url, token=None, body=None, limit=4000000, *, r2_jurisdiction=None):
     headers = {"User-Agent": "NCAM-release", "Content-Type": "application/json", "X-NCAM-Request": "1"}
+    if r2_jurisdiction is not None:
+        require(token == "NCAM_R2_READ_TOKEN" and r2_jurisdiction in ("default", "eu"))
+        if r2_jurisdiction == "eu":
+            headers["cf-r2-jurisdiction"] = "eu"
     if token:
         headers["Authorization"] = "Bearer " + os.environ[token]
     if url.startswith(HOST + "/"):
@@ -72,7 +76,10 @@ def ci(sha):
 
 
 def validate(p):
-    require(set(p) == set("environment account database version mode flags collector bucket pending revision operation deployment".split()))
+    fields = set("environment account database version mode flags collector bucket pending revision operation deployment".split())
+    # Existing no-bucket plans need no additional field.
+    require(set(p) == fields | {"r2_jurisdiction"} or (set(p) == fields and p["bucket"] == ""))
+    require(p.get("r2_jurisdiction", "") in (("eu", "default") if p["bucket"] else ("",)))
     require(p["environment"] == "production" and p["operation"] in ("deploy", "verify"))
     require(re.fullmatch("[0-9a-f]{32}", p["account"]))
     for key in ("database", "version", "deployment"):
@@ -110,6 +117,9 @@ def bindings(p, items):
     if p["bucket"]:
         allowed.add("TERRAIN")
         require(b["TERRAIN"]["type"] == "r2_bucket" and b["TERRAIN"]["bucket_name"] == p["bucket"])
+        # Cloudflare omits this optional binding field for unrestricted buckets.
+        # The independent bucket lookup below must still explicitly confirm default.
+        require(b["TERRAIN"].get("jurisdiction", "default") == p["r2_jurisdiction"])
     require(len(b) == len(items) and set(b) <= allowed | set(expected))
     for k, v in expected.items():
         require(b[k]["type"] == "plain_text" and b[k]["text"] == v)
@@ -169,6 +179,28 @@ class Cloud:
         require(row["success"])
         return row["results"]
 
+    def r2(self, suffix="", limit=65536):
+        jurisdiction = self.p["r2_jurisdiction"]
+        require(self.p["bucket"] and jurisdiction in ("eu", "default"))
+        url = self.base + "/r2/buckets/" + self.p["bucket"] + suffix
+        code, _, raw = request(url, "NCAM_R2_READ_TOKEN", limit=limit, r2_jurisdiction=jurisdiction)
+        require(code == 200)
+        return raw
+
+    def check_bucket(self):
+        if self.p["bucket"]:
+            data = json.loads(self.r2())
+            require(data["success"] is True)
+            bucket = data["result"]
+            require(bucket["name"] == self.p["bucket"] and
+                    bucket.get("jurisdiction") == self.p["r2_jurisdiction"])
+
+    def check_ingress(self):
+        # The fixed health probes require a separately authorized workers.dev
+        # endpoint. Never use a routine deploy to bring an isolated Worker online.
+        subdomain = self.cf(self.worker + "/subdomain")
+        require(subdomain["enabled"] is True and subdomain["previews_enabled"] is False)
+
     def target(self, version):
         db = self.cf(self.db)
         require(db["name"] == "ncam-db" and db["uuid"] == self.p["database"])
@@ -178,6 +210,8 @@ class Cloud:
         require(v["percentage"] == 100 and v["version_id"] == version)
         settings = self.cf(self.worker + "/settings")
         bindings(self.p, settings["bindings"])
+        self.check_bucket()
+        self.check_ingress()
         require(not settings.get("logpush") and not settings.get("tail_consumers")
                 and not (settings.get("observability") or {}).get("enabled"))
         return current["id"]
@@ -215,18 +249,28 @@ class Cloud:
                     require(t["ready"] == 1 and re.fullmatch("[0-9a-f]{64}", key))
                     l, x, z = t["level"], t["tx"], t["tz"]
                     expected.remove((l, x, z))
-                    url = self.base + "/r2/buckets/" + self.p["bucket"] + f"/objects/caeldun/v1/{layer}/{l}/{x}/{z}/{key}.png"
-                    code, _, raw = request(url, "NCAM_R2_READ_TOKEN", limit=300000)
-                    require(code == 200 and len(raw) == t["bytes"] and digest(raw) == key)
+                    raw = self.r2(f"/objects/caeldun/v1/{layer}/{l}/{x}/{z}/{key}.png", limit=300000)
+                    require(len(raw) == t["bytes"] and digest(raw) == key)
             require(not expected)
 
-    def wrangler(self, *args):
+    def configuration(self, *, serving=False):
+        validate(self.p)
         config = (self.cwd / "wrangler.example.toml").read_text()
         # No [vars] overrides. Retain the checked live variables, including access mode.
         config = config.split("[vars]")[0] + "[[d1_databases]]" + config.split("[[d1_databases]]")[1]
         config += '\ndatabase_id = "' + self.p["database"] + '"\n'
         if self.p["bucket"]:
             config += '[[r2_buckets]]\nbinding="TERRAIN"\nbucket_name="' + self.p["bucket"] + '"\n'
+            if self.p["r2_jurisdiction"] == "eu":
+                config += 'jurisdiction = "eu"\n'
+        require(config.count("workers_dev = false") == 1 and "preview_urls = false" in config)
+        if serving:
+            self.check_ingress()
+            config = config.replace("workers_dev = false", "workers_dev = true")
+        return config
+
+    def wrangler(self, *args):
+        config = self.configuration(serving=args[0] == "deploy")
         (self.cwd / "release.toml").write_text(config)
         token = "NCAM_DB_TOKEN" if args[0] == "d1" else "NCAM_DEPLOY_TOKEN"
         env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "TEMP", "TMP") if k in os.environ}

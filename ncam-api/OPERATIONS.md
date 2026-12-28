@@ -32,21 +32,63 @@ stop and restart the preview and check status again. Use `verify` to validate lo
 SQLite and reopen, then sign in again. This simulation does not verify Cloudflare.
 Use a separate disposable directory for old or incompatible fixtures.
 
-### First installation and changes outside routine releases
+### First installation with ingress isolated
 
-1. Obtain separate approval. The previous Worker has no gate. Isolate all ingress
-   and stop collectors and scheduled writers, drain in-flight requests and keep the
-   initial deployment closed. Inventory the current Worker, access mode, EU database,
-   ledger, bookmark, active terrain versions and private bucket. Retain the compatible
-   prior source and configuration securely. Confirm recovery access before proceeding.
-2. Rehearse all migrations on an isolated copy. Apply only reviewed missing migrations
-   in order under isolation. 0010 starts **locked** with job `bootstrap`. Deploy the exact
-   approved tree once using the existing reviewed private config and unchanged mode,
-   version metadata, DB, assets, secrets and flags. No public traffic to legacy code.
-3. Run the verification procedure below with operation `verify`, the installed deployment
-   and version and no pending migrations. Keep external writers paused until confirmed.
-   For intentional access-mode, secret or binding changes use a separate approved
-   maintenance window and verify a fresh version. Never reuse a retired version.
+These are future operator steps, each subject to separate production approval.
+Do not start a routine release from a 0001-only database. The legacy Worker has
+no maintenance gate. Never use a deploy to switch on ingress for verification.
+
+1. Freeze deployers, consumers, collectors and scheduled writers. Drain requests.
+   Confirm workers.dev and Preview URLs are disabled, no custom domains or routes
+   exist and no other invocation path reaches the old code. Record prior versions,
+   bindings, EU D1 ledger, Time Travel bookmark, private object inventory and
+   recovery access. Stop if anything differs from the approved baseline.
+2. Use the reviewed merged main SHA and its successful manual validation run.
+   Rehearse all migrations locally. From `ncam-api/` prepare the ignored private
+   `wrangler.toml` using the pinned example with the existing EU D1 ID, existing
+   secrets by binding name, unchanged flags and closed mode. Check these top-level
+   settings **before** any TOML tables and the separate bucket table at the end:
+
+   ```toml
+   workers_dev = false
+   preview_urls = false
+
+   # Other existing settings and tables, including NCAM_ACCESS_MODE = "closed" in vars
+   [[r2_buckets]]
+   binding = "TERRAIN"
+   bucket_name = "ncam-terrain"
+   jurisdiction = "eu"
+   ```
+
+   No routes or custom domains. Check Cloudflare bucket metadata with the EU
+   header below, independently of any old Worker binding. Confirm the bucket
+   already exists and is private. Never allow automatic provisioning. Inspect
+   `wrangler deploy --dry-run --config wrangler.toml` and the effective config.
+3. Only after migration approval, check
+   `wrangler d1 migrations list ncam-db --remote --config wrangler.toml`.
+   With only 0001 applied, compare the pending 0002–0010 names and local SHA-256
+   digests against review. Stop on drift. Run
+   `wrangler d1 migrations apply ncam-db --remote --config wrangler.toml` once.
+   Confirm the full ledger, integrity and one maintenance_status row with phase
+   `active`, job `bootstrap`. Never rerun 0001 or set normal manually.
+4. Recheck isolation. Under explicit deployment approval, publish the reviewed
+   Worker and assets together with `wrangler deploy --keep-vars --config wrangler.toml`
+   **while both ingress settings are false**. No traffic split. Keep ingress off
+   if any check fails. Through the control plane confirm a single new 100%
+   deployment and its exact version, closed mode, DB, ASSETS, NCAM_VERSION,
+   TERRAIN name and EU jurisdiction, flags and logging controls. Confirm the
+   bootstrap lock still holds, the old Worker is retired and ingress is still off.
+5. The fixed HTTPS probes cannot run in complete isolation. Only after confirming
+   the new protected version, obtain separate approval to enable **only**
+   workers.dev for verification through the Worker subdomain settings, with
+   previews still disabled and no routes. Do not redeploy the legacy Worker.
+   Confirm version and deployment IDs did not change. If approval is absent,
+   stop isolated and locked. If probes fail, isolate again and follow recovery.
+6. Run the operator command below with `operation: verify`, the installed IDs,
+   current revision, closed mode, matching bindings and an empty pending list.
+   This does not deploy. Verify the fresh health version, normal maintenance
+   state and still-closed access mode. Keep collectors and writers paused until
+   separately authorized. Never reuse a retired version for binding changes.
 
 ### Routine operator procedure
 
@@ -60,19 +102,34 @@ Use a separate disposable directory for old or incompatible fixtures.
    credential capture. Inject short-lived, account-scoped environment credentials
    only into the trusted release process from a secure store. Use NCAM_DB_TOKEN
    for D1 edit and Time Travel bookmark, NCAM_DEPLOY_TOKEN for Worker script
-   read/edit and asset publishing, NCAM_R2_READ_TOKEN for object reads only when
-   layers exist. Restrict resource scopes wherever supported. No token in arguments,
+   read/edit and asset publishing, NCAM_R2_READ_TOKEN for bucket metadata
+   and object reads whenever TERRAIN is bound, even with no active layers. Restrict resource scopes wherever supported. No token in arguments,
    GitHub Actions, plans or recovery records. Use a private encrypted working volume.
 3. Independently review an external JSON plan. Replace placeholders with exact live
    values. Read revision from `SELECT revision FROM maintenance_status`. Each pending
    entry is an object with name (SQL filename) and sha256 (lowercase file digest),
    in ledger order. Use the actual bucket name if bound and approved collector
-   version if set. The example is illustrative only.
+   version if set. The EU bootstrap verification example is illustrative only.
+   Use `deploy` for subsequent routine deployments. Update the reviewed plan
+   digest after any change. Never infer jurisdiction from location or D1.
+
+   | Binding | Plan fields | Wrangler and REST |
+   | --- | --- | --- |
+   | EU | `"bucket":"ncam-terrain","r2_jurisdiction":"eu"` | Require binding and bucket jurisdiction eu. Send `cf-r2-jurisdiction: eu` on bucket and object GETs. |
+   | Unrestricted | `"bucket":"my-bucket","r2_jurisdiction":"default"` | Omit TOML jurisdiction and REST header. Binding jurisdiction may be omitted. Bucket metadata must explicitly report default. |
+   | None | `"bucket":"","r2_jurisdiction":""` | Leave TERRAIN unbound and terrain disabled. No R2 calls. Legacy no-bucket plans may omit the field. |
+
+   Only these cases are supported. Each target check compares Worker settings
+   with `GET /accounts/{account}/r2/buckets/{bucket}`. No fallback to a different
+   jurisdiction. Routine deploys also require workers.dev already enabled and
+   previews disabled, checked again before Wrangler runs. Freeze concurrent
+   configuration changes throughout. The release utility cannot atomically lock
+   control-plane changes by another operator.
 
 ```json
-{"environment":"production","operation":"deploy","account":"<account hex>",
+{"environment":"production","operation":"verify","account":"<account hex>",
  "database":"<ncam-db UUID>","deployment":"<deployment UUID>","version":"<Worker version UUID>",
- "mode":"closed","revision":1,"bucket":"","collector":"","pending":[],
+ "mode":"closed","revision":1,"bucket":"ncam-terrain","r2_jurisdiction":"eu","collector":"","pending":[],
  "flags":{"NCPE_TERRAIN_ENABLED":"false","HERALD_INGEST_ENABLED":"false",
  "HERALD_READ_ENABLED":"false","HERALD_SCHEDULER_ENABLED":"false"}}
 ```
@@ -141,7 +198,7 @@ contained zero rows at verification. These are deployment-time observations.
 The following migration procedure is retained for reference. Do not
 reintroduce the legacy variable on the current deployment.
 
-## Closed deployment and legacy migration
+## Closed deployment and legacy migration (historical only, not a bootstrap procedure)
 
 1. Confirm the current `ncam-api` release is closed with legacy
    `NCAM_OPEN = "false"`. Keep it that way. Record the version, matching
@@ -431,7 +488,7 @@ the current remote state.
 
 | Setting in Wrangler 4.177.0 | Intended effect and boundary |
 | --- | --- |
-| `preview_urls = false` | Disable version preview URLs. The existing workers.dev service stays available. This is separate from authentication and logging. |
+| `preview_urls = false` | Disable version preview URLs independently of workers.dev. The first-install template disables both. This is separate from authentication and logging. |
 | `observability.enabled = false` and nested logs and traces disabled | Request disabled Worker observability, application logs and traces. This does not erase historical data, remove external accounts or control all infrastructure telemetry. |
 | `logpush = false` | Explicitly opt this Worker out of Workers Trace Events Logpush. No account Logpush jobs or destinations are deleted. |
 | `tail_consumers = []` | Explicitly request an empty ordinary Tail Worker consumer list on this producer. This can detach existing consumers. It does not delete consumer Workers, address separate streaming tail bindings or prevent authorized live tail sessions. |
