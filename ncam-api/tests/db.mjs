@@ -27,6 +27,8 @@ export function database(filename=":memory:") {
         sql.exec(readFileSync(new URL("../migrations/0010_maintenance.sql",import.meta.url),"utf8"));
         sql.prepare("UPDATE maintenance SET phase='normal',job='',release=?").run(crypto.randomUUID());
     }
+    if (!sql.prepare("SELECT 1 FROM sqlite_schema WHERE name='owner_window'").get())
+        sql.exec(readFileSync(new URL("../migrations/0011_owner_window.sql",import.meta.url),"utf8"));
     return {
         sql,
         prepare(query) {

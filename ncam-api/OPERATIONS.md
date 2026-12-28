@@ -4,6 +4,38 @@ Use Wrangler **4.177.0** for the reviewed procedure. All remote steps require
 separate operator authorization. Do not change any other Worker or account-wide
 setting. Authentication must stay closed throughout the initial release.
 
+## Step 37.2 policy operations
+
+Start with the [operator quick start](OPERATOR.md). It supersedes earlier manual
+access-mode and owner-secret procedures. No first-install bootstrap is needed
+for the verified ten-migration baseline. Use the existing release gate for
+bookmarks, version checks, schema, R2 and recovery. The operator pins the
+account and EU database, discovers the current release and maintenance
+revision and checks the exact main validation run. Interactive approval binds
+the displayed nonsecret plan. Only owner-test and Herald keys can be changed,
+with removal forbidden while required. Identity, OAuth, owner identity and
+privacy-contact credentials require their own separate review.
+
+Migration 0011 stores one version-specific window, duration and absolute expiry.
+The activation trigger starts the clock once on verified epoch change. D1
+and the Worker deny expired grants even after restart. Time Travel recovery
+must also retire any restored owner window and testing binding under external
+isolation. Never use a database restore to extend an acceptance window.
+
+The operator stages a Cloudflare version using a merge patch to
+`/workers/workers/ncam-api/versions/latest?deploy=false`, checks its binding
+inventory and revision message and explicitly deploys that new ID at 100%.
+Only latest can be patched. Disallow parallel uploads, undeployed versions and
+manual dashboard edits. A version annotation is an operational pin, not a
+cryptographic attestation of Cloudflare code. Check trusted deployer access.
+Unknown API response shapes, missing metadata and unverifiable releases stop
+the process. Inspect actual traffic after an ambiguous acknowledgement.
+Protected journals contain deployment IDs, approved settings, recovery
+bookmarks, terrain references and aggregate signals. Keep them private and
+expire them under the approved recovery retention policy. The console clears
+its credential references on exit. Python cannot guarantee memory erasure.
+Revoke credentials independently. Both platforms need an interactive terminal.
+
 ## Step 36 release gate (supersedes direct deploy and rollback instructions below)
 
 **No deployment on push.** Only the trusted release operator can reopen. An authenticated
@@ -66,7 +98,7 @@ no maintenance gate. Never use a deploy to switch on ingress for verification.
    `wrangler deploy --dry-run --config wrangler.toml` and the effective config.
 3. Only after migration approval, check
    `wrangler d1 migrations list ncam-db --remote --config wrangler.toml`.
-   With only 0001 applied, compare the pending 0002–0010 names and local SHA-256
+   With only 0001 applied, compare the pending 0002–0011 names and local SHA-256
    digests against review. Stop on drift. Run
    `wrangler d1 migrations apply ncam-db --remote --config wrangler.toml` once.
    Confirm the full ledger, integrity and one maintenance_status row with phase
@@ -272,34 +304,12 @@ by a new version must match its current mode and ID. Rejected callbacks clear
 the flow cookie. In closed mode they skip the exchange entirely. Retired rows
 can remain until cleanup. Login after any release requires fresh OAuth.
 
-**Closure and transient invalidation.** For planned transitions between
-enabled modes go through closed first. For emergency closure immediately
-publish a fresh version with `NCAM_ACCESS_MODE = "closed"` to 100% of
-traffic. Confirm no split, older route or old version is accepting traffic.
-Repeat the closed checks above. Allow in-flight requests to finish and
-review their effects. Do not assume a configuration change cancels a
-request already executing. Keep access closed if propagation is uncertain.
-
-With approval, on the verified existing database during this closed window,
-use a transactional D1 batch containing only the two deletes below. Verify
-the two counts are zero after the batch. Never clear `identity_config`,
-users, grants, audit events or counters to switch modes. No schema changes
-are involved. If the batch fails or counts rise, remain closed and investigate.
-
-```sql
-DELETE FROM states;
-DELETE FROM sessions;
-SELECT count(*) FROM states;
-SELECT count(*) FROM sessions;
-```
-
-**Opening a mode.** After a confirmed closed window, transient invalidation,
-the applicable privacy checklist and explicit approval for that mode, set the exact target
-value in the private configuration. Keep the repository example closed.
-Check that the legacy name is absent and review the dry run. Publish a
-fresh version to 100% of traffic. Confirm its new ID, effective mode header,
-public privacy access, security headers and logging settings. A signed-out
-session request should now return 401. On any mismatch close immediately.
+**Closure and transient invalidation.** Use the [operator workflow](OPERATOR.md).
+A revocation claims the write lock immediately. Other transitions respect the
+five-minute warning. The locked epoch change invalidates sessions and states
+before publishing. Verification requires both tables empty. Only verified
+reopening changes the release pin and starts an approved owner window. The
+emergency fallback is external isolation and controlled forward recovery.
 
 | Transition | Required sequence |
 | --- | --- |

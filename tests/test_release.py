@@ -17,7 +17,7 @@ spec.loader.exec_module(release)
 
 
 class Fixture(release.Cloud):
-    def __init__(self, mode="closed"):
+    def __init__(self, mode="closed", migration_count=None):
         plan = dict(environment="production", account="a"*32, database=str(uuid.uuid4()),
                     version=str(uuid.uuid4()), deployment=str(uuid.uuid4()), mode=mode,
                     flags=dict.fromkeys(release.FLAGS, "false"), collector="", bucket="",
@@ -26,13 +26,13 @@ class Fixture(release.Cloud):
         super().__init__(plan, api_dir)
         self.sql = sqlite3.connect(":memory:", isolation_level=None)
         self.sql.row_factory = sqlite3.Row
-        for file in self.files:
+        for file in self.files[:migration_count]:
             self.sql.executescript(file.read_text(encoding="utf8"))
         self.query("UPDATE maintenance SET phase='normal',release=?,job=''", plan["version"])
         self.version = plan["version"]
         self.deployed = False
         self.sql.execute("CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY,name TEXT)")
-        self.sql.executemany("INSERT INTO d1_migrations(name) VALUES(?)", [(f.name,) for f in self.files])
+        self.sql.executemany("INSERT INTO d1_migrations(name) VALUES(?)", [(f.name,) for f in self.files[:migration_count]])
 
     def query(self, sql, *params):
         return [dict(row) for row in self.sql.execute(sql, params)]

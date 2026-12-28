@@ -37,17 +37,28 @@ class Fixed(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def request(url, token=None, body=None, limit=4000000, *, r2_jurisdiction=None):
+# Interactive operator credentials stay in this process, never inherited by git.
+credentials = {}
+
+
+def credential(name):
+    return credentials.get(name) or os.environ[name]
+
+
+def request(url, token=None, body=None, limit=4000000, *, r2_jurisdiction=None, merge=False):
     headers = {"User-Agent": "NCAM-release", "Content-Type": "application/json", "X-NCAM-Request": "1"}
+    if merge:
+        require(token == "NCAM_DEPLOY_TOKEN" and url.endswith("/workers/workers/ncam-api/versions/latest?deploy=false"))
+        headers["Content-Type"] = "application/merge-patch+json"
     if r2_jurisdiction is not None:
         require(token == "NCAM_R2_READ_TOKEN" and r2_jurisdiction in ("default", "eu"))
         if r2_jurisdiction == "eu":
             headers["cf-r2-jurisdiction"] = "eu"
     if token:
-        headers["Authorization"] = "Bearer " + os.environ[token]
+        headers["Authorization"] = "Bearer " + credential(token)
     if url.startswith(HOST + "/"):
         headers["Origin"] = HOST
-    req = urllib.request.Request(url, None if body is None else json.dumps(body).encode(), headers)
+    req = urllib.request.Request(url, None if body is None else json.dumps(body).encode(), headers, method="PATCH" if merge else None)
     try:
         response = urllib.request.build_opener(Fixed).open(req, timeout=30)
     except urllib.error.HTTPError as error:
@@ -157,6 +168,34 @@ def integrity(query, migrations):
         require(not query(sql + " LIMIT 1"))
 
 
+WRANGLER_VERSION = "4.177.0"
+
+
+def wrangler_command():
+    """Resolve once before approval. Never run npm with a Cloudflare token."""
+    binary = shutil.which("wrangler")
+    if binary:
+        return [binary]
+    npx = shutil.which("npx.cmd")
+    node = shutil.which("node.exe")
+    require(npx and node)
+    # npm's libnpmexec keys a single exact spec by the first 16 hex
+    # characters of its SHA-512. Never search arbitrary cached packages,
+    # run an npm install, or pass Cloudflare tokens through a command shim.
+    cache = os.environ.get("npm_config_cache")
+    root = Path(cache) if cache else Path(os.environ["LOCALAPPDATA"]) / "npm-cache"
+    require(root.is_absolute())
+    spec = "wrangler@" + WRANGLER_VERSION
+    key = hashlib.sha512(spec.encode()).hexdigest()[:16]
+    package = root / "_npx" / key / "node_modules" / "wrangler"
+    require(package.resolve().is_relative_to(root.resolve()))
+    manifest = json.loads((package / "package.json").read_text(encoding="utf-8"))
+    require(manifest["name"] == "wrangler" and manifest["version"] == WRANGLER_VERSION)
+    entry = package / "bin" / "wrangler.js"
+    require(entry.is_file() and entry.resolve().is_relative_to(package.resolve()))
+    return [node, str(entry)]
+
+
 class Cloud:
     def __init__(self, plan, directory):
         self.p = plan
@@ -166,9 +205,9 @@ class Cloud:
         self.files = sorted((directory / "migrations").glob("*.sql"))
         self.base = "https://api.cloudflare.com/client/v4/accounts/" + plan["account"]
 
-    def cf(self, path, body=None):
+    def cf(self, path, body=None, *, merge=False):
         token = "NCAM_DB_TOKEN" if path.startswith("/d1/") else "NCAM_DEPLOY_TOKEN"
-        code, _, raw = request(self.base + path, token, body)
+        code, _, raw = request(self.base + path, token, body, merge=merge)
         require(code == 200)
         result = json.loads(raw)
         require(result["success"])
@@ -272,13 +311,20 @@ class Cloud:
     def wrangler(self, *args):
         config = self.configuration(serving=args[0] == "deploy")
         (self.cwd / "release.toml").write_text(config)
+        env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "TEMP", "TMP", "ComSpec", "PATHEXT") if k in os.environ}
+        env.update(CI="true", HOME=str(self.cwd.parent), USERPROFILE=str(self.cwd.parent), WRANGLER_SEND_METRICS="false",
+                   WRANGLER_LOG_PATH=str(self.cwd.parent / "private.log"))
+        if not hasattr(self, "_wrangler"):
+            command = wrangler_command()
+            probe = subprocess.run([*command, "--version"], cwd=self.cwd, env=env,
+                                   stdin=subprocess.DEVNULL, capture_output=True, timeout=60, check=True)
+            require(probe.stdout.decode().strip() == WRANGLER_VERSION)
+            self._wrangler = command
+        if args == ("--version",):
+            return WRANGLER_VERSION
         token = "NCAM_DB_TOKEN" if args[0] == "d1" else "NCAM_DEPLOY_TOKEN"
-        env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "TEMP", "TMP") if k in os.environ}
-        env.update(CI="true", HOME=str(self.cwd.parent), WRANGLER_SEND_METRICS="false",
-                   WRANGLER_LOG_PATH=str(self.cwd.parent / "private.log"),
-                   CLOUDFLARE_API_TOKEN=os.environ[token], CLOUDFLARE_ACCOUNT_ID=self.p["account"])
-        config_args = [] if args[0] == "--version" else ["--config", "release.toml"]
-        result = subprocess.run([shutil.which("wrangler"), *args, *config_args],
+        env.update(CLOUDFLARE_API_TOKEN=credential(token), CLOUDFLARE_ACCOUNT_ID=self.p["account"])
+        result = subprocess.run([*self._wrangler, *args, "--config", "release.toml"],
                                 cwd=self.cwd, env=env, stdin=subprocess.DEVNULL,
                                 capture_output=True, timeout=900, check=True)
         return result.stdout.decode()
@@ -296,8 +342,10 @@ class Cloud:
         code, headers, raw = request(HOST + "/health")
         require(code == 200 and headers["X-NCAM-Version"] == version and json.loads(raw) == {"ok": True})
         code, headers, _ = request(HOST + "/api/session")
-        require(headers["X-NCAM-Access-Mode"] == self.p["mode"])
-        require(code == (503 if self.p["mode"] == "closed" else 401))
+        # Owner windows are inactive until the final verified epoch change.
+        mode = "closed" if self.p["mode"] == "owner_only" else self.p["mode"]
+        require(headers["X-NCAM-Access-Mode"] == mode)
+        require(code == (503 if mode == "closed" else 401))
         for path in ["/market/", "/plots/", "/api/admin/users", "/api/maintenance"]:
             require(request(HOST + path)[0] == code)
         require(request(HOST + "/api/modules/nctc/edit-check", body={})[0] == 503)
@@ -328,7 +376,18 @@ def run(api, save, sleep=time.sleep):
         api.ledger(p["pending"])
         mark("exclusive maintenance claim")
         claimed = True  # even a lost acknowledgement must attempt to latch this job
-        if deploy:
+        transition = getattr(api, "transition", False)
+        if transition and api.closing:
+            # Explicit immediate revocation. Never use this for enabling access.
+            require(api.desired["mode"] == "closed" and (api.failed_close or p["mode"] in ("owner_only", "public")))
+            if api.failed_close:
+                rev = cas("""UPDATE maintenance SET phase='active',job=?,revision=revision+1
+                    WHERE revision=? AND phase='failed'""", job, p["revision"])
+            else:
+                rev = cas("""UPDATE maintenance SET phase='active',deadline=NULL,job=?,revision=revision+1
+                    WHERE revision=? AND job='' AND release=? AND phase IN ('normal','scheduled')
+                    AND EXISTS(SELECT 1 FROM maintenance_status)""", job, p["revision"], version)
+        elif deploy:
             rev = cas("""UPDATE maintenance SET job=?,revision=revision+1,
                 phase=CASE WHEN phase='normal' THEN 'scheduled' ELSE phase END,
                 deadline=CASE WHEN phase='normal' THEN unixepoch()+300 ELSE deadline END
@@ -355,6 +414,11 @@ def run(api, save, sleep=time.sleep):
         record["terrain"] = api.references()
         mark("private object verification")
         api.terrain(record["terrain"])
+        if transition:
+            mark("invalidate sessions and OAuth states")
+            rev = cas("""UPDATE maintenance SET epoch=epoch+1,revision=revision+1
+                WHERE phase='active' AND job=? AND revision=?""", job, rev)
+            api.empty_auth()
         if deploy:
             mark("migration review")
             api.ledger(p["pending"])
@@ -371,18 +435,28 @@ def run(api, save, sleep=time.sleep):
         rev = cas("""UPDATE maintenance SET phase='verifying',revision=revision+1
             WHERE job=? AND revision=? AND phase='active'""", job, rev)
         deployment = api.target(version)
+        if transition:
+            require(deployment != p["deployment"])
+            record["candidate_deployment"] = deployment
+            mark("candidate bindings and acceptance checks")
+            api.stage_window(version, job, rev)
         api.verify(version, record["terrain"])
         require(api.target(version) == deployment)
+        if transition:
+            api.empty_auth()
         mark("verified, conditional reopen")
-        cas("""UPDATE maintenance SET phase='normal',release=?,job='',revision=revision+1,epoch=epoch+1
+        reopened = cas("""UPDATE maintenance SET phase='normal',release=?,job='',revision=revision+1,epoch=epoch+1
             WHERE job=? AND revision=? AND phase='verifying'""", version, job, rev)
+        if transition:
+            api.confirmed_revision = reopened
+            api.confirmed_version = version
     except BaseException:
         print("Stopped during " + stage + ". Inspect the lock before retrying.", file=sys.stderr)
         if claimed:
             api.query("""UPDATE maintenance SET phase='failed',deadline=NULL,revision=revision+1
                 WHERE job=? AND phase IN ('scheduled','active','verifying')""", job)
         raise
-    print("Verified and reopened under unchanged access policy.")
+    print("Verified and reopened under approved access policy.")
 
 
 def main():
@@ -400,6 +474,7 @@ def main():
     require(digest(raw) == args.plan_sha256)
     plan = json.loads(raw)
     validate(plan)
+    require(plan["mode"] != "owner_only")  # use bounded policy workflow
     require(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT).decode().strip() == sha)
     require(not subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT))
     run_id = ci(sha)
@@ -412,7 +487,7 @@ def main():
             tar.extractall(folder, filter="data")
         api = Cloud(plan, folder / "ncam-api")
         if plan["operation"] == "deploy":
-            require(re.search(r"\b4\.177\.0\b", api.wrangler("--version")))
+            api.wrangler("--version")
         with args.record.open("x", encoding="utf8") as log:
             def save(data):
                 print(json.dumps(dict(data, sha=sha, ci=run_id)), file=log, flush=True)

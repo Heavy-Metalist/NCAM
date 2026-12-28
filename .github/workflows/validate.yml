@@ -63,6 +63,17 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
+      - name: Windows policy operator and offline D1 transitions
+        shell: pwsh
+        run: |
+          ./ncam-api/policy.ps1 install --execute --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:npm_config_cache = (npm.cmd config get cache).Trim()
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npx.cmd --yes wrangler@4.177.0 --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:NCAM_CACHED_WRANGLER = '1'
+          python -B -m unittest discover -s tests -p test_policy.py -v
       - name: Extract a clean archive and exercise the Windows preview in Chrome
         shell: pwsh
         run: |
