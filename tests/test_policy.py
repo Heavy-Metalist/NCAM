@@ -201,6 +201,12 @@ class PolicyTest(unittest.TestCase):
         self.assertNotIn(TOKEN,json.dumps(api.change))
 
     def test_existing_ten_migration_install(self):
+        self.install_baseline(False)
+
+    def test_five_secret_closed_install(self):
+        self.install_baseline(True)
+
+    def install_baseline(self, legacy):
         self.provider = p = Provider(migration_count=10)
         self.addCleanup(p.db.sql.close)
         db=p.db
@@ -209,6 +215,9 @@ class PolicyTest(unittest.TestCase):
         self.assertFalse(db.query("SELECT 1 FROM sqlite_master WHERE name='owner_window'"))
         # The production predecessor has neither a policy annotation nor the new health header.
         p.active["annotations"]={}
+        if legacy:
+            p.active["bindings"].append(dict(name=policy.GATE,type="secret_text"))
+            self.assertEqual(len(policy.secret_names(p.active["bindings"])),5)
         with self.assertRaises(ValueError):
             p.operator("test")
         api=p.operator("install")
@@ -216,7 +225,8 @@ class PolicyTest(unittest.TestCase):
         self.assertEqual(api.p["mode"],"closed")
         self.assertEqual(set(api.p["flags"].values()), {"false"})
         self.assertEqual((api.p["bucket"],api.p["r2_jurisdiction"]),("ncam-terrain","eu"))
-        self.assertNotIn(policy.GATE, api.expected)
+        self.assertEqual(policy.GATE in api.expected,legacy)
+        self.assertFalse(api.change["replace"] or api.change["remove"])
         self.assertEqual(len(api.p["pending"]),1)
         def wrangler(*args):
             self.assertEqual(db.state()["phase"],"active")
@@ -234,10 +244,58 @@ class PolicyTest(unittest.TestCase):
         self.assertEqual(api.p["mode"],"closed")
         self.assertFalse(db.query("SELECT * FROM owner_window"))
         self.assertEqual(len(db.query("SELECT name FROM d1_migrations")),11)
+        self.assertEqual(policy.GATE in policy.secret_names(p.active["bindings"]),legacy)
         policy.execute(p.operator("test"),p.records.append)
         self.assertTrue(db.query("SELECT 1 FROM owner_access"))
         policy.execute(p.operator("close"),p.records.append)
         self.assertFalse(db.query("SELECT * FROM owner_window"))
+
+    def test_existing_encrypted_gate_replaced_then_removed_automatically(self):
+        p=self.provider
+        original=policy.secret_names(p.active["bindings"])
+        for action in ("test","terrain"):
+            p.active["bindings"].append(dict(name=policy.GATE,type="secret_text"))
+            api=p.operator(action)
+            self.assertEqual(api.change["replace"],[policy.GATE])
+            with self.assertRaises(ValueError):
+                policy.patch_body(api.change,{},api.sha)
+            seen=[]
+            def check_patch(path,body=None,merge=False):
+                if merge:
+                    value=body["env"][policy.GATE]
+                    self.assertEqual(value,dict(type="secret_text",text=TOKEN) if not seen else None)
+                    seen.append(True)
+                return p.cf(path,body,merge)
+            api.cf=check_patch
+            def closer(*args):
+                close=p.operator("close")
+                close.cf=check_patch
+                return close
+            def simulate(*args):
+                self.assertTrue(p.db.query("SELECT 1 FROM owner_access"))
+                p.db.query("INSERT INTO states VALUES('abc','test',unixepoch()+5000)")
+                p.db.query("INSERT INTO sessions VALUES('test',?,unixepoch()+5000,unixepoch()+3000)", "a"*64)
+            with patch.object(policy,"supervise",side_effect=simulate), patch.object(policy,"Operator",side_effect=closer):
+                policy.operate(api,p.records.append)
+            self.assertEqual(len(seen),2)
+            self.assertEqual(policy.secret_names(p.active["bindings"]),original)
+            self.assertEqual(p.request("/api/session")[1]["X-NCAM-Access-Mode"],"closed")
+            self.assertFalse(p.db.query("SELECT * FROM owner_window"))
+            api.empty_auth()
+            self.assertNotIn(TOKEN,json.dumps(p.records))
+
+    def test_existing_gate_blocks_unrelated_operations_and_wrong_binding_type(self):
+        p=self.provider
+        gate=dict(name=policy.GATE,type="secret_text")
+        p.active["bindings"].append(gate)
+        for action in ("launch","configure","install"):
+            with self.assertRaises(ValueError):
+                p.operator(action,enable=[policy.TERRAIN] if action=="configure" else [])
+        gate["type"]="plain_text"
+        for action in ("launch","test","terrain"):
+            with self.assertRaises(ValueError):
+                p.operator(action)
+        self.assertEqual(p.db.state()["phase"],"normal")
 
     def test_staged_candidate_drift_never_receives_traffic(self):
         p=self.provider

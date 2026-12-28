@@ -54,7 +54,15 @@ def changes(current, names, action, enable=(), disable=(), replace=(), remove=()
         if current["mode"] == "owner_only":
             target["flags"][TERRAIN] = "false"
     else:
-        require(current["mode"] == "closed" and GATE not in names)
+        require(current["mode"] == "closed")
+        if GATE in names and action not in WINDOWS:
+            # Only the closed ten-migration predecessor may carry its dormant
+            # encrypted gate through install. Never inherit it into a window.
+            require(action == "install" and len(current["pending"]) == 1 and
+                    current["pending"][0]["name"] == "0011_owner_window.sql" and
+                    set(names) == {GATE, "DISCORD_CLIENT_SECRET", "OWNER_DISCORD_ID",
+                                   "IDENTITY_HMAC_SECRET", "PRIVACY_CONTACT_EMAIL"} and
+                    not current["collector"] and all(v == "false" for v in current["flags"].values()))
         if action in WINDOWS:
             require(all(v == "false" for v in current["flags"].values()))
             target["mode"] = "owner_only"
@@ -118,6 +126,9 @@ class Operator(r.Cloud):
                       mode=b["NCAM_ACCESS_MODE"]["text"], flags={k:b[k]["text"] for k in r.FLAGS},
                       collector=b.get("HERALD_APPROVED_COLLECTOR_VERSION",{}).get("text",""), pending=pending)
         self.change = changes(self.p, secret_names(items), action, failed_close=self.failed_close, **options)
+        if action == "install" and GATE in self.change["secrets_before"]:
+            require(row["phase"] == "normal" and self.p["bucket"] == "ncam-terrain"
+                    and self.p["r2_jurisdiction"] == "eu")
         self.change["initial_phase"] = row["phase"]
         self.desired = self.change["target"]
         self.closing = action == "close"
@@ -144,6 +155,7 @@ class Operator(r.Cloud):
     def check_items(self, items, plan, names):
         r.bindings(plan, items)
         require(secret_names(items) == names)
+        require(all(item["type"] == "secret_text" for item in items if item["name"] == GATE))
         require(next(i["text"] for i in items if i["name"] == "DISCORD_CLIENT_ID") == self.client)
 
     def target(self, version):
@@ -206,7 +218,9 @@ class Operator(r.Cloud):
             require(r.request(r.HOST+route)[0] == code)
         if mode == "closed":
             self.empty_auth()
-            require(not self.query("SELECT 1 FROM owner_window") and GATE not in self.expected)
+            require(not self.query("SELECT 1 FROM owner_window"))
+            if self.change["action"] != "install":
+                require(GATE not in self.expected)
         return version, deployed, row["revision"]
 
 
