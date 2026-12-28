@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {chunk,locate,zoom,outline,fit,inside} from "../public/plots/geometry.js";
+import {chunk,locate,zoom,outline,fit,connectedExtent,inside} from "../public/plots/geometry.js";
 import {terrain} from "../public/plots/terrain.js";
 
 test("negative block coordinates floor at exact Minecraft chunk edges",() => {
@@ -167,4 +167,23 @@ test("NCPE serves the approved map PNG byte for byte",()=>{
     const bytes=readFileSync(new URL("../public/ncpe-logo.png",import.meta.url));
     assert.equal(createHash("sha1").update("blob "+bytes.length+"\0").update(bytes).digest("hex"),
         "54d98f954b76a74fafa4b4f7e0c824fb555125dc");
+});
+
+test("home fit follows connected imports, not distant settlements or empty bounding-box corners",()=>{
+    const expanded={x:-3024,z:13648,width:1600,height:1600};
+    const east={...expanded,x:-1424,width:800,height:400};
+    const far={...terrain,x:-12032,z:-8048};
+    const isolated={...east,z:14500,x:-1400,width:30,height:30};
+    const extent=connectedExtent(terrain,[far,isolated,east,expanded]);
+    assert.deepEqual(extent,{...expanded,width:2400});
+    for(const [w,h] of [[1200,800],[360,720],[720,360]]){
+        const full=fit(extent,w,h),base=fit(terrain,w,h);
+        assert.ok(full.scale<base.scale);
+        assert.equal(full.scale,Math.min(w/2400,h/1600));
+        assert.equal(fit(far,w,h).scale,base.scale);
+        const closer=zoom(full,12,10,1.25,full.scale,full);
+        assert.deepEqual(zoom(closer,12,10,0.8,full.scale,full),full);
+        assert.deepEqual(zoom(base,12,10,0.01,full.scale,full),full);
+        assert.deepEqual(fit(connectedExtent(terrain,[far]),w,h),base);
+    }
 });

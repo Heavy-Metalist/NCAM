@@ -10,7 +10,7 @@ export function zoom(view,x,y,factor,minimum=0.65,overview=null) {
     const anchor = locate(view,x,y);
     const scale = Math.max(minimum,Math.min(10,view.scale*factor));
     if (overview && factor<1) {
-        if (scale<=minimum || view.scale<=minimum) return {...overview};
+        if (scale<=minimum*(1+1e-12) || view.scale<=minimum) return {...overview};
         const remaining = (scale-minimum)/(view.scale-minimum);
         return {x:overview.x+(view.x-overview.x)*remaining,
             z:overview.z+(view.z-overview.z)*remaining,scale};
@@ -33,7 +33,7 @@ export function outline(cells) {
 
 export function fit(area,width,height) {
     return {x:area.x+area.width/2,z:area.z+area.height/2,
-        scale:Math.min(width/area.width,height/area.height)};
+        scale:Math.min(10,width/area.width,height/area.height)};
 }
 
 export function inside(area,{x,z}) {
@@ -47,7 +47,9 @@ export function stroke(from,to,area) {
     for (const [axis,length] of [["x",area.width],["z",area.height]]) {
         const delta = to[axis]-from[axis];
         if (!delta) continue;
-        for (let line=area[axis];line<=area[axis]+length;line+=size) {
+        const low=Math.max(area[axis],Math.min(from[axis],to[axis]));
+        const high=Math.min(area[axis]+length,Math.max(from[axis],to[axis]));
+        for (let line=Math.ceil(low/size)*size;line<=high;line+=size) {
             const t = (line-from[axis])/delta;
             if (t>0 && t<1) cuts.add(t);
         }
@@ -64,4 +66,22 @@ export function stroke(from,to,area) {
     }
     visit(to);
     return result;
+}
+
+// Grow from the home footprint through overlapping or edge-adjacent
+// imports. Test actual rectangles, never gaps inside their bounding box.
+export function connectedExtent(home,regions) {
+    const connected=[home],remaining=new Set(regions);
+    let {x,z,width,height}=home;
+    let east=x+width,south=z+height;
+    for(const a of connected) for(const b of remaining) {
+        const dx=Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x);
+        const dz=Math.min(a.z+a.height,b.z+b.height)-Math.max(a.z,b.z);
+        if(dx<0 || dz<0 || (!dx && !dz)) continue;
+        remaining.delete(b);
+        connected.push(b);
+        x=Math.min(x,b.x); z=Math.min(z,b.z);
+        east=Math.max(east,b.x+b.width); south=Math.max(south,b.z+b.height);
+    }
+    return {x,z,width:east-x,height:south-z};
 }

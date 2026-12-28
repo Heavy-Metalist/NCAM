@@ -40,7 +40,10 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
         run: |
           npx --yes wrangler@4.177.0 d1 migrations apply ncam-db --local --persist-to "$RUNNER_TEMP/ncpe" --config wrangler.example.toml
-          npx --yes wrangler@4.177.0 deploy --dry-run --config wrangler.example.toml --outdir "$RUNNER_TEMP/ncpe-build"
+          cp wrangler.example.toml wrangler.terrain-ci.toml
+          printf '\n[[r2_buckets]]\nbinding = "TERRAIN"\nbucket_name = "ncam-terrain-local-fixture"\n' >> wrangler.terrain-ci.toml
+          npx --yes wrangler@4.177.0 deploy --dry-run --config wrangler.terrain-ci.toml --outdir "$RUNNER_TEMP/ncpe-build"
+          rm wrangler.terrain-ci.toml
       - name: Desktop and mobile Chrome with synthetic data
         run: python tests/browser_ci.py
 
@@ -68,6 +71,6 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Expand-Archive -LiteralPath $zip -DestinationPath $folder
           Set-Location -LiteralPath $folder
-          node --test ncam-api/tests/packaging.test.mjs ncam-api/tests/preview.test.mjs ncam-api/tests/collectors.test.mjs
+          node --test ncam-api/tests/packaging.test.mjs ncam-api/tests/preview.test.mjs ncam-api/tests/collectors.test.mjs ncam-api/tests/terrain.test.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tests/browser_ci.py --interactive "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"

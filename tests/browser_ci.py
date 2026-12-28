@@ -79,7 +79,7 @@ def interactive(chrome):
     with tempfile.TemporaryDirectory(prefix="NCAM preview #") as profile:
         prepare(Path(profile), module=True)
         subprocess.run(["node", str(ROOT / "ncam-api/tests/interactive.mjs"), chrome, profile],
-                       timeout=120, check=True, env={**os.environ, "HOME": profile})
+                       timeout=240, check=True, env={**os.environ, "HOME": profile})
 
 
 if __name__ == "__main__":

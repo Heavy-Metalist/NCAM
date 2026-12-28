@@ -1,5 +1,7 @@
 // Exercise the actual preview server and browser cookie jar, without the CI session adapter.
-import {existsSync} from "node:fs";
+import {fixture} from "./terrain-fixture.mjs";
+import {rgbPNG} from "./terrain-store.mjs";
+import {existsSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
@@ -127,8 +129,116 @@ try {
         if (name==="Owner" || name==="CopperFox") {
             await click("#rail a[href*=plots]");
             await wait("document.querySelector('#draft')?.hidden===false");
+            if (name!=="Owner") assert.ok(await evaluate("document.querySelector('#terrain-manage').hidden"));
             if (name==="Owner") {
                 await createResidence();
+                // Actual Owner upload UI against authenticated loopback R2/D1.
+                // Auto-confirm only in this synthetic browser fixture.
+                await evaluate("window.confirm=()=>true");
+                await click("#terrain-manage");
+                await wait("document.querySelector('#terrain-status').textContent==='Ready.' && !document.querySelector('#terrain-close').disabled");
+                // Observe the canvas chunk transform, including the minimum after resize.
+                await evaluate(`(() => {
+                    const c=document.querySelector("canvas"),ctx=c.getContext("2d"),scale=ctx.scale;
+                    ctx.scale=function(x,y){window.chunkStep=x;return scale.call(this,x,y)};
+                    window.fits=blocks=>Math.abs(window.chunkStep/16-Math.min(c.clientWidth,c.clientHeight)/blocks)<1e-8;
+                })()`);
+                const choose=async value=>evaluate(`(()=>{
+                    const el=document.querySelector("#terrain-region");
+                    el.value=${JSON.stringify(value)};
+                    el.dispatchEvent(new Event("change"));
+                })()`);
+                assert.ok(await evaluate("!document.querySelector('#terrain-synthetic, #terrain-synthetic-kind')"));
+                const upload=async(name,x,z,bytes)=>{
+                    const file=join(profile,name+"_x"+x+"_z"+z+".png");
+                    writeFileSync(file,bytes);
+                    const {root}=await command("DOM.getDocument",{});
+                    const {nodeId}=await command("DOM.querySelector",{nodeId:root.nodeId,selector:"#terrain-file"});
+                    await command("DOM.setFileInputFiles",{nodeId,files:[file]});
+                    await wait("document.querySelector('#terrain-file').files[0]?.name.startsWith('"+name+"') && document.querySelector('#terrain-coverage').textContent.includes('NW ("+x+", "+z+")')");
+                    await wait("!document.querySelector('#terrain-upload').disabled");
+                    await click("#terrain-upload");
+                    // Larger regional pyramids may take more than the usual 5 seconds on CI.
+                    let ready=false;
+                    for(let i=0;i<600;i++){
+                        if(await evaluate("!!document.querySelector('#terrain-stages button:not([disabled])') && document.querySelector('#terrain-stages button:not([disabled])').textContent==='Activate'")){ready=true;break;}
+                        if(await evaluate("document.querySelector('#terrain-status').textContent.includes('rejected')"))break;
+                        await delay(50);
+                    }
+                    assert.ok(ready, "Synthetic terrain stage did not complete");
+                    await click("#terrain-stages button");
+                    await wait("document.querySelector('#terrain-status').textContent==='Active terrain updated.'");
+                };
+                await upload("original",-2624,14048,fixture());
+                await click("#terrain-close");
+                await wait("fits(816)");
+                await evaluate(`(()=>{
+                    const fetch=window.fetch;
+                    window.writes=0;
+                    window.fetch=(url,options)=>{if(options?.method==="POST")writes++;return fetch(url,options)};
+                    const c=document.querySelector("canvas"),ctx=c.getContext("2d");
+                    window.pixel=(x,z)=>ctx.getImageData(c.width/2+(x+2224)*c.width/c.clientWidth*chunkStep/16,
+                        c.height/2+(z-14448)*c.height/c.clientHeight*chunkStep/16,1,1).data;
+                })()`);
+                await choose("preview-expand");
+                await wait("fits(1600)");
+                // Four inset corners of the 816-block image, and empty space beyond.
+                await wait("pixel(-2616,14056)[0]===39 && pixel(-1816,14056)[0]===83 && pixel(-2616,14856)[0]===36 && pixel(-1816,14856)[0]===52");
+                assert.ok(await evaluate("pixel(-2808,13912)[3]===0 && pixel(-1608,15016)[3]===0 && writes===0"));
+                await choose("preview-distant");
+                await wait("fits(816)");
+                await click("#draft");
+                await evaluate("document.querySelector('canvas').focus()");
+                await key("Enter",13);
+                assert.ok(await evaluate("document.querySelector('#save').disabled && writes===0"));
+                await click("#cancel");
+                await choose("home");
+                await click("#terrain-manage");
+                await wait("document.querySelector('#terrain-close').disabled===false");
+                await upload("overlay",-2624,14048,rgbPNG(816,816,(x,z)=>[188,50,70,x<128&&z<128?255:0],true));
+                await click("#terrain-close");
+                await choose("preview-expand");
+                await wait("fits(1600) && pixel(-2616,14056)[0]===188 && pixel(-1816,14856)[0]===52");
+                console.log("PASS independent extent, unchanged imagery, no writes, no edit grant and transparent overlay");
+                await choose("home");
+                await click("#terrain-manage");
+                await wait("document.querySelector('#terrain-close').disabled===false");
+                await upload("expanded",-3024,13648,fixture(1600,1600));
+                await upload("distant",-12032,-8048,fixture());
+                await click("#terrain-close");
+                await choose("preview-distant");
+                await wait("document.querySelector('#block').textContent.includes('Z -')");
+                await wait("fits(816)");
+                await click("#home");
+                await wait("document.querySelector('#block').textContent==='X -2224   Z 14448' && fits(1600)");
+                await click("#plus");
+                await wait("!fits(1600)");
+                await click("#minus");
+                await wait("fits(1600)");
+                await command("Emulation.setDeviceMetricsOverride",{width:360,height:800,deviceScaleFactor:1,mobile:true});
+                await wait("document.querySelector('canvas').clientWidth<=360 && fits(1600)");
+                await command("Emulation.setDeviceMetricsOverride",{width:1280,height:840,deviceScaleFactor:1,mobile:false});
+                await wait("document.querySelector('canvas').clientWidth>360 && fits(1600)");
+                await click("#terrain-manage");
+                await wait("document.querySelector('#terrain-status').textContent==='Ready.' && !document.querySelector('#terrain-close').disabled && !!document.querySelector('[data-action=rollback][data-version=empty]:enabled')");
+                await click("[data-action=rollback][data-version=empty]");
+                await wait("document.querySelector('#terrain-status').textContent==='Active terrain updated.' && document.querySelector('#terrain').disabled");
+                await wait("fits(816) && document.querySelector('#block').textContent==='X -2216   Z 14456'");
+                await click("#terrain-close");
+                await click("#home");
+                await click("canvas");
+                await wait("document.querySelector('#result').textContent.includes('Residence #1') && document.querySelector('#assigned').textContent==='Test_Oak, Test_River'");
+                console.log("PASS preview synthetic stage/activate, overlap, expansion, distant navigation, rollback, parcel preserved");
+                await command("Emulation.setDeviceMetricsOverride",{width:360,height:800,deviceScaleFactor:1,mobile:true});
+                await click("#terrain-manage");
+                await wait("document.querySelector('#terrain-status').textContent==='Ready.' && !document.querySelector('#terrain-close').disabled");
+                assert.ok(await evaluate("document.querySelector('#terrain-manager').getBoundingClientRect().width <= innerWidth && document.documentElement.scrollWidth <= innerWidth"));
+                await click("#terrain-close");
+                await command("Emulation.setDeviceMetricsOverride",{width:1280,height:840,deviceScaleFactor:1,mobile:false});
+                await click("#home");
+                console.log("PASS mobile Owner terrain manager");
+
+
                 // Reopen on another free chunk and isolate an input without a change event.
                 await click("#draft");
                 await evaluate("document.querySelector('canvas').focus()");
@@ -213,9 +323,9 @@ try {
     await click("canvas");
     await wait("document.querySelector('#result').textContent.includes('Residence #1')");
     await click("#tools");
-    assert.ok(await evaluate("document.querySelector('#draft').hidden && document.querySelector('#menu').innerText.includes('Property details') && !document.querySelector('#menu').innerText.includes('Manage residents')"));
+    assert.ok(await evaluate("document.querySelector('#draft').hidden && document.querySelector('#terrain-manage').hidden && document.querySelector('#menu').innerText.includes('Property details') && !document.querySelector('#menu').innerText.includes('Manage residents')"));
     console.log("PASS preview NCPA Viewer read only");
 } finally {
     close();
-    child.kill();
+    if(child.exitCode===null&&child.signalCode===null){const exited=once(child,"exit");child.kill();await exited;}
 }

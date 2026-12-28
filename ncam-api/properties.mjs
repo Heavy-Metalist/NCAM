@@ -1,6 +1,7 @@
 import {check,exact,now,random,valid} from "./security.mjs";
 import {terrain} from "./public/plots/terrain.js";
 import {size,inside} from "./public/plots/geometry.js";
+import {workingRegions} from "./terrain.mjs";
 import {kinds,validPropertyName,generatedResidence,validResident} from "./public/plots/land.js";
 
 export const propertyPath = "/api/ncpa/properties";
@@ -34,7 +35,7 @@ export async function history(db,id,before) {
     return Response.json({events:results.slice(0,50),next:results.length>50 ? results[49].sequence : null});
 }
 
-function validate(body) {
+async function validate(db,body) {
     const {action,id,revision,name,kind,chunks} = body;
     if (action==="assign" || action==="remove") {
         exact(body,"action","id","revision","username");
@@ -66,11 +67,12 @@ function validate(body) {
             keys.push("occupied");
             check(kind === "private" && typeof body.occupied === "boolean");
         }
-        check(Array.isArray(chunks) && chunks.length && chunks.length <= terrain.width*terrain.height/(size*size));
+        check(Array.isArray(chunks) && chunks.length && chunks.length <= 4096);
+        const regions=await workingRegions(db);
         const seen = new Set();
         for (const pair of chunks) {
             check(Array.isArray(pair) && pair.length === 2 && pair.every(Number.isSafeInteger));
-            check(inside(terrain,{x:pair[0]*size,z:pair[1]*size}) && !seen.has(pair.join()));
+            check(regions.some(region=>inside(region,{x:pair[0]*size,z:pair[1]*size})) && !seen.has(pair.join()));
             seen.add(pair.join());
         }
     }
@@ -86,7 +88,7 @@ export async function properties(db,session,body) {
             FROM ncpa_properties p WHERE world=? ORDER BY id`).bind(world).all();
         return Response.json(results.map(row => ({...row,chunks:JSON.parse(row.chunks),residents:JSON.parse(row.residents)})));
     }
-    validate(body);
+    await validate(db,body);
     // Recheck at write time as well as in the Worker. Concurrent logout,
     // revocation or reassignment must not leave a writable stale session.
     const live = `EXISTS (SELECT 1 FROM sessions s WHERE s.digest=? AND s.idle>? AND s.expires>?

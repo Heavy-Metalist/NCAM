@@ -3,7 +3,9 @@ import {propertyPath,propertyLimit} from "../properties.mjs";
 import {loadTerrain} from "./private-terrain.mjs";
 import {createServer} from "node:http";
 import {createHash,randomBytes} from "node:crypto";
-import {existsSync,readFileSync} from "node:fs";
+import {existsSync,readFileSync,writeFileSync,mkdirSync} from "node:fs";
+import {localBucket,seedTerrain} from "./terrain-store.mjs";
+import {MAX_TILE} from "../public/plots/terrain-layout.js";
 import {join} from "node:path";
 import {database} from "./db.mjs";
 import {members} from "./members.mjs";
@@ -15,6 +17,10 @@ import {adminPath,processStaged,dueSlot} from "../collectors.mjs";
 import {captureFixture,collectorRequest,redigest,fixtureVersion} from "./collector-fixture.mjs";
 
 const temp = process.argv[2];
+const storage=process.env.NCAM_PREVIEW_STATE||temp;
+mkdirSync(storage,{recursive:true,mode:0o700});
+const identityFile=join(storage,"preview-identity");
+if(!existsSync(identityFile))writeFileSync(identityFile,randomBytes(32).toString("hex"),{mode:0o600,flag:"wx"});
 let terrain;
 if (process.argv[3]) {
     try { terrain = loadTerrain(process.argv[3]); }
@@ -34,14 +40,16 @@ const env = {
     HERALD_SECRET:randomBytes(32).toString("hex"),
     HERALD_READ_SECRET:randomBytes(32).toString("hex"),HERALD_APPROVED_COLLECTOR_VERSION:fixtureVersion,
     HERALD_INGEST_ENABLED:"true",HERALD_READ_ENABLED:"true",HERALD_SCHEDULER_ENABLED:"true",
-    NCAM_ACCESS_MODE:"public", NCAM_VERSION:{id:crypto.randomUUID()}, DB:database(),
+    NCAM_ACCESS_MODE:"public", NCAM_VERSION:{id:crypto.randomUUID()}, DB:database(join(storage,"preview.sqlite")),
+    NCPE_TERRAIN_ENABLED:"true",TERRAIN:localBucket(join(storage,"private-tiles")),
     DISCORD_CLIENT_ID:fakeId(100), DISCORD_CLIENT_SECRET:"fixture",
-    OWNER_DISCORD_ID:fakeId(0), IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
+    OWNER_DISCORD_ID:fakeId(0), IDENTITY_HMAC_SECRET:readFileSync(identityFile,"utf8"),
     PRIVACY_CONTACT_EMAIL:"preview@example.invalid", ASSETS:{fetch:asset}
 };
 const identity = await identityContext(env.IDENTITY_HMAC_SECRET,env.OWNER_DISCORD_ID);
 await identity.verify(env.DB,true);
-for (const [i,[name,levels]] of members.entries()) {
+if (terrain && env.DB.sql.prepare("SELECT active FROM ncpa_terrain_state").get().active==="empty") await seedTerrain(env,terrain,-2624,14048);
+if (!env.DB.sql.prepare("SELECT count(*) AS n FROM users").get().n) for (const [i,[name,levels]] of members.entries()) {
     const id = random();
     env.DB.sql.prepare("INSERT INTO users VALUES(?,?,?,?,?,?)")
         .run(id,await identity.derive(fakeId(i+1)),name,levels ? "Approved" : "Pending",random(),now());
@@ -73,6 +81,16 @@ function asset(request) {
     const name = path.endsWith("/") ? path+"index.html" : path === "/privacy" ? "/privacy.html" : path;
     const file = name.startsWith("/market/") ? join(market,name.slice(8)) : new URL("../public"+name,import.meta.url);
     let body = readFileSync(file);
+    // Only the loopback adapter supplies camera presets. They never enter
+    // the authenticated manifest, storage or the editable working regions.
+    if (path === "/plots/") {
+        const extents=[
+            {id:"preview-home",label:"New Constance · 51 × 51 chunks",x:-2624,z:14048,width:816,height:816},
+            {id:"preview-expand",label:"Expanded · 100 × 100 chunks",x:-3024,z:13648,width:1600,height:1600},
+            {id:"preview-distant",label:"Distant · 51 × 51 chunks",x:-12032,z:-8048,width:816,height:816}
+        ];
+        body=body.toString().replace('id="terrain-region"',`id="terrain-region" data-extents='${JSON.stringify(extents)}'`);
+    }
     if (path === "/market/") {
         const label = live ? "Live · published snapshot" : "Synthetic preview";
         body = body.toString().replace(/(<div id="market-status" role="status">)([^<]+)<\/div>/,
@@ -175,7 +193,7 @@ const server = createServer(async (req,res) => {
             const chunks = [];
             let length = 0;
             for await (const chunk of req) {
-                if ((length += chunk.length)>(req.url === propertyPath ? propertyLimit : 1024)) return reject(413);
+                if ((length += chunk.length)>(req.url === propertyPath ? propertyLimit : req.url.startsWith("/api/ncpa/terrain/tile/") ? MAX_TILE : req.url==="/api/ncpa/terrain/admin" ? 2048 : 1024)) return reject(413);
                 chunks.push(chunk);
             }
             body = Buffer.concat(chunks);

@@ -10,7 +10,7 @@ import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {createInterface} from "node:readline";
 
-for (const published of [false,true]) test("local preview isolates cookies, role checks and login origin with "+(published ? "mock published data" : "fixtures"),{timeout:15000},async t => {
+for (const published of [false,true]) test("local preview isolates cookies, role checks and login origin with "+(published ? "mock published data" : "fixtures"),{timeout:60000},async t => {
     const dir = mkdtempSync(join(tmpdir(),"ncam-test-"));
     mkdirSync(join(dir,"data"));
     writeFileSync(join(dir,"data","market.json"),'{"fixture":true}');

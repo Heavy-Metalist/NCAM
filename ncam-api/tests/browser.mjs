@@ -1,3 +1,4 @@
+import {memoryBucket,seedTerrain} from "./terrain-store.mjs";
 import {fixture as terrainFixture} from "./terrain-fixture.mjs";
 import {members} from "./members.mjs";
 import {buildMarket} from "../build-market.mjs";
@@ -22,7 +23,7 @@ globalThis.fetch = async url => {
 };
 const email = "test." + "a".repeat(55) + "@example.invalid";
 const types = {webp:"image/webp",png:"image/png",html:"text/html",js:"text/javascript",svg:"image/svg+xml",css:"text/css"};
-const env = {NCAM_ACCESS_MODE:"closed",NCAM_VERSION:{id:crypto.randomUUID()}, DB:database(), DISCORD_CLIENT_ID:"100000000000000003",
+const env = {NCPE_TERRAIN_ENABLED:"true",TERRAIN:memoryBucket(),NCAM_ACCESS_MODE:"closed",NCAM_VERSION:{id:crypto.randomUUID()}, DB:database(), DISCORD_CLIENT_ID:"100000000000000003",
     DISCORD_CLIENT_SECRET:"fixture",OWNER_DISCORD_ID:"100000000000000004",
     OWNER_TEST_SECRET:randomBytes(32).toString("hex"),
         IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
@@ -33,6 +34,7 @@ const env = {NCAM_ACCESS_MODE:"closed",NCAM_VERSION:{id:crypto.randomUUID()}, DB
         const body = readFileSync(new URL("../public" + name,import.meta.url));
         return new Response(body,{headers:{"Content-Type":types[name.split(".").at(-1)]}});
     }}};
+await seedTerrain(env,terrainFixture(),-2624,14048);
 function seedMembers() {
     for (const [username,levels] of members) {
         const id = random();
@@ -108,7 +110,7 @@ try {
         // Keep its synthetic accounts and protected asset request budget independent.
         if (width === 360) {
             env.DB.sql.close();
-            env.DB = database();
+            env.DB = database();env.TERRAIN=memoryBucket();await seedTerrain(env,terrainFixture(),-2624,14048);
         }
         const {targetId} = await send("Target.createTarget",{url:"about:blank"});
         const {sessionId} = await send("Target.attachToTarget",{targetId,flatten:true});
@@ -365,6 +367,7 @@ try {
         await waitFor("location.pathname === '/' && document.querySelectorAll('#modules button').length === 2");
         await evaluate("document.querySelector('#modules button:last-child').click()");
         await waitFor("document.querySelector('#role')?.textContent === 'Editor' && !document.querySelector('#draft').hidden");
+        assert.ok(await evaluate("!document.querySelector('#terrain-region[data-extents], #terrain-synthetic, #terrain-demo, option[value^=preview-]')"));
         await waitFor("document.querySelector('canvas').getContext('2d').imageSmoothingEnabled === false && document.querySelector('#terrain').checked");
         assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
         assert.equal(await evaluate("document.querySelector('#block').textContent"),"X -2216   Z 14456");
