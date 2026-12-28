@@ -367,6 +367,7 @@ try {
         await waitFor("location.pathname === '/' && document.querySelectorAll('#modules button').length === 2");
         await evaluate("document.querySelector('#modules button:last-child').click()");
         await waitFor("document.querySelector('#role')?.textContent === 'Editor' && !document.querySelector('#draft').hidden");
+        assert.ok(await evaluate("!document.querySelector('#terrain-region[data-extents], #terrain-synthetic, #terrain-demo, option[value^=preview-]')"));
         await waitFor("document.querySelector('canvas').getContext('2d').imageSmoothingEnabled === false && document.querySelector('#terrain').checked");
         assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
         assert.equal(await evaluate("document.querySelector('#block').textContent"),"X -2216   Z 14456");

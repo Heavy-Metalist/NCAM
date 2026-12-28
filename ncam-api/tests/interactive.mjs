@@ -1,5 +1,7 @@
 // Exercise the actual preview server and browser cookie jar, without the CI session adapter.
-import {existsSync} from "node:fs";
+import {fixture} from "./terrain-fixture.mjs";
+import {rgbPNG} from "./terrain-store.mjs";
+import {existsSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
@@ -135,9 +137,25 @@ try {
                 await evaluate("window.confirm=()=>true");
                 await click("#terrain-manage");
                 await wait("document.querySelector('#terrain-status').textContent==='Ready.' && !document.querySelector('#terrain-close').disabled");
-                for(const choice of ["home","replace","expand","distant"]){
-                    await evaluate("document.querySelector('#terrain-synthetic-kind').value="+JSON.stringify(choice));
-                    await click("#terrain-synthetic");
+                // Observe the canvas chunk transform, including the minimum after resize.
+                await evaluate(`(() => {
+                    const c=document.querySelector("canvas"),ctx=c.getContext("2d"),scale=ctx.scale;
+                    ctx.scale=function(x,y){window.chunkStep=x;return scale.call(this,x,y)};
+                    window.fits=blocks=>Math.abs(window.chunkStep/16-Math.min(c.clientWidth,c.clientHeight)/blocks)<1e-8;
+                })()`);
+                const choose=async value=>evaluate(`(()=>{
+                    const el=document.querySelector("#terrain-region");
+                    el.value=${JSON.stringify(value)};
+                    el.dispatchEvent(new Event("change"));
+                })()`);
+                assert.ok(await evaluate("!document.querySelector('#terrain-synthetic, #terrain-synthetic-kind')"));
+                const upload=async(name,x,z,bytes)=>{
+                    const file=join(profile,name+"_x"+x+"_z"+z+".png");
+                    writeFileSync(file,bytes);
+                    const {root}=await command("DOM.getDocument",{});
+                    const {nodeId}=await command("DOM.querySelector",{nodeId:root.nodeId,selector:"#terrain-file"});
+                    await command("DOM.setFileInputFiles",{nodeId,files:[file]});
+                    await wait("document.querySelector('#terrain-file').files[0]?.name.startsWith('"+name+"') && document.querySelector('#terrain-coverage').textContent.includes('NW ("+x+", "+z+")')");
                     await wait("!document.querySelector('#terrain-upload').disabled");
                     await click("#terrain-upload");
                     // Larger regional pyramids may take more than the usual 5 seconds on CI.
@@ -150,15 +168,45 @@ try {
                     assert.ok(ready, "Synthetic terrain stage did not complete");
                     await click("#terrain-stages button");
                     await wait("document.querySelector('#terrain-status').textContent==='Active terrain updated.'");
-                }
+                };
+                await upload("original",-2624,14048,fixture());
                 await click("#terrain-close");
-                // Observe the canvas chunk transform, including the minimum after resize.
-                await evaluate(`(() => {
-                    const c=document.querySelector("canvas"),ctx=c.getContext("2d"),scale=ctx.scale;
-                    ctx.scale=function(x,y){window.chunkStep=x;return scale.call(this,x,y)};
-                    window.fits=blocks=>Math.abs(window.chunkStep/16-Math.min(c.clientWidth,c.clientHeight)/blocks)<1e-8;
+                await wait("fits(816)");
+                await evaluate(`(()=>{
+                    const fetch=window.fetch;
+                    window.writes=0;
+                    window.fetch=(url,options)=>{if(options?.method==="POST")writes++;return fetch(url,options)};
+                    const c=document.querySelector("canvas"),ctx=c.getContext("2d");
+                    window.pixel=(x,z)=>ctx.getImageData(c.width/2+(x+2224)*c.width/c.clientWidth*chunkStep/16,
+                        c.height/2+(z-14448)*c.height/c.clientHeight*chunkStep/16,1,1).data;
                 })()`);
-                await evaluate("(()=>{const select=document.querySelector('#terrain-region');select.selectedIndex=select.options.length-1;select.dispatchEvent(new Event('change'));})()");
+                await choose("preview-expand");
+                await wait("fits(1600)");
+                // Four inset corners of the 816-block image, and empty space beyond.
+                await wait("pixel(-2616,14056)[0]===39 && pixel(-1816,14056)[0]===83 && pixel(-2616,14856)[0]===36 && pixel(-1816,14856)[0]===52");
+                assert.ok(await evaluate("pixel(-2808,13912)[3]===0 && pixel(-1608,15016)[3]===0 && writes===0"));
+                await choose("preview-distant");
+                await wait("fits(816)");
+                await click("#draft");
+                await evaluate("document.querySelector('canvas').focus()");
+                await key("Enter",13);
+                assert.ok(await evaluate("document.querySelector('#save').disabled && writes===0"));
+                await click("#cancel");
+                await choose("home");
+                await click("#terrain-manage");
+                await wait("document.querySelector('#terrain-close').disabled===false");
+                await upload("overlay",-2624,14048,rgbPNG(816,816,(x,z)=>[188,50,70,x<128&&z<128?255:0],true));
+                await click("#terrain-close");
+                await choose("preview-expand");
+                await wait("fits(1600) && pixel(-2616,14056)[0]===188 && pixel(-1816,14856)[0]===52");
+                console.log("PASS independent extent, unchanged imagery, no writes, no edit grant and transparent overlay");
+                await choose("home");
+                await click("#terrain-manage");
+                await wait("document.querySelector('#terrain-close').disabled===false");
+                await upload("expanded",-3024,13648,fixture(1600,1600));
+                await upload("distant",-12032,-8048,fixture());
+                await click("#terrain-close");
+                await choose("preview-distant");
                 await wait("document.querySelector('#block').textContent.includes('Z -')");
                 await wait("fits(816)");
                 await click("#home");

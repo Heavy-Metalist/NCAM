@@ -136,7 +136,7 @@ private R2 configuration and review procedures. Native map orientation and
 scale must be independently verified against landmarks; no automatic
 external terrain retrieval. No actual terrain exports are committed.
 The [local launcher](../LOCAL_PREVIEW.md) continues to accept the original
-external PNG/ZIP, and the Owner may generate synthetic imports in the preview.
+external PNG/ZIP. Local region presets change only the camera, leaving imagery and working regions intact.
 
 Future work outside this migration:
 

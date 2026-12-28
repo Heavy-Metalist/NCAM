@@ -95,31 +95,16 @@ export function setupTerrainManager(csrf,refresh) {
         if(image.width!==metadata.width||image.height!==metadata.height){image.close();throw Error("Image dimensions changed during decoding.");}
         replaceBitmap(image,filenameCoordinates(name));setStatus("Confirm the northwest block coordinates before staging.");
     });
-    // Synthetic generator is exposed only by the loopback preview adapter.
-    $("#terrain-synthetic").onclick=()=>task(async()=>{
-        const choice=$("#terrain-synthetic-kind").value;
-        const r=choice==="distant"?{x:-12032,z:-8048,width:816,height:816}:
-            choice==="expand"?{x:-3024,z:13648,width:1600,height:1600}:
-            choice==="replace"?{x:-2464,z:14192,width:512,height:512}:{x:-2624,z:14048,width:816,height:816};
-        const c=document.createElement("canvas");c.width=r.width;c.height=r.height;
-        const ctx=c.getContext("2d",{alpha:false});
-        const colors=choice==="replace"?["#a17a45","#b19b54","#77554c","#857653"]:["#27543c","#537b51","#244a67","#346284"];
-        for(let i=0;i<4;i++){ctx.fillStyle=colors[i];ctx.fillRect(i%2*r.width/2,Math.floor(i/2)*r.height/2,r.width/2,r.height/2);}
-        ctx.fillStyle="#d9b76e";ctx.fillRect(0,0,32,32);
-        replaceBitmap(await createImageBitmap(c),r);c.width=c.height=1;
-        setStatus("Synthetic map ready. Confirm coordinates, stage, then activate.");
-    });
     upload.onclick=()=>task(async()=>{
         if(!prepared||!bitmap)return;
         const r={x:Number(x.value),z:Number(z.value),width:bitmap.width,height:bitmap.height};
         if(!rectangle(r)||!confirm("Stage this exact region? No active terrain changes until explicit activation."))return;
         const stage=await request(endpoint,{action:"start",revision:info.revision,...r});
-        const tile=document.createElement("canvas"),ctx=tile.getContext("2d",{alpha:false});
+        const tile=document.createElement("canvas"),ctx=tile.getContext("2d");
         let done=0;
         try{
             for(const t of tilePlan(r)){
                 tile.width=t.pw;tile.height=t.ph;ctx.imageSmoothingEnabled=false;
-                ctx.fillStyle="#183a4a";ctx.fillRect(0,0,t.pw,t.ph);
                 ctx.drawImage(bitmap,t.x-r.x,t.z-r.z,t.width,t.height,0,0,t.pw,t.ph);
                 const blob=await new Promise(resolve=>tile.toBlob(resolve,"image/png"));
                 if(!blob||blob.size>MAX_TILE)throw Error("Tile encoding exceeds limit.");

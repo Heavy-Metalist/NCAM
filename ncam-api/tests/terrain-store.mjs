@@ -33,11 +33,12 @@ function section(type,bytes){
     const out=Buffer.alloc(bytes.length+12);out.writeUInt32BE(bytes.length);
     out.write(type,4);Buffer.from(bytes).copy(out,8);out.writeUInt32BE(crc32(out.subarray(4,-4)),out.length-4);return out;
 }
-export function rgbPNG(width,height,pixel) {
-    const header=Buffer.alloc(13);header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=2;
-    const rows=Buffer.alloc((width*3+1)*height);
+export function rgbPNG(width,height,pixel,alpha=false) {
+    const channels=alpha?4:3;
+    const header=Buffer.alloc(13);header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=alpha?6:2;
+    const rows=Buffer.alloc((width*channels+1)*height);
     for(let z=0;z<height;z++)for(let x=0;x<width;x++){
-        const [r,g,b]=pixel(x,z),i=z*(width*3+1)+1+x*3;rows[i]=r;rows[i+1]=g;rows[i+2]=b;
+        rows.set(pixel(x,z),z*(width*channels+1)+1+x*channels);
     }
     return Buffer.concat([Buffer.from("89504e470d0a1a0a","hex"),section("IHDR",header),section("IDAT",deflateSync(rows)),section("IEND",Buffer.alloc(0))]);
 }
@@ -59,7 +60,7 @@ async function decode(bytes){
         if(color===3){rgb=[palette[v*3]||0,palette[v*3+1]||0,palette[v*3+2]||0];a=alpha?.[v]??255;}
         else if(color===0||color===4){const gray=Math.round(v*255/((1<<depth)-1));rgb=[gray,gray,gray];a=color===4?data[i+1]:alpha&&v===((alpha[0]<<8)|alpha[1])?0:255;}
         else{rgb=[v,data[i+1],data[i+2]];a=color===6?data[i+3]:alpha&&rgb.every((v,k)=>v===((alpha[k*2]<<8)|alpha[k*2+1]))?0:255;}
-        return a===255?rgb:rgb.map((v,k)=>Math.round((v*a+[24,58,74][k]*(255-a))/255));
+        return [...rgb,a];
     };
     return {width,height,pixel};
 }
@@ -74,7 +75,7 @@ export async function seedTerrain(env,bytes,x,z){
         .run(id,s.revision,x,z,image.width,image.height,tileCount(region),now(),"staging");
     for(const t of tilePlan(region)){
         const factor=2**t.level,png=rgbPNG(t.pw,t.ph,(u,v)=>image.pixel(
-            Math.min(t.x-x+t.width-1,t.x-x+u*factor),Math.min(t.z-z+t.height-1,t.z-z+v*factor)));
+            Math.min(t.x-x+t.width-1,t.x-x+u*factor),Math.min(t.z-z+t.height-1,t.z-z+v*factor)),true);
         const hash=createHash("sha256").update(png).digest("hex");
         await env.TERRAIN.put(`caeldun/v1/${id}/${t.level}/${t.tx}/${t.tz}/${hash}.png`,png);
         db.prepare("INSERT INTO ncpa_terrain_tiles VALUES(?,?,?,?,?,?,1)").run(id,t.level,t.tx,t.tz,hash,png.length);

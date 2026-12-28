@@ -56,9 +56,11 @@ No auto-activation; failed or interrupted uploads leave active terrain intact.
 
 Versions list the immutable region layers; a replacement is a new top
 overlay restricted to the exact supplied rectangle. Existing pixels outside
-that rectangle remain visible; no whole-map copy/rewrite. A full overlap
-occludes the old layer; no older image appears through an unavailable
-newer tile. Render grid background where pixels are missing. Restoring
+that rectangle remain visible without copying the map. PNGs are drawn in
+version order at absolute coordinates. New imports retain alpha, so transparent
+holes show earlier imagery or the neutral background. A failed tile read
+still falls back to the grid. Already flattened historical tiles retain their
+stored pixels. Reimport the source if its original transparency is needed. Restoring
 a prior version switches the active pointer with optimistic revision
 checking; versions and property data remain intact. Abandoned and historical
 objects stay private; only regions in the current active version are
@@ -194,12 +196,17 @@ not remove the additive working-region migration on rollback.
 ## Interactive preview
 
 Run Node.js 24 and Python 3, then `py -3 -B preview.py` (Windows) or
-`python3 -B preview.py`. Login synthetic Owner, open NCPE, Manage terrain.
-Choose **Generate synthetic map** (initial 51×51, overlap, expansion 100×100,
-or distant negative region); confirm, stage, activate. Create a residence
-before replacing terrain, navigate distant region, return Home and restore
-Grid only/previous version. Viewer/Editor can view tiles but cannot manage
-terrain. No external game or Cloudflare requests. The preview disk-backed
+`python3 -B preview.py`. In the local preview open NCPE → Map layers →
+Navigate to region. Choose **Expanded · 100 × 100 chunks** to fit 1,600 × 1,600
+blocks from X -3024, Z 13648. The original 816 × 816 footprint at X -2624,
+Z 14048 stays at its world coordinates. Unmapped space is neutral with a
+toggleable chunk grid. Choose the 51 × 51 view to return to the original footprint.
+Distant views fit independently. These local presets only change the camera.
+They do not register layers, create tiles, persist edits or grant working regions.
+For actual imagery use Owner → Manage terrain and explicitly stage and activate
+the PNG. A previously activated synthetic image remains an immutable version.
+Restore a pre-demo version to remove that overlay from view.
+No external game or Cloudflare requests. The preview disk-backed
 bucket and SQLite DB are local and isolated. By default all state is removed
 on shutdown; to keep test data across restarts supply `--state-dir` pointing
 to a dedicated private directory outside the extracted repository

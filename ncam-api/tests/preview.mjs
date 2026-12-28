@@ -81,7 +81,16 @@ function asset(request) {
     const name = path.endsWith("/") ? path+"index.html" : path === "/privacy" ? "/privacy.html" : path;
     const file = name.startsWith("/market/") ? join(market,name.slice(8)) : new URL("../public"+name,import.meta.url);
     let body = readFileSync(file);
-    if (path === "/plots/") body=body.toString().replace('id="terrain-demo" hidden','id="terrain-demo"');
+    // Only the loopback adapter supplies camera presets. They never enter
+    // the authenticated manifest, storage or the editable working regions.
+    if (path === "/plots/") {
+        const extents=[
+            {id:"preview-home",label:"New Constance · 51 × 51 chunks",x:-2624,z:14048,width:816,height:816},
+            {id:"preview-expand",label:"Expanded · 100 × 100 chunks",x:-3024,z:13648,width:1600,height:1600},
+            {id:"preview-distant",label:"Distant · 51 × 51 chunks",x:-12032,z:-8048,width:816,height:816}
+        ];
+        body=body.toString().replace('id="terrain-region"',`id="terrain-region" data-extents='${JSON.stringify(extents)}'`);
+    }
     if (path === "/market/") {
         const label = live ? "Live · published snapshot" : "Synthetic preview";
         body = body.toString().replace(/(<div id="market-status" role="status">)([^<]+)<\/div>/,

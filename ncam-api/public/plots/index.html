@@ -123,12 +123,6 @@
       <p id="terrain-storage"></p>
       <label for="terrain-file">Select a Xaero PNG or single-PNG ZIP</label>
       <input id="terrain-file" type="file" accept=".png,.zip">
-      <div id="terrain-demo" hidden>
-        <label for="terrain-synthetic-kind">Synthetic preview region</label>
-        <select id="terrain-synthetic-kind"><option value="home">New Constance (51 × 51 chunks)</option>
-          <option value="replace">Overlapping replacement</option><option value="expand">Expanded region (100 × 100 chunks)</option><option value="distant">Distant negative-coordinate region</option></select>
-        <button id="terrain-synthetic" type="button">Generate synthetic map</button>
-      </div>
       <canvas id="terrain-preview" hidden aria-label="Local terrain preview"></canvas>
       <div class="modes terrain-inputs"><label>Northwest X<input id="terrain-x" type="number" step="1"></label>
         <label>Northwest Z<input id="terrain-z" type="number" step="1"></label></div>

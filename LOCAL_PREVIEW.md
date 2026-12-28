@@ -138,10 +138,12 @@ rate counters and slot history. After revoking fixture A, restart to reuse it.
 
 ## Step 35.4 — Private persistent terrain
 
-See [TERRAIN.md](ncam-api/TERRAIN.md) for the Owner import workflow, synthetic maps,
+See [TERRAIN.md](ncam-api/TERRAIN.md) for the Owner import workflow, camera presets,
 regional expansion, rollback, working-region authorization and private storage limits.
-The preview starts with the grid and supports generating synthetic terrain directly
-from NCPE → Manage terrain. Use optional `--state-dir` outside the repository
+Open NCPE → Map layers → Navigate to region and select **Expanded · 100 × 100 chunks**.
+This fits 1,600 × 1,600 blocks immediately. Uncharted areas remain neutral.
+No PNG, upload, activation or Owner grant is required to change the view.
+Existing terrain stays at its world coordinates. Use optional `--state-dir` outside the repository
 to retain the isolated preview DB and tile store across restarts. The original
 external `--terrain` option still seeds the 816 × 816 map. No actual terrain
 is included in the repository or preview download.

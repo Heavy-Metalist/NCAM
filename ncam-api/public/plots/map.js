@@ -12,8 +12,11 @@ const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
 let activeVersion,overviewArea=home,area=home,working=[home],regions=[], autoFit=true;
 const renderer=new TileRenderer(redraw);
+const selectRegion=$("#terrain-region");
+const extents=JSON.parse(selectRegion.dataset.extents||"[]");
+const cameras=new Map();
 const editable=point=>working.some(r=>inside(r,point));
-const navigable=point=>inside(home,point)||editable(point)||!!occupancy.get(chunk(point).join())||regions.some(r=>inside(r,point));
+const navigable=point=>inside(area,point)||editable(point)||!!occupancy.get(chunk(point).join())||regions.some(r=>inside(r,point));
 let selected = null, editor = false, editing = null, inspected = null, brush = null;
 let records = [], occupancy = new Map(), busy = false;
 const past = [], future = [];
@@ -43,25 +46,34 @@ async function refreshTerrain() {
     const data=await request("/api/ncpa/terrain");
     overviewArea=connectedExtent(home,data.regions);
     working=data.working;regions=data.regions;renderer.reset(regions);
-    const select=$("#terrain-region"),previous=select.value;
-    select.replaceChildren(new Option("New Constance","home"));
-    const choices=[...regions,...working.filter(r=>r.id!=="new-constance")];
-    const seen=new Set([ [home.x,home.z,home.width,home.height].join() ]);
-    for(const r of choices){
-        const geometry=[r.x,r.z,r.width,r.height].join();if(seen.has(geometry))continue;seen.add(geometry);
-        select.add(new Option(`X ${r.x}, Z ${r.z} · ${r.width} × ${r.height}`,r.id));
+    const previous=selectRegion.value;
+    const geometry=r=>[r.x,r.z,r.width,r.height].join();
+    const seen=new Set([geometry(overviewArea)]);
+    const homeLabel=extents.find(r=>geometry(r)===geometry(overviewArea))?.label;
+    cameras.clear();
+    cameras.set("home",overviewArea);
+    selectRegion.replaceChildren(new Option(homeLabel||"New Constance","home"));
+    // Camera rectangles are independent of imagery and authorization.
+    for(const r of [...extents,...regions,...working]){
+        const bounds=geometry(r);
+        if(seen.has(bounds))continue;
+        seen.add(bounds);
+        cameras.set(r.id,r);
+        selectRegion.add(new Option(r.label||`X ${r.x}, Z ${r.z} · ${r.width} × ${r.height}`,r.id));
     }
-    if([...select.options].some(o=>o.value===previous))select.value=previous;
-    area=choices.find(r=>r.id===select.value)||overviewArea;
+    if(cameras.has(previous))selectRegion.value=previous;
+    area=cameras.get(selectRegion.value);
     if(activeVersion!==data.active && width && height) centre();
     activeVersion=data.active;
     $("#terrain").disabled=!regions.length;$("#terrain").checked=!!regions.length;
     redraw();
 }
-$("#terrain-region").onchange=()=>{
-    if(drag||busy)return;
-    const value=$("#terrain-region").value;
-    area=[...regions,...working].find(r=>r.id===value)||overviewArea;
+selectRegion.onchange=()=>{
+    if(drag||busy){
+        selectRegion.value=[...cameras].find(([,r])=>r===area)?.[0]||"home";
+        return;
+    }
+    area=cameras.get(selectRegion.value)||overviewArea;
     reset();centre();
 };
 
@@ -736,7 +748,7 @@ $("#tools").onclick = event => {
 };
 $("#plus").onclick = () => magnify(1.25);
 $("#minus").onclick = () => magnify(0.8);
-$("#home").onclick = ()=>{area=overviewArea;$("#terrain-region").value="home";centre();};
+$("#home").onclick = ()=>{area=overviewArea;selectRegion.value="home";centre();};
 $("#clear").onclick = clear;
 $("#inspect").onclick = $("#cancel").onclick = reset;
 $("#draft").onclick = () => begin();

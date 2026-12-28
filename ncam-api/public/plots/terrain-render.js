@@ -18,9 +18,8 @@ export class TileRenderer {
     draw(ctx,view,width,height,unit=16) {
         const visible=[];
         for(const r of this.regions) {
-            // Completely covered historical layers need no requests.
-            if(this.regions.some((n,i)=>i>this.regions.indexOf(r)&&n.x<=r.x&&n.z<=r.z&&
-                n.x+n.width>=r.x+r.width&&n.z+n.height>=r.z+r.height))continue;
+            // A newer rectangle can contain transparent holes. Keep lower
+            // imagery available and composite loaded tiles in version order.
             const tiles=viewportTiles(r,view,width,height);
             if(tiles.length) visible.push({r,tiles});
         }
@@ -35,11 +34,13 @@ export class TileRenderer {
         this.desired=desired;
         for(const [k,c] of this.pending) if(!desired.has(k)) c.abort();
         for(const {r,tiles} of visible) {
-            // An unavailable replacement shows grid, not misleading old imagery.
-            ctx.fillStyle="#183a4a";ctx.fillRect(r.x/unit,r.z/unit,r.width/unit,r.height/unit);
             for(const t of tiles) {
                 const k=id(r,t),bitmap=this.cache.get(k);
-                if(!bitmap||!desired.has(k))continue;
+                if(!bitmap||!desired.has(k)){
+                    // A failed request is distinct from a transparent pixel.
+                    if(this.failure.has(k))ctx.clearRect(t.x/unit,t.z/unit,t.width/unit,t.height/unit);
+                    continue;
+                }
                 this.cache.delete(k);this.cache.set(k,bitmap);
                 ctx.drawImage(bitmap,t.x/unit,t.z/unit,t.width/unit,t.height/unit);
             }
