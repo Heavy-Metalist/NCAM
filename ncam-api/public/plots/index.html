@@ -52,6 +52,9 @@
         </div>
         <div class="card">
           <h2>Map layers</h2>
+          <label for="terrain-region">Navigate to region</label>
+          <select id="terrain-region"><option value="home">New Constance</option></select>
+          <button id="terrain-manage" hidden>Manage terrain</button>
           <label><i class="zone"></i>Terrain<input id="terrain" type="checkbox" disabled></label>
           <label><i class="grid"></i>Chunk grid<input id="grid" type="checkbox" checked></label>
           <label>Properties<input id="properties" type="checkbox" checked></label>
@@ -60,7 +63,7 @@
           <label>Property labels<input id="labels" type="checkbox" checked></label>
           <label>Draft selection<input id="selection" type="checkbox" checked></label>
         </div>
-        <p>Map coverage does not indicate ownership. Unsaved drafts stay in this tab.</p>
+        <p>Terrain coverage does not authorize editing. Owner-approved working regions control property creation.</p>
       </aside>
     </div>
     <div id="menu" role="menu" aria-label="Map tools" hidden></div>
@@ -114,6 +117,32 @@
         <button id="older" hidden>Load older</button>
         <button id="done">Close</button>
       </div>
+    </dialog>
+    <dialog id="terrain-manager" aria-labelledby="terrain-heading">
+      <h2 id="terrain-heading">Private terrain management</h2>
+      <p id="terrain-storage"></p>
+      <label for="terrain-file">Select a Xaero PNG or single-PNG ZIP</label>
+      <input id="terrain-file" type="file" accept=".png,.zip">
+      <div id="terrain-demo" hidden>
+        <label for="terrain-synthetic-kind">Synthetic preview region</label>
+        <select id="terrain-synthetic-kind"><option value="home">New Constance (51 × 51 chunks)</option>
+          <option value="replace">Overlapping replacement</option><option value="expand">Expanded region (100 × 100 chunks)</option><option value="distant">Distant negative-coordinate region</option></select>
+        <button id="terrain-synthetic" type="button">Generate synthetic map</button>
+      </div>
+      <canvas id="terrain-preview" hidden aria-label="Local terrain preview"></canvas>
+      <div class="modes terrain-inputs"><label>Northwest X<input id="terrain-x" type="number" step="1"></label>
+        <label>Northwest Z<input id="terrain-z" type="number" step="1"></label></div>
+      <p id="terrain-coverage"></p>
+      <button id="terrain-upload" class="primary" disabled>Confirm &amp; stage tiles</button>
+      <p id="terrain-status" role="status" aria-live="polite"></p>
+      <h2>Staged imports</h2><ul id="terrain-stages"></ul>
+      <h2>Version history</h2><ul id="terrain-versions"></ul>
+      <h2>Expand editable working region</h2>
+      <p>Separate authorization. Coordinates and dimensions must be multiples of 16 blocks. Existing regions cannot be removed here.</p>
+      <div class="modes terrain-inputs"><label>NW X<input type="number" id="working-x" step="16"></label><label>NW Z<input type="number" id="working-z" step="16"></label></div>
+      <div class="modes terrain-inputs"><label>Width (blocks)<input type="number" id="working-width" min="16" step="16"></label><label>Height (blocks)<input type="number" id="working-height" min="16" step="16"></label></div>
+      <button id="terrain-region-add">Authorize region</button>
+      <button id="terrain-close">Close</button>
     </dialog>
   </main>
 </body>

@@ -27,6 +27,7 @@ run_worker_first = true
 
 [vars]
 NCAM_ACCESS_MODE = "closed"
+NCPE_TERRAIN_ENABLED = "false"
 HERALD_INGEST_ENABLED = "false"
 HERALD_READ_ENABLED = "false"
 HERALD_SCHEDULER_ENABLED = "false"
@@ -43,3 +44,8 @@ binding = "DB"
 database_name = "ncam-db"
 # Before any future deployment, specify the existing EU database_id locally.
 migrations_dir = "migrations"
+
+# Future private R2 binding; do not create or enable it during review.
+# [[r2_buckets]]
+# binding = "TERRAIN"
+# bucket_name = "<private-bucket>"

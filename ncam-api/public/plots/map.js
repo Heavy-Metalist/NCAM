@@ -1,5 +1,8 @@
 import {workspace} from "/workspace.js";
-import {terrain as area} from "./terrain.js";
+import {terrain as home} from "./terrain.js";
+import {WORLD_LIMIT} from "./terrain-layout.js";
+import {TileRenderer} from "./terrain-render.js";
+import {setupTerrainManager} from "./terrain-import.js";
 import {classification,kinds,validPropertyName,generatedResidence,validResident} from "./land.js";
 import {labels} from "./labels.js";
 import {stroke,fit,inside,chunk,locate,outline,size,zoom} from "./geometry.js";
@@ -7,8 +10,10 @@ import {stroke,fit,inside,chunk,locate,outline,size,zoom} from "./geometry.js";
 const $ = selector => document.querySelector(selector);
 const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
-const terrain = new Image();
-let loaded = false, autoFit = true;
+let area=home,working=[home],regions=[], autoFit=true;
+const renderer=new TileRenderer(redraw);
+const editable=point=>working.some(r=>inside(r,point));
+const navigable=point=>inside(area,point)||editable(point)||!!occupancy.get(chunk(point).join())||regions.some(r=>inside(r,point));
 let selected = null, editor = false, editing = null, inspected = null, brush = null;
 let records = [], occupancy = new Map(), busy = false;
 const past = [], future = [];
@@ -34,18 +39,28 @@ new ResizeObserver(() => {
     if (autoFit) centre();
     redraw();
 }).observe(canvas);
-terrain.onload = () => {
-    if (terrain.naturalWidth !== area.width || terrain.naturalHeight !== area.height) {
-        $("#error").textContent = "Terrain dimensions do not match the map.";
-        return;
+async function refreshTerrain() {
+    const data=await request("/api/ncpa/terrain");
+    working=data.working;regions=data.regions;renderer.reset(regions);
+    const select=$("#terrain-region"),previous=select.value;
+    select.replaceChildren(new Option("New Constance","home"));
+    const choices=[...regions,...working.filter(r=>r.id!=="new-constance")];
+    const seen=new Set([ [home.x,home.z,home.width,home.height].join() ]);
+    for(const r of choices){
+        const geometry=[r.x,r.z,r.width,r.height].join();if(seen.has(geometry))continue;seen.add(geometry);
+        select.add(new Option(`X ${r.x}, Z ${r.z} · ${r.width} × ${r.height}`,r.id));
     }
-    loaded = true;
-    $("#terrain").disabled = false;
-    $("#terrain").checked = true;
+    if([...select.options].some(o=>o.value===previous))select.value=previous;
+    else if(previous!=="home"){select.value="home";area=home;centre();}
+    $("#terrain").disabled=!regions.length;$("#terrain").checked=!!regions.length;
     redraw();
+}
+$("#terrain-region").onchange=()=>{
+    if(drag||busy)return;
+    const value=$("#terrain-region").value;
+    area=value==="home"?home:[...regions,...working].find(r=>r.id===value)||home;
+    reset();centre();
 };
-terrain.onerror = () => { $("#error").textContent = "No terrain loaded. Grid only."; };
-terrain.src = "terrain.png";
 
 function draw() {
     frame = null;
@@ -59,22 +74,21 @@ function draw() {
     ctx.save();
     ctx.translate(left,top);
     ctx.scale(step,step);
-    const x0 = area.x/size, z0 = area.z/size;
-    const x1 = x0+area.width/size, z1 = z0+area.height/size;
-    if (loaded && $("#terrain").checked) {
-        ctx.drawImage(terrain,x0,z0,x1-x0,z1-z0);
-    }
+    const x0=Math.floor(-left/step),z0=Math.floor(-top/step);
+    const x1=Math.ceil((width-left)/step),z1=Math.ceil((height-top)/step);
+    if ($("#terrain").checked) renderer.draw(ctx,view,width,height,size);
+    else renderer.pause();
     if ($("#properties").checked) {
         for (const property of records) {
             const color = classification(property)[1];
             ctx.fillStyle = color;
             ctx.globalAlpha = $("#opacity").valueAsNumber/100;
-            for (const [x,z] of property.chunks) ctx.fillRect(x,z,1,1);
+            for (const [x,z] of property.chunks) if(x>=x0&&x<x1&&z>=z0&&z<z1)ctx.fillRect(x,z,1,1);
             ctx.globalAlpha = 1;
             border(property.edges,color,step);
         }
     }
-    if ($("#grid").checked) {
+    if ($("#grid").checked && step>=3) {
         ctx.beginPath();
         for (let x=x0;x<=x1;x++) { ctx.moveTo(x,z0); ctx.lineTo(x,z1); }
         for (let z=z0;z<=z1;z++) { ctx.moveTo(x0,z); ctx.lineTo(x1,z); }
@@ -96,7 +110,7 @@ function draw() {
     }
     ctx.lineWidth = 2/step;
     ctx.strokeStyle = "#fff";
-    if (inside(area,cursor)) ctx.strokeRect(...chunk(cursor),1,1);
+    if (cursor && navigable(cursor)) ctx.strokeRect(...chunk(cursor),1,1);
     ctx.restore();
     if ($("#labels").checked) labels(ctx,records,left,top,step,width,height,inspected);
     ctx.strokeStyle = "#fff";
@@ -110,8 +124,8 @@ function draw() {
 }
 
 function pointer(x,y) {
-    view.x = Math.min(area.x+area.width-0.5,Math.max(area.x+0.5,view.x));
-    view.z = Math.min(area.z+area.height-0.5,Math.max(area.z+0.5,view.z));
+    view.x = Math.min(WORLD_LIMIT-0.5,Math.max(-WORLD_LIMIT+0.5,view.x));
+    view.z = Math.min(WORLD_LIMIT-0.5,Math.max(-WORLD_LIMIT+0.5,view.z));
     cursor = locate(view,x,y);
     $("#block").textContent = "X "+Math.floor(cursor.x)+"   Z "+Math.floor(cursor.z);
     $("#chunk").textContent = "Chunk "+chunk(cursor).join(", ");
@@ -380,14 +394,14 @@ function historyStep(source,target) {
     sync();
 }
 function paint(from,to,erase) {
-    for (const key of stroke(from,to,area)) {
+    for (const key of new Set(working.flatMap(r=>[...stroke(from,to,r)]))) {
         if (erase) cells.delete(key);
-        else if (!occupancy.has(key) || occupancy.get(key)===editing) cells.add(key);
+        else if (cells.size<4096 && (!occupancy.has(key) || occupancy.get(key)===editing)) cells.add(key);
     }
     redraw();
 }
 function single(point) {
-    if (!inside(area,point)) return;
+    if (!navigable(point)) return;
     const key = chunk(point).join();
     if (!drafting) return inspect(key);
     const previous = new Set(cells);
@@ -555,7 +569,7 @@ function closeMenu() {
     returnTo.focus({preventScroll:true});
 }
 function tools(point,x,y,trigger) {
-    if (busy || !inside(area,point)) return;
+    if (busy || !navigable(point)) return;
     const key = chunk(point).join(), property = occupancy.get(key);
     returnTo = trigger;
     menu.replaceChildren();
@@ -584,7 +598,7 @@ function tools(point,x,y,trigger) {
         item("Ownership history",()=>{ inspect(key); openDirectory(false); });
         if (editor && !property.reclamation_required && !property.residents.length) item("Delete property",()=>form(property,"delete"));
     } else {
-        if (editor) {
+        if (editor && editable(point)) {
             item("Create property",()=>{begin(null,[key]); form();});
             item("Start selection",()=>begin(null,[key]));
         }
@@ -610,7 +624,7 @@ document.addEventListener("pointerdown",event=>{
 });
 window.addEventListener("resize",closeMenu);
 document.addEventListener("keydown",event=>{
-    if (dialog.open || directory.open) return;
+    if (dialog.open || directory.open || $("#terrain-manager").open) return;
     if (event.key==="Escape") {
         if (!menu.hidden) closeMenu();
         else if (drafting) { drag=null; reset(); }
@@ -676,7 +690,7 @@ canvas.onpointerup = event => {
     else if (!gesture.moved) {
         if (gesture.right) tools(cursor,event.clientX,event.clientY,canvas);
         else if (brush) single(cursor);
-        else if (inside(area,cursor)) {
+        else if (navigable(cursor)) {
             if (drafting) {
                 const p = occupancy.get(chunk(cursor).join());
                 $("#help").textContent = p ? p.name+" · "+classification(p)[0]+" · "+summary(p.chunks.length) : "Unclassified / wilderness";
@@ -719,7 +733,7 @@ $("#tools").onclick = event => {
 };
 $("#plus").onclick = () => magnify(1.25);
 $("#minus").onclick = () => magnify(0.8);
-$("#home").onclick = centre;
+$("#home").onclick = ()=>{area=home;$("#terrain-region").value="home";centre();};
 $("#clear").onclick = clear;
 $("#inspect").onclick = $("#cancel").onclick = reset;
 $("#draft").onclick = () => begin();
@@ -743,6 +757,8 @@ async function initialize() {
     csrf = session.csrf;
     $("#role").textContent = grant.level;
     await refresh();
+    await refreshTerrain();
+    if(session.owner){$("#terrain-manage").hidden=false;setupTerrainManager(csrf,refreshTerrain);}
     editor = grant.level==="Editor";
     $("#draft").hidden = !editor;
     sync();

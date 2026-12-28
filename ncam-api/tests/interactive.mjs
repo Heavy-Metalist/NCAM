@@ -127,8 +127,45 @@ try {
         if (name==="Owner" || name==="CopperFox") {
             await click("#rail a[href*=plots]");
             await wait("document.querySelector('#draft')?.hidden===false");
+            if (name!=="Owner") assert.ok(await evaluate("document.querySelector('#terrain-manage').hidden"));
             if (name==="Owner") {
                 await createResidence();
+                // Actual Owner upload UI against authenticated loopback R2/D1.
+                // Auto-confirm only in this synthetic browser fixture.
+                await evaluate("window.confirm=()=>true");
+                await click("#terrain-manage");
+                await wait("document.querySelector('#terrain-storage').textContent.includes('enabled')");
+                for(const choice of ["home","replace","expand","distant"]){
+                    await evaluate("document.querySelector('#terrain-synthetic-kind').value="+JSON.stringify(choice));
+                    await click("#terrain-synthetic");
+                    await wait("!document.querySelector('#terrain-upload').disabled");
+                    await click("#terrain-upload");
+                    // Larger regional pyramids may take more than the usual 5 seconds on CI.
+                    let ready=false;
+                    for(let i=0;i<600;i++){
+                        if(await evaluate("!!document.querySelector('#terrain-stages button:not([disabled])') && document.querySelector('#terrain-stages button:not([disabled])').textContent==='Activate'")){ready=true;break;}
+                        if(await evaluate("document.querySelector('#terrain-status').textContent.includes('rejected')"))break;
+                        await delay(50);
+                    }
+                    assert.ok(ready, "Synthetic terrain stage did not complete");
+                    await click("#terrain-stages button");
+                    await wait("document.querySelector('#terrain-status').textContent==='Active terrain updated.'");
+                }
+                await click("#terrain-close");
+                await evaluate("(()=>{const select=document.querySelector('#terrain-region');select.selectedIndex=select.options.length-1;select.dispatchEvent(new Event('change'));})()");
+                await wait("document.querySelector('#block').textContent.includes('Z -')");
+                await click("#home");
+                await wait("document.querySelector('#block').textContent==='X -2216   Z 14456'");
+                await click("#terrain-manage");
+                await wait("document.querySelector('#terrain-versions button')?.offsetWidth>0");
+                await evaluate("Array.from(document.querySelectorAll('#terrain-versions li')).find(x=>x.textContent.startsWith('Grid only')).querySelector('button').click()");
+                await wait("document.querySelector('#terrain-status').textContent==='Active terrain updated.' && document.querySelector('#terrain').disabled");
+                await click("#terrain-close");
+                await click("#home");
+                await click("canvas");
+                await wait("document.querySelector('#result').textContent.includes('Residence #1') && document.querySelector('#assigned').textContent==='Test_Oak, Test_River'");
+                console.log("PASS preview synthetic stage/activate, overlap, expansion, distant navigation, rollback, parcel preserved");
+
                 // Reopen on another free chunk and isolate an input without a change event.
                 await click("#draft");
                 await evaluate("document.querySelector('canvas').focus()");
@@ -213,9 +250,9 @@ try {
     await click("canvas");
     await wait("document.querySelector('#result').textContent.includes('Residence #1')");
     await click("#tools");
-    assert.ok(await evaluate("document.querySelector('#draft').hidden && document.querySelector('#menu').innerText.includes('Property details') && !document.querySelector('#menu').innerText.includes('Manage residents')"));
+    assert.ok(await evaluate("document.querySelector('#draft').hidden && document.querySelector('#terrain-manage').hidden && document.querySelector('#menu').innerText.includes('Property details') && !document.querySelector('#menu').innerText.includes('Manage residents')"));
     console.log("PASS preview NCPA Viewer read only");
 } finally {
     close();
-    child.kill();
+    if(child.exitCode===null&&child.signalCode===null){const exited=once(child,"exit");child.kill();await exited;}
 }

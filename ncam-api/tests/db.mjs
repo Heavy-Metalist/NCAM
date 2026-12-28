@@ -5,9 +5,10 @@ crypto.subtle.timingSafeEqual ??= timingSafeEqual;
 import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
 
-export function database() {
-    const sql = new DatabaseSync(":memory:");
+export function database(filename=":memory:") {
+    const sql = new DatabaseSync(filename);
     sql.exec("PRAGMA foreign_keys = ON");
+    if (!sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ncpa_terrain_state'").get()) {
     sql.exec(readFileSync(new URL("../migrations/0001_identity.sql",import.meta.url),"utf8"));
     sql.exec(readFileSync(new URL("../migrations/0002_properties.sql",import.meta.url),"utf8"));
     sql.exec(readFileSync(new URL("../migrations/0003_private_reclamation.sql",import.meta.url),"utf8"));
@@ -16,6 +17,8 @@ export function database() {
     sql.exec(readFileSync(new URL("../migrations/0006_residence_sequence.sql",import.meta.url),"utf8"));
     sql.exec(readFileSync(new URL("../migrations/0007_herald.sql",import.meta.url),"utf8"));
     sql.exec(readFileSync(new URL("../migrations/0008_herald_collectors.sql",import.meta.url),"utf8"));
+    sql.exec(readFileSync(new URL("../migrations/0009_terrain.sql",import.meta.url),"utf8"));
+    }
     return {
         sql,
         prepare(query) {

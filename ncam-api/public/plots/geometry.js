@@ -47,7 +47,9 @@ export function stroke(from,to,area) {
     for (const [axis,length] of [["x",area.width],["z",area.height]]) {
         const delta = to[axis]-from[axis];
         if (!delta) continue;
-        for (let line=area[axis];line<=area[axis]+length;line+=size) {
+        const low=Math.max(area[axis],Math.min(from[axis],to[axis]));
+        const high=Math.min(area[axis]+length,Math.max(from[axis],to[axis]));
+        for (let line=Math.ceil(low/size)*size;line<=high;line+=size) {
             const t = (line-from[axis])/delta;
             if (t>0 && t<1) cuts.add(t);
         }

@@ -98,3 +98,14 @@ dialog small { display:block }
 #initial-residents { max-height:30dvh; overflow:auto }
 #household .entry, #household small { margin-bottom:8px }
 #household small { margin-top:6px }
+
+#terrain-manager { width:min(580px,94vw); max-height:90dvh; overflow:auto }
+#terrain-manager h2:not(:first-child) { margin-top:20px }
+#terrain-manager ul { list-style:none; padding:0; max-height:200px; overflow:auto }
+#terrain-manager li { padding:8px 0; border-top:1px solid var(--line); font-size:13px }
+#terrain-manager li button { margin:4px 4px 0 }
+#terrain-manager #terrain-preview { position:static; display:block; width:auto; height:auto; max-width:100%; margin:8px auto; image-rendering:pixelated; cursor:default; }
+#terrain-manager .terrain-inputs label { flex:1; display:block; min-width:0 }
+#terrain-manager .terrain-inputs input { width:100% }
+#terrain-manager #terrain-close,#terrain-manage,#terrain-region-add { width:100%; margin-top:8px }
+#terrain-status { color:var(--gold); min-height:2em }

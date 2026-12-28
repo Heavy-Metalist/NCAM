@@ -335,3 +335,9 @@ callback registration, cookie and CSRF tests together. Reauthenticate on
 the new host and retire the old callback after the transition. A Pages link
 can navigate to NCAM at the top level without sharing any credentials.
 See [Herald collectors and rollout](HERALD.md) for migration 0008, the retired legacy receiver, staging, owner credential management and disabled-by-default synchronization.
+
+### NCPE private terrain (Step 35.4)
+
+See [TERRAIN.md](TERRAIN.md). The optional R2 terrain binding and feature gate
+are disabled in the review configuration. Migration 0009 is additive and
+preserves the original editable working region and all absolute properties.

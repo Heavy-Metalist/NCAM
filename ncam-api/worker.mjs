@@ -1,3 +1,4 @@
+import {terrainPath,terrainAdminPath,tilePath,terrainManifest,terrainAdmin,terrainTile} from "./terrain.mjs";
 import {dashboard} from "./herald.mjs";
 import {adminPath,collectorPath,readPath,syncPath,collect,latest,synchronize,collectorAdmin} from "./collectors.mjs";
 import {archive,history,properties,propertyPath,propertyLimit} from "./properties.mjs";
@@ -15,7 +16,7 @@ const callbackPath = "/auth/discord/callback";
 const gate = "/auth/owner/gate";
 const signIn = "/auth/discord/start";
 const files = ["/nctc-logo.webp","/workspace.js","/workspace.css","/","/app.js","/style.css","/matrix.svg","/privacy","/privacy.js"];
-const plotFiles = new Set(["/ncpe-logo.png","/plots/land.js","/plots/labels.js","/plots/","/plots/map.css","/plots/map.js","/plots/geometry.js","/plots/terrain.js","/plots/terrain.png"]);
+const plotFiles = new Set(["/ncpe-logo.png","/plots/land.js","/plots/labels.js","/plots/","/plots/map.css","/plots/map.js","/plots/geometry.js","/plots/terrain.js","/plots/terrain.png","/plots/terrain-layout.js","/plots/terrain-format.js","/plots/terrain-render.js","/plots/terrain-import.js"]);
 const contact = "/api/privacy/contact";
 const mutations = [gate,signIn,"/api/register","/api/logout","/api/delete"];
 const actions = ["approve","reject","revoke","delete","permission"];
@@ -64,6 +65,26 @@ async function route(request, env, url, access) {
         check(!url.search && access.mode!=="closed" && env.DB,403);
         return path===collectorPath ? collect(request,env) :
             path===readPath ? latest(request,env) : synchronize(request,env);
+    }
+    const tile=tilePath(path);
+    const terrainRoute=path===terrainPath||path===terrainAdminPath||!!tile;
+    if (terrainRoute) {
+        check(!url.search && (request.method==="GET" || (request.method==="POST" && path!==terrainPath)),405);
+        check(access.mode!=="closed" && env.DB && snowflake(env.DISCORD_CLIENT_ID) &&
+            typeof env.DISCORD_CLIENT_SECRET==="string" && env.DISCORD_CLIENT_SECRET.trim(),503);
+        if(request.method==="POST") sameOriginPost(request);
+        const identity=await identityContext(env.IDENTITY_HMAC_SECRET,env.OWNER_DISCORD_ID);
+        const time=now();
+        await limit(env.DB,request,tile?"terrain-tile":"terrain-meta",tile?1200:240,tile?360:90,time);
+        await expiredLimits(env.DB,time).run();
+        const session=await authenticate(request,env.DB,identity,access,false,request.method==="POST"||!tile);
+        const user=await account(env.DB,session);
+        const module=modules.find(m=>m.id==="ncpa");
+        check(authorize(user,module,"ncpa","Viewer"),403);
+        if(path===terrainAdminPath||request.method==="POST") check(session.owner,403);
+        if(tile) return terrainTile(env,session,request,tile);
+        if(path===terrainAdminPath) return terrainAdmin(env,session,request);
+        return terrainManifest(env);
     }
     const collectors = path===adminPath;
     const herald = path==="/api/admin/herald";
@@ -167,7 +188,7 @@ export default {
         // The signed-out shell needs the testing label on a 401 as well.
         if (url.origin === origin && url.pathname === "/api/session" && request.method === "GET")
             response.headers.set("X-NCAM-Access-Mode",access.mode);
-        if ([contact,collectorPath,readPath,syncPath].includes(url.pathname) && response.status === 429)
+        if (([contact,collectorPath,readPath,syncPath,terrainPath,terrainAdminPath].includes(url.pathname)||tilePath(url.pathname)) && response.status === 429)
             response.headers.set("Retry-After","60");
         response.headers.set("Cache-Control","no-store");
         response.headers.set("Referrer-Policy","no-referrer");
