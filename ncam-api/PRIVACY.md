@@ -31,6 +31,13 @@ remain unresolved.
 
 ## Temporary authentication data
 
+D1 records the Worker version, duration and expiry of the current supervised
+owner window. It contains no identity or gate secret. Sessions and challenges
+are capped to the remaining window. Verified closure clears the window and
+transient records. Physical cleanup can lag after disconnection. The private
+operator journal can include aggregate session presence and map changes.
+Review its retention separately from provider backups.
+
 During owner-only testing, the Worker checks a testing secret transiently
 in a same-origin POST. It stores only the random ticket’s digest, scope and
 five-minute deadline in the existing state records. The secret is held only

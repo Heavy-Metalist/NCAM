@@ -62,7 +62,7 @@ valid again. Follow the [transition runbook](OPERATIONS.md#access-mode-transitio
 
 ## Private owner test
 
-In `owner_only`, a missing or invalid testing binding closes access. The
+In `owner_only`, a missing or invalid testing binding or expired or absent D1 window closes access. See the [operator quick start](OPERATOR.md). The
 masked field sends the secret only in the same-origin JSON body of
 `POST /auth/owner/gate`. The Worker compares fixed-length values with
 Workers Web Crypto timingSafeEqual. It issues a random Secure, HttpOnly,

@@ -158,6 +158,7 @@ try {
         env.NCAM_ACCESS_MODE = "owner_only";
         env.NCAM_VERSION = {id:crypto.randomUUID()};
         env.DB.sql.prepare("UPDATE maintenance SET release=?").run(env.NCAM_VERSION.id);
+        env.DB.sql.prepare("INSERT INTO owner_window VALUES(1,?,600,unixepoch()+600)").run(env.NCAM_VERSION.id);
         await evaluate("document.querySelector('.back').click()");
         await waitFor("document.querySelector('#login')?.disabled === false && document.querySelector('.privacy-link').offsetWidth > 0");
         await checkLogo(72);

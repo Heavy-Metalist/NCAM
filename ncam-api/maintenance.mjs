@@ -21,9 +21,10 @@ export async function status(env,session,body){
             deadline=CASE WHEN ?=1 THEN unixepoch()+300 ELSE NULL END,revision=revision+1
             WHERE singleton=1 AND job='' AND revision=? AND release=?
             AND EXISTS(SELECT 1 FROM maintenance_status WHERE phase=?)
+            AND (?=0 OR EXISTS(SELECT 1 FROM owner_access WHERE version=release))
             AND EXISTS(SELECT 1 FROM sessions WHERE digest=? AND idle>unixepoch() AND expires>unixepoch())`)
             .bind(schedule?"scheduled":"normal",Number(schedule),revision,env.NCAM_VERSION.id,
-                schedule?"normal":"scheduled",session.key).run();
+                schedule?"normal":"scheduled",Number(env.NCAM_ACCESS_MODE==="owner_only"),session.key).run();
         check(result.meta.changes===1,409);
     }
     const s=await state(env);
@@ -41,7 +42,10 @@ export async function writable(env){
     check(["normal","scheduled"].includes(s.phase)&&s.release===env.NCAM_VERSION?.id,503);
     const native=new WeakMap();
     async function batch(statements){
-        const ticket=db.prepare("INSERT INTO maintenance_ticket(release,epoch) VALUES(?,?)").bind(s.release,s.epoch);
+        const ticket=env.NCAM_ACCESS_MODE==="owner_only"
+            ? db.prepare("INSERT INTO maintenance_ticket(release,epoch) VALUES((SELECT version FROM owner_access WHERE version=?),?)")
+                .bind(s.release,s.epoch)
+            : db.prepare("INSERT INTO maintenance_ticket(release,epoch) VALUES(?,?)").bind(s.release,s.epoch);
         const [, ...results]=await db.batch([ticket,...statements.map(stmt=>native.get(stmt))]);
         return results;
     }

@@ -63,6 +63,12 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
+      - name: Windows policy operator and offline D1 transitions
+        shell: pwsh
+        run: |
+          ./ncam-api/policy.ps1 --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s tests -p test_policy.py -v
       - name: Extract a clean archive and exercise the Windows preview in Chrome
         shell: pwsh
         run: |

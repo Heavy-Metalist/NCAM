@@ -501,6 +501,7 @@ function release(mode) {
     env.NCAM_VERSION = {id:crypto.randomUUID()};
     sql.prepare("UPDATE maintenance SET release=?").run(env.NCAM_VERSION.id);
     env.NCAM_ACCESS_MODE = mode;
+    if(mode==="owner_only") sql.prepare("INSERT OR REPLACE INTO owner_window VALUES(1,?,600,unixepoch()+600)").run(env.NCAM_VERSION.id);
 }
 
 test("missing, ambiguous, conflicting and legacy configuration can only close access",async () => {
@@ -650,6 +651,7 @@ test("OAuth attempts cannot cross a version or mode boundary in either direction
         assert.equal(cookie(await call(f.path,f)),undefined);
     }
     const f = await begin();
+    sql.prepare("INSERT OR REPLACE INTO owner_window VALUES(1,?,600,unixepoch()+600)").run(env.NCAM_VERSION.id);
     env.NCAM_ACCESS_MODE = "owner_only"; // even a reused version ID cannot cross modes
     assert.equal(cookie(await call(f.path,f)),undefined);
     assert.equal(requests.length,0);
@@ -1432,4 +1434,21 @@ test("owner warning, cancellation, deadline fence and stale operations across re
     await assert.rejects(writable(env));
     sql.exec("DELETE FROM maintenance");
     await assert.rejects(writable(env));
+});
+
+test("owner window expires remotely, including existing sessions, callbacks and delayed writes",async()=>{
+    release("owner_only");
+    const admin=await login(owner);
+    const pending=await begin();
+    const stale=await writable(env);
+    const end=sql.prepare("SELECT expires FROM owner_window").get().expires;
+    for(const table of ["sessions","states"])
+        assert.ok(sql.prepare("SELECT max(expires) AS t FROM "+table).get().t<=end);
+    sql.exec("UPDATE owner_window SET expires=unixepoch()");
+    assert.equal((await call(me,admin)).status,503);
+    assert.equal((await call(gate,{}, {secret:env.OWNER_TEST_SECRET})).status,403);
+    assert.equal(cookie(await call(pending.path,pending)),undefined);
+    await assert.rejects(stale.DB.prepare("UPDATE herald SET enabled=1").run(),/maintenance/);
+    sql.exec("DELETE FROM owner_window");
+    assert.equal((await call(me,admin)).headers.get("X-NCAM-Access-Mode"),"closed");
 });

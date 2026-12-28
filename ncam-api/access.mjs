@@ -4,7 +4,7 @@ import {configured} from "./gate.mjs";
 // Never re-activate a retired version. Publish a fresh version for rollback.
 const versionId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
-export function accessPolicy(env) {
+export async function accessPolicy(env) {
     const mode = env.NCAM_ACCESS_MODE;
     const id = env.NCAM_VERSION?.id;
     // Even legacy "true" is a veto. keep_vars may retain dashboard variables.
@@ -12,6 +12,13 @@ export function accessPolicy(env) {
         || (mode === "owner_only" && !configured(env))
         || typeof id !== "string" || !versionId.test(id)) {
         return {mode:"closed", scope:null};
+    }
+    if (mode==="owner_only") {
+        try {
+            if (env.NCAM_RECOVERY_LOCK!==undefined || !await env.DB.prepare(
+                "SELECT 1 FROM owner_access WHERE version=?").bind(id).first())
+                return {mode:"closed",scope:null};
+        } catch { return {mode:"closed",scope:null}; }
     }
     return {mode, scope:mode + ":" + id};
 }

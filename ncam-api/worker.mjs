@@ -4,7 +4,7 @@ import {dashboard} from "./herald.mjs";
 import {adminPath,collectorPath,readPath,syncPath,collect,latest,synchronize,collectorAdmin} from "./collectors.mjs";
 import {archive,history,properties,propertyPath,propertyLimit} from "./properties.mjs";
 import {marketPath,marketResponse} from "./market.mjs";
-import {unlock, spend, gateCookie} from "./gate.mjs";
+import {configured, unlock, spend, gateCookie} from "./gate.mjs";
 import {cookie} from "./security.mjs";
 import {accessPolicy} from "./access.mjs";
 import {modules} from "../ncam/modules.mjs";
@@ -54,7 +54,10 @@ async function route(request, env, url, access) {
     const path = url.pathname;
     check(url.origin === origin, 404);
     check(request.url.length <= 2048, 414);
-    if (path === "/health" && request.method === "GET") return Response.json({ok:true},{headers:{"X-NCAM-Version":env.NCAM_VERSION?.id||"unknown"}});
+    if (path === "/health" && request.method === "GET") return Response.json({ok:true},{headers:{
+        "X-NCAM-Version":env.NCAM_VERSION?.id||"unknown",
+        "X-NCAM-Policy":env.NCAM_ACCESS_MODE==="owner_only" && !configured(env)?"unavailable":"1"
+    }});
     if (files.includes(path) && request.method === "GET") return env.ASSETS.fetch(request);
     if (files.includes(path)) check(false,404);
     if (path === contact) {
@@ -185,7 +188,7 @@ async function route(request, env, url, access) {
 export default {
     async fetch(request, env) {
         const url = new URL(request.url);
-        const access = accessPolicy(env);
+        const access = await accessPolicy(env);
         let result;
         try {
             result = await route(request,env,url,access);

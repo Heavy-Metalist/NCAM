@@ -276,6 +276,7 @@ try {
             console.log("PASS preview NCPA saved property",name);
             if (name==="Owner") {
                 await click("#identity");
+                await wait("document.querySelector('#maintenance button')?.disabled===false");
                 await click("#herald summary");
                 await wait("!document.querySelector('#sync-toggle').disabled && !document.querySelector('#collector-register').disabled");
                 await click("#collector-name");
