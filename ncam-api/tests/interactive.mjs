@@ -159,7 +159,15 @@ try {
             if (name==="Owner") {
                 await click("#identity");
                 await click("#herald summary");
-                await wait("!document.querySelector('#sync-toggle').disabled");
+                await wait("!document.querySelector('#sync-toggle').disabled && !document.querySelector('#collector-register').disabled");
+                await click("#collector-name");
+                await command("Input.insertText",{text:"Browser fixture"});
+                await click("#collector-register");
+                await wait("document.querySelector('#collector-credential').open");
+                assert.ok(await evaluate("/^hc1\\.[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{43}$/.test(document.querySelector('#collector-secret').value)"));
+                await click("#collector-close");
+                await wait("!document.querySelector('#collector-credential').open && document.querySelector('#collector-secret').value===''");
+                assert.ok(await evaluate("document.querySelector('#collector-list').textContent.includes('Browser fixture')"));
                 await click("#sync-toggle");
                 await wait("document.querySelector('#sync-toggle').textContent.startsWith('Disable')");
                 await click("[data-demo=all]");
@@ -173,6 +181,21 @@ try {
                 await click("#sync-reject");
                 await wait("document.querySelector('#sync-reject').hidden");
                 console.log("PASS owner Herald baseline, absence, confirmation and quarantine review");
+                async function scenario(name,expected) {
+                    await wait("!document.querySelector('#herald').inert");
+                    await evaluate("document.querySelector('#demo-result').textContent=''");
+                    await click('[data-demo='+name+']');
+                    await wait("document.querySelector('#demo-result').textContent.includes("+JSON.stringify(expected)+") && !document.querySelector('#herald').inert");
+                }
+                await scenario("stage-b","staged");
+                await scenario("duplicate","duplicate");
+                await scenario("conflict","409");
+                await scenario("older","409");
+                await scenario("concurrent","201");
+                await scenario("revoked","401");
+                await scenario("sync","accepted");
+                await scenario("repeat","already_processed");
+                console.log("PASS collector management, multiple staged captures and slot idempotency");
             } else {
                 await wait("document.querySelector('#assigned').textContent==='Test_Oak'");
             }

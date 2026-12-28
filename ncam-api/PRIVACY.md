@@ -111,12 +111,20 @@ Plot Editor stores Minecraft resident names independently of platform accounts. 
 ### Optional Herald reconciliation
 
 Guild membership includes people without NCAM accounts. The restricted receiver stores
-the latest accepted lowercase roster, at most one quarantine candidate, synchronization
-metadata, replay nonces and per-assignment pending absences. Superseded roster lists
-are replaced, not archived. Expired nonces are pruned on authenticated submissions.
-Disabling pauses processing without purging state. The owner can review missing names.
-Authorized NCPE users see assignment changes and durable System / Herald history,
-never the roster. No online status, activity data or tooltips are requested.
+the latest accepted lowercase roster, at most one quarantine candidate, the latest
+staged username/rank roster with aggregate member/online counts and original
+collection time, synchronization metadata, replay nonces and per-assignment
+pending absences. Individual online booleans are validated but discarded; no
+activity history, raw tooltips, influence or other identifiers are transmitted.
+Superseded roster lists and aggregate counts are replaced, not archived.
+Collector labels, credential hashes, status and last collection times are
+owner-only. A distinct read-only private service can retrieve the latest eligible
+username/rank snapshot for the Discord report. Durable capture/slot receipts
+retain minimal identifiers, timestamps, digest and decision for replay protection,
+with a fail-closed capacity cap. Expired nonces are pruned on authenticated
+submissions. Disabling pauses processing without purging state. The owner can
+review missing names. Authorized NCPE users see assignment changes and durable
+System / Herald history, never the roster.
 Before activation assess notice to guild members, lawful basis, automated decisions,
 correction and appeal procedures, retention during pauses, backup retention and
 provider processing. Keep signed requests, usernames and secret material out of logs.

@@ -249,7 +249,7 @@ function setupHerald() {
             const s=current;
             output.replaceChildren();
             line("Synchronization",s.enabled ? "Enabled" : "Disabled");
-            line("Last signed attempt",date(s.attempt*1000));
+            line("Last scheduled processing",date(s.attempt*1000));
             line("Last success",date(s.success*1000));
             const age=Math.floor((Date.now()-s.collected)/60000);
             line("Collection",s.collected ? date(s.collected)+" · "+Math.max(0,age)+" min ago" : "No baseline");
@@ -257,13 +257,13 @@ function setupHerald() {
             line("Pending assignments",s.pending);
             line("Validation failures",s.failures+(s.failure ? " · "+s.failure : ""));
             line("Quarantine",s.review ? date(s.review.time)+" · "+s.review.count+" members" : "None");
-            if (s.review) line(s.review.fresh ? "Missing from candidate" : "Expired · reject only",s.review.missing.join(", "));
+            if (s.review) line(s.review.approvable ? "Missing from candidate" : "Ineligible · reject only",s.review.missing.join(", "));
             line("Recent automatic removals",s.removals.length ? s.removals.map(r=>
                 r.username+" · "+r.property_name+" · "+date(r.occurred*1000)).join("\n") : "None");
             toggle.disabled=false;
             toggle.textContent=s.enabled ? "Disable synchronization" : "Enable synchronization";
             approve.hidden=reject.hidden=!s.review || !s.enabled;
-            approve.disabled=!s.review?.fresh;
+            approve.disabled=!s.review?.approvable;
         } catch (error) {
             output.textContent="Status unavailable or changed. Refresh before deciding.";
             toggle.disabled=approve.hidden=reject.hidden=true;
@@ -273,7 +273,8 @@ function setupHerald() {
             panel.inert=false;
         }
     });
-    panel.ontoggle=()=>{ if (panel.open) update()(); };
+    const collectors=setupCollectors();
+    panel.ontoggle=()=>{ if (panel.open) { update()(); collectors(); } };
     $("#sync-refresh").onclick=update();
     toggle.onclick=()=>update(current.enabled ? "disable" : "enable")();
     approve.onclick=()=>{
@@ -281,4 +282,87 @@ function setupHerald() {
             update("approve")();
     };
     reject.onclick=update("reject");
+}
+
+function setupCollectors() {
+    const list=$("#collector-list"), state=$("#collector-state"), name=$("#collector-name");
+    const dialog=$("#collector-credential"), secret=$("#collector-secret"), copyStatus=$("#collector-copy-status");
+    const register=$("#collector-register"), refresh=$("#collector-refresh");
+    let busy=false;
+    const age=ms=>{
+        if (!ms) return "Never";
+        const mins=Math.max(0,Math.floor((Date.now()-ms)/60000));
+        return new Date(ms).toISOString().slice(0,19).replace("T"," ")+" UTC · "+mins+" min ago";
+    };
+    const close=()=>{ secret.value=""; copyStatus.textContent=""; if (dialog.open) dialog.close(); };
+    $("#collector-close").onclick=close;
+    dialog.onclose=()=>{ secret.value=""; copyStatus.textContent=""; };
+    dialog.oncancel=close;
+    window.addEventListener("pagehide",close);
+    $("#collector-copy").onclick=async()=>{
+        try { await navigator.clipboard.writeText(secret.value); copyStatus.textContent="Copied. Keep it private."; }
+        catch { secret.select(); copyStatus.textContent="Copy the selected credential manually."; }
+    };
+    const update=body=>run(async()=>{
+        if (busy) return;
+        busy=true;
+        close();
+        register.disabled=refresh.disabled=true;
+        list.inert=true;
+        try {
+            const result=await request("/api/admin/herald/collectors",body);
+            state.textContent="Ingestion: "+(result.ingestion_enabled?"Enabled":"Disabled")+
+                " · Scheduler read: "+(result.read_enabled?"Enabled":"Disabled")+
+                " · Scheduled processing: "+(result.scheduler_enabled?"Enabled":"Disabled")+
+                (result.latest ? " · Latest: "+result.latest.collector_name+" · "+age(result.latest.collected)+
+                    (result.latest.eligible?" · Eligible":" · Ineligible") : " · No staged capture");
+            list.replaceChildren();
+            if (!result.collectors.length) list.textContent="No collectors registered.";
+            for (const c of result.collectors) {
+                const card=document.createElement("article");
+                card.className="collector-card";
+                const info=document.createElement("div");
+                const title=document.createElement("strong");
+                title.textContent=c.name+" · "+c.status;
+                const detail=document.createElement("p");
+                detail.textContent="Last successful collection: "+age(c.last_collected);
+                info.append(title,detail);
+                card.append(info);
+                const actions=document.createElement("div");
+                actions.className="actions";
+                if (c.status!=="revoked") for (const action of ["rotate",c.status==="active"?"disable":"enable","revoke"]) {
+                    const control=document.createElement("button");
+                    control.textContent=action[0].toUpperCase()+action.slice(1);
+                    control.onclick=()=>{
+                        if (["rotate","revoke"].includes(action) &&
+                            !confirm(action==="revoke"?"Permanently revoke this collector credential?":"Rotate this credential? The old credential stops working.")) return;
+                        update({action,id:c.id,revision:c.revision})();
+                    };
+                    actions.append(control);
+                }
+                card.append(actions);
+                list.append(card);
+            }
+            if (body?.action==="register") name.value="";
+            if (result.created_credential) {
+                secret.value=result.created_credential.credential;
+                dialog.showModal();
+                secret.select();
+            }
+        } catch (error) {
+            state.textContent="Collector status unavailable. Refresh before deciding.";
+            list.replaceChildren();
+            throw error;
+        } finally {
+            busy=false;
+            register.disabled=refresh.disabled=false;
+            list.inert=false;
+        }
+    });
+    register.onclick=()=>{
+        if (!name.value.trim()) { name.focus(); return; }
+        update({action:"register",name:name.value.trim()})();
+    };
+    refresh.onclick=update();
+    return update();
 }

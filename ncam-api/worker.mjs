@@ -1,4 +1,5 @@
-import {dashboard,receive,servicePath} from "./herald.mjs";
+import {dashboard} from "./herald.mjs";
+import {adminPath,collectorPath,readPath,syncPath,collect,latest,synchronize,collectorAdmin} from "./collectors.mjs";
 import {archive,history,properties,propertyPath,propertyLimit} from "./properties.mjs";
 import {marketPath,marketResponse} from "./market.mjs";
 import {unlock, spend, gateCookie} from "./gate.mjs";
@@ -57,10 +58,14 @@ async function route(request, env, url, access) {
         check(!url.search);
         return privacyContact(request,env);
     }
-    if (path===servicePath) {
-        check(!url.search && access.mode!=="closed",403);
-        return receive(request,env);
+    // The legacy direct-roster API cannot bypass staging or the slot ledger.
+    if (path==="/api/herald/roster") check(false,410);
+    if ([collectorPath,readPath,syncPath].includes(path)) {
+        check(!url.search && access.mode!=="closed" && env.DB,403);
+        return path===collectorPath ? collect(request,env) :
+            path===readPath ? latest(request,env) : synchronize(request,env);
     }
+    const collectors = path===adminPath;
     const herald = path==="/api/admin/herald";
     const callback = path === callbackPath;
     const action = actions.find(a => path === "/api/admin/" + a);
@@ -71,9 +76,9 @@ async function route(request, env, url, access) {
     const plots = plotFiles.has(path);
     const trading = path === "/trading/";
     const moduleRoute = /^\/api\/modules\/([a-z0-9-]+)(\/edit-check)?$/.exec(path);
-    const admin = herald || path === "/api/admin/users" || action;
+    const admin = collectors || herald || path === "/api/admin/users" || action;
     const search = path === "/api/admin/users" && request.method === "POST";
-    const post = (herald && request.method==="POST") || archiveRead || (path === propertyPath && request.method === "POST") || search || mutations.includes(path) || action || moduleRoute?.[2];
+    const post = ((herald || collectors) && request.method==="POST") || archiveRead || (path === propertyPath && request.method === "POST") || search || mutations.includes(path) || action || moduleRoute?.[2];
     check(parcels || post || callback || admin || market || plots || trading || moduleRoute || path === "/api/session",404);
     check(request.method === (post ? "POST" : "GET"),405);
     const versioned = ["/market/app.js","/market/style.css"].includes(path) && /^\?v=\d+$/.test(url.search);
@@ -112,7 +117,8 @@ async function route(request, env, url, access) {
     }
     if (admin) {
         check(session.owner,403);
-        if (herald) return dashboard(env.DB,session,body);
+        if (collectors) return collectorAdmin(env,session,body);
+        if (herald) return dashboard(env,session,body);
         return action ? administer(env.DB,identity.ownerKey,session,action,body)
             : list(env.DB,identity.ownerKey,url.searchParams,body);
     }
@@ -161,7 +167,7 @@ export default {
         // The signed-out shell needs the testing label on a 401 as well.
         if (url.origin === origin && url.pathname === "/api/session" && request.method === "GET")
             response.headers.set("X-NCAM-Access-Mode",access.mode);
-        if (url.pathname === contact && response.status === 429)
+        if ([contact,collectorPath,readPath,syncPath].includes(url.pathname) && response.status === 429)
             response.headers.set("Retry-After","60");
         response.headers.set("Cache-Control","no-store");
         response.headers.set("Referrer-Policy","no-referrer");

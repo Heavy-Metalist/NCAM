@@ -149,3 +149,13 @@ body.member-home #account h1 { margin:0; max-width:none; font-size:clamp(22px,3v
 #sync-state { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:10px; margin-top:12px; font-size:13px }
 #sync-state div { overflow-wrap:anywhere; white-space:pre-line; max-height:10rem; overflow:auto }
 #sync-state strong { display:block; font-size:12px; color:#94a3b8 }
+
+#collectors { border-top:1px solid #344151; margin-top:14px; padding-top:10px }
+#collector-state,#collector-list p { color:#b5c3d4; font-size:13px; overflow-wrap:anywhere }
+.collector-register { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px }
+.collector-register input { flex:1 1 160px; min-width:0 }
+.collector-card { display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; padding:10px 0; border-top:1px solid #344151; overflow-wrap:anywhere }
+.collector-card p { margin:4px 0 }
+#collector-credential { max-width:min(28rem,90vw); color:#e7edf5; background:#19222e; border:1px solid #53667c; padding:20px }
+#collector-credential input { width:100%; min-width:0; box-sizing:border-box }
+#collector-credential::backdrop { background:#0009 }

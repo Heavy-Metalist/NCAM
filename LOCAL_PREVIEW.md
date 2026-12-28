@@ -105,19 +105,33 @@ Add fictional usernames such as River_01 and Birch, then remove them individuall
 Check **Ownership history** as EmberQuill. The local preview gives each synthetic
 session a separate simulated client rate budget. Records last until shutdown.
 
-### Synthetic Herald rehearsal
+### Synthetic Herald and multi-collector rehearsal
 
-Run `py -3 -B .\preview.py` from the extracted archive with the prerequisites
-above. As Owner create two Private parcels, one with Test_River and
-Test_Oak, one with Test_River alone. Return to Administration, expand New
-Constance Herald and enable synchronization. Wait for status after each click.
+Run `py -3 -B .\preview.py` from the extracted archive (or
+`python3 -B preview.py` on Linux/macOS). Choose Owner, open Administration →
+New Constance Herald. The preview is loopback-only, uses synthetic credentials
+and in-memory SQLite, and resets on shutdown.
 
-* Full roster establishes the baseline. Omit Test_River once to see two pending
-  assignments. Full roster cancels them.
-* Omit Test_River twice more. Reopen Plot Editor to see Test_Oak still assigned
-  and the second parcel awaiting manual reclamation. Inspect history and click Reclaim. Its label changes to Open immediately.
-* Population drop opens owner review. Reject or approve it. Incomplete increments
-  validation failures without advancing departures.
+- Register a named synthetic collector. Copy/close its one-time credential;
+  rotate, disable/enable or revoke it. Refresh cannot reveal an existing key.
+- Stage collector A / B to see the newest collector and age without changing
+  properties. Duplicate is idempotent; conflicting or older observations
+  return 409, incomplete returns 400, revoked token returns 401. Concurrent
+  captures produce a consistent latest observation.
+- Enable synchronization locally, then Simulate next scheduled slot. Repeat
+  scheduled slot does not process a second observation. The simulated slot
+  labels advance independently of real time only in this test adapter.
+- For resident safeguards create two Private parcels, one with Test_River and
+  Test_Oak, one with Test_River alone. Full roster establishes baseline.
+  Omit Test_River once to see pending assignments; Full roster cancels them.
+  Omit twice on different simulated slots to remove the missing resident,
+  leaving the shared parcel occupied and final empty private parcel locked
+  pending manual Reclaim. Inspect history. Population drop is quarantined;
+  reject or review a fresh eligible candidate.
+- Switch to a non-owner preview account: no Herald collector management is
+  accessible. The scenario adapter itself also requires an owner session.
 
-The preview signs synthetic requests locally with an ephemeral key. The scenario
-controls exist only in the local adapter. No Herald or Settlers request is made.
+All local scenario requests are synthetic and use the actual staged receiver
+and reconciliation transaction. They do not contact Settlers, Dynmap, Atlas,
+Discord or the production NCAM endpoint. Restart to reset demo credentials,
+rate counters and slot history. After revoking fixture A, restart to reuse it.

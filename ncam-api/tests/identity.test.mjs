@@ -5,9 +5,10 @@ import {createHmac, randomBytes} from "node:crypto";
 import {identityContext} from "../identity.mjs";
 import {readFileSync} from "node:fs";
 import worker from "../worker.mjs";
-import {callback, origin, digest, random, now, cleanup} from "../security.mjs";
+import {callback, origin, digest, random, now, cleanup, Failure} from "../security.mjs";
 import {authorize} from "../accounts.mjs";
 import {database} from "./db.mjs";
+import {receive as historicalReceiver,dashboard as historicalDashboard} from "./legacy-herald-reference.mjs";
 
 const owner = "100000000000000001";
 const alice = "100000000000000002";
@@ -1219,9 +1220,23 @@ function signed(members,ms,patch={},stamp=now()) {
         "Content-Type":"application/json","X-Herald-Time":String(stamp),
         "X-Herald-Nonce":nonce,"X-Herald-Signature":mac}});
 }
-const sendRoster=(...args)=>worker.fetch(signed(...args),env);
+// Retain the old receiver regression vectors in an offline-only reference.
+const reference=async request=>{
+    try { return await historicalReceiver(request,env); }
+    catch (error) { return Response.json({}, {status:error instanceof Failure ? error.status : 503}); }
+};
+const sendRoster=(...args)=>reference(signed(...args));
 const statusOf=async admin=>(await call(panel,admin)).json();
-const control=async(admin,action)=>call(panel,admin,{action,revision:(await statusOf(admin)).revision});
+const control=async(admin,action)=>{
+    const data={action,revision:(await statusOf(admin)).revision};
+    if (action==="approve") {
+        // Only the historical receiver reference uses its former approval rule.
+        const token=admin.cookie.split("=")[1];
+        const key=await digest(token)+":public:"+env.NCAM_VERSION.id;
+        return historicalDashboard(env.DB,{owner:admin.owner,key},data);
+    }
+    return call(panel,admin,data);
+};
 async function heraldFixture() {
     env.HERALD_SECRET=randomBytes(32).toString("hex");
     const admin=await login(owner);
@@ -1252,23 +1267,23 @@ test("Herald service is independent, default off and protected against replay",a
     assert.equal((await call(panel,ordinary)).status,403);
     assert.equal((await call(panel,ordinary,{action:"enable",revision:0})).status,403);
     assert.equal((await call(panel,{...admin,csrf:""},{action:"enable",revision:0})).status,403);
-    assert.equal((await call(service,admin,{})).status,403);
+    assert.equal((await call(service,admin,{})).status,410);
     await control(admin,"enable");
     const forged=signed(full,t);
     forged.headers.set("X-Herald-Signature","f".repeat(64));
-    assert.equal((await worker.fetch(forged,env)).status,401);
+    assert.equal((await reference(forged)).status,401);
     assert.equal((await sendRoster(full,t,{},now()-301)).status,401);
     assert.equal((await sendRoster(full,t,{extra:"a".repeat(65536)})).status,413);
     const request=signed(full,t), copy=request.clone();
-    assert.equal((await worker.fetch(request,env)).status,200);
-    assert.equal((await worker.fetch(copy,env)).status,409);
+    assert.equal((await reference(request)).status,200);
+    assert.equal((await reference(copy)).status,409);
     assert.equal((await sendRoster(full,t)).status,200);
     assert.equal((await sendRoster(guild,t)).status,409);
     await control(admin,"disable");
     assert.equal((await sendRoster(full,t+1)).status,403);
     assert.equal((await statusOf(admin)).collected,t);
     const unavailable=signed(full,t); delete env.HERALD_SECRET;
-    assert.equal((await worker.fetch(unavailable,env)).status,503);
+    assert.equal((await reference(unavailable)).status,503);
 });
 
 test("Rejected rosters do not advance baseline or observations",async()=>{

@@ -334,4 +334,4 @@ route both through a single same-origin gateway. Update the exact origin,
 callback registration, cookie and CSRF tests together. Reauthenticate on
 the new host and retire the old callback after the transition. A Pages link
 can navigate to NCAM at the top level without sharing any credentials.
-See [Herald receiver and rollout](HERALD.md) for migration 0007 and the disabled-by-default integration.
+See [Herald collectors and rollout](HERALD.md) for migration 0008, the retired legacy receiver, staging, owner credential management and disabled-by-default synchronization.
