@@ -102,6 +102,14 @@ try {
             return img?.naturalWidth > 0 && img.offsetWidth === ${logoSize} &&
                 img.offsetHeight === ${logoSize} && getComputedStyle(img).objectFit === "contain";
         })()`);
+        if(name==="Owner"){
+            await evaluate("window.confirm=()=>true");
+            await wait("document.querySelector('#maintenance button')?.disabled===false");
+            await click("#maintenance button");
+            await wait("document.querySelector('#maintenance-warning')?.offsetWidth>0");
+            await click("#maintenance button");
+            await wait("document.querySelector('#maintenance-warning')?.hidden");
+        }
         await click(name === "Owner" ? "#rail a[href*=market]" : "#modules [data-module=ncme]");
         const ready = `location.pathname === '/market/' &&
             document.querySelector('#rail [aria-current]')?.textContent.includes('NCME · ${level}') &&

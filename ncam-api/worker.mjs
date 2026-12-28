@@ -1,3 +1,4 @@
+import {controlPath,statusPath,status as maintenanceStatus,writable} from "./maintenance.mjs";
 import {terrainPath,terrainAdminPath,tilePath,terrainManifest,terrainAdmin,terrainTile} from "./terrain.mjs";
 import {dashboard} from "./herald.mjs";
 import {adminPath,collectorPath,readPath,syncPath,collect,latest,synchronize,collectorAdmin} from "./collectors.mjs";
@@ -53,14 +54,21 @@ async function route(request, env, url, access) {
     const path = url.pathname;
     check(url.origin === origin, 404);
     check(request.url.length <= 2048, 414);
-    if (path === "/health" && request.method === "GET") return Response.json({ok:true});
+    if (path === "/health" && request.method === "GET") return Response.json({ok:true},{headers:{"X-NCAM-Version":env.NCAM_VERSION?.id||"unknown"}});
     if (files.includes(path) && request.method === "GET") return env.ASSETS.fetch(request);
+    if (files.includes(path)) check(false,404);
     if (path === contact) {
         check(!url.search);
         return privacyContact(request,env);
     }
     // The legacy direct-roster API cannot bypass staging or the slot ledger.
     if (path==="/api/herald/roster") check(false,410);
+    const control=path===controlPath,notice=path===statusPath;
+    // Default deny every mutation including future modules. Privacy contact
+    // and logout are independent. GET OAuth callbacks also create sessions.
+    if ((request.method!=="GET" && !control && path!=="/api/logout" &&
+            path!=="/api/admin/users" && path!=="/api/ncpa/archive") || path===callbackPath)
+        env=await writable(env);
     if ([collectorPath,readPath,syncPath].includes(path)) {
         check(!url.search && access.mode!=="closed" && env.DB,403);
         return path===collectorPath ? collect(request,env) :
@@ -97,10 +105,10 @@ async function route(request, env, url, access) {
     const plots = plotFiles.has(path);
     const trading = path === "/trading/";
     const moduleRoute = /^\/api\/modules\/([a-z0-9-]+)(\/edit-check)?$/.exec(path);
-    const admin = collectors || herald || path === "/api/admin/users" || action;
+    const admin = control || collectors || herald || path === "/api/admin/users" || action;
     const search = path === "/api/admin/users" && request.method === "POST";
-    const post = ((herald || collectors) && request.method==="POST") || archiveRead || (path === propertyPath && request.method === "POST") || search || mutations.includes(path) || action || moduleRoute?.[2];
-    check(parcels || post || callback || admin || market || plots || trading || moduleRoute || path === "/api/session",404);
+    const post = control || ((herald || collectors) && request.method==="POST") || archiveRead || (path === propertyPath && request.method === "POST") || search || mutations.includes(path) || action || moduleRoute?.[2];
+    check(notice || parcels || post || callback || admin || market || plots || trading || moduleRoute || path === "/api/session",404);
     check(request.method === (post ? "POST" : "GET"),405);
     const versioned = ["/market/app.js","/market/style.css"].includes(path) && /^\?v=\d+$/.test(url.search);
     check(callback || versioned || (!search && path === "/api/admin/users") || !url.search);
@@ -131,7 +139,11 @@ async function route(request, env, url, access) {
         await identity.verify(env.DB,true);
         return start(env,access,grant);
     }
-    const session = await authenticate(request,env.DB,identity,access,logout,(!market && !plots) || path === "/market/" || path === "/plots/");
+    const session = await authenticate(request,env.DB,identity,access,logout,!notice && ((!market && !plots) || path === "/market/" || path === "/plots/"));
+    if (notice || control) {
+        check(!control || (session.owner && env.NCAM_RECOVERY_LOCK===undefined),403);
+        return maintenanceStatus(env,session,body);
+    }
     if (logout) {
         exact(body);
         return end(env.DB,identity.ownerKey,session,false);

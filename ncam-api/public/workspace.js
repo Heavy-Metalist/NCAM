@@ -45,6 +45,7 @@ function action(parent,label,d) {
 }
 
 export function workspace(user) {
+    monitorMaintenance(user);
     const body = document.body;
     body.classList.add("workspace");
     const shell = document.createElement("div");
@@ -322,4 +323,88 @@ function deletionDialog(user,trigger) {
     };
     dialog.showModal();
     cancel.focus();
+}
+
+// The server owns the deadline. Nothing about the user's draft is serialized.
+// Polling is read-only and never extends session idle time.
+export function monitorMaintenance(user) {
+    const warning=node("div",document.body);
+    warning.id="maintenance-warning";
+    warning.hidden=true;
+    warning.setAttribute("role","status");
+    const panel=user.owner && document.querySelector("#maintenance");
+    const control=panel && panel.querySelector("button");
+    const output=panel && panel.querySelector("span");
+    let state,until,pending=false,locked=false,notice;
+    function draw(){
+        if(!state)return;
+        const seconds=Math.max(0,Math.ceil((until-performance.now())/1000));
+        const scheduled=state.phase==="scheduled" && seconds>0;
+        const normal=state.phase==="normal";
+        if(panel){
+            panel.hidden=false;
+            control.disabled=locked||pending||state.managed||(!normal&&!scheduled);
+            control.textContent=scheduled?"Cancel warning":"Schedule maintenance";
+            output.textContent=state.managed?"Operator deployment":normal?"Normal operation":scheduled?"Scheduled":"Writes paused";
+        }
+        warning.hidden=!scheduled || locked;
+        if(scheduled && !locked){
+            const text="Maintenance in "+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+". Finish and save your work.";
+            if(warning.textContent!==text)warning.textContent=text;
+            return;
+        }
+        if(normal && !locked)return;
+        if(!locked){
+            locked=true;
+            const dialog=node("dialog",document.body);
+            dialog.id="maintenance-lock";
+            dialog.setAttribute("aria-label","NCAM maintenance");
+            node("h2",dialog,"NCAM maintenance");
+            notice=node("p",dialog);
+            node("p",dialog,"Unsaved work may remain in this tab. Nothing will be resubmitted automatically.");
+            const link=node("a",dialog,"Open NCAM in a new tab");
+            link.href="/";link.target="_blank";link.rel="noopener";
+            dialog.oncancel=e=>e.preventDefault();
+            dialog.showModal();
+        }
+        const text=normal?"Maintenance complete. Start a fresh session to continue.":
+            state.phase==="verifying"?"Verification in progress. Writes remain paused.":
+            state.phase==="failed"?"Recovery required. Writes remain paused.":
+            state.phase==="expired"?"Your session ended. Check NCAM in a new tab.":
+            "Maintenance is active. Writes are paused.";
+        if(notice.textContent!==text)notice.textContent=text;
+    }
+    async function poll(action){
+        if(pending)return;
+        pending=true;
+        const start=performance.now();
+        if(control)control.disabled=true;
+        try{
+            const response=await fetch(action?"/api/admin/maintenance":"/api/maintenance",{
+                method:action?"POST":"GET",cache:"no-store",mode:"same-origin",redirect:"error",
+                signal:AbortSignal.timeout(8000),
+                headers:{"X-NCAM-Request":"1",...(action?{"X-NCAM-CSRF":user.csrf,"Content-Type":"application/json"}:{})},
+                body:action?JSON.stringify({action,revision:state.revision}):undefined
+            });
+            if(response.status===401 || response.status===403) {
+                if(locked || state?.phase==="scheduled")state={phase:"expired"};
+                return;
+            }
+            if(!action && response.status===503){state={phase:"failed"};return;}
+            if(!response.ok)throw Error();
+            state=await response.json();
+            until=start+(state.deadline-state.clock)*1000;
+        }catch{
+            if(action && output)output.textContent="Change unconfirmed. Checking again…";
+            if(action)setTimeout(()=>poll(),1500);
+        }finally{pending=false;draw();}
+    }
+    if(control)control.onclick=()=>{
+        if(state?.phase==="scheduled")return poll("cancel");
+        if(confirm("Pause application writes in five minutes? Reopening requires the operator verification utility."))poll("schedule");
+    };
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden)poll();});
+    setInterval(()=>{if(!document.hidden)poll();},15000);
+    setInterval(draw,1000);
+    poll();
 }

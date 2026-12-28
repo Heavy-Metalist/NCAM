@@ -22,6 +22,11 @@ export function database(filename=":memory:") {
     sql.exec(readFileSync(new URL("../migrations/0008_herald_collectors.sql",import.meta.url),"utf8"));
     sql.exec(readFileSync(new URL("../migrations/0009_terrain.sql",import.meta.url),"utf8"));
     }
+    // Only the synthetic adapter opens a newly migrated database.
+    if (!sql.prepare("SELECT 1 FROM sqlite_schema WHERE name='maintenance'").get()) {
+        sql.exec(readFileSync(new URL("../migrations/0010_maintenance.sql",import.meta.url),"utf8"));
+        sql.prepare("UPDATE maintenance SET phase='normal',job='',release=?").run(crypto.randomUUID());
+    }
     return {
         sql,
         prepare(query) {

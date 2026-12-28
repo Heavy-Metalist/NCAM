@@ -1,0 +1,383 @@
+"""Operator-only release gate. Never invoked by a deployment workflow."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "Heavy-Metalist/NCAM"
+HOST = "https://ncam-api.espyros1997.workers.dev"
+JOBS = {"NCME security and regression tests", "Windows market packaging and interactive preview"}
+FLAGS = {"NCPE_TERRAIN_ENABLED", "HERALD_INGEST_ENABLED", "HERALD_READ_ENABLED", "HERALD_SCHEDULER_ENABLED"}
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("release invariant")
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class Fixed(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def request(url, token=None, body=None, limit=4000000):
+    headers = {"User-Agent": "NCAM-release", "Content-Type": "application/json", "X-NCAM-Request": "1"}
+    if token:
+        headers["Authorization"] = "Bearer " + os.environ[token]
+    if url.startswith(HOST + "/"):
+        headers["Origin"] = HOST
+    req = urllib.request.Request(url, None if body is None else json.dumps(body).encode(), headers)
+    try:
+        response = urllib.request.build_opener(Fixed).open(req, timeout=30)
+    except urllib.error.HTTPError as error:
+        response = error
+    with response:
+        data = response.read(limit + 1)
+        require(len(data) <= limit)
+        return response.code, response.headers, data
+
+
+def github(path):
+    code, _, data = request("https://api.github.com/repos/" + REPO + path)
+    require(code == 200)
+    return json.loads(data)
+
+
+def ci(sha):
+    require(github("/git/ref/heads/main")["object"]["sha"] == sha)
+    runs = github("/actions/workflows/validate.yml/runs?branch=main&event=workflow_dispatch&head_sha=" + sha)
+    run = runs["workflow_runs"][0]
+    require(run["head_sha"] == sha and run["conclusion"] == "success" and
+            run["head_repository"]["full_name"].lower() == REPO.lower())
+    jobs = github(f"/actions/runs/{int(run['id'])}/jobs")["jobs"]
+    require({j["name"] for j in jobs if j["conclusion"] == "success" and j["head_sha"] == sha} == JOBS)
+    return run["id"]
+
+
+def validate(p):
+    require(set(p) == set("environment account database version mode flags collector bucket pending revision operation deployment".split()))
+    require(p["environment"] == "production" and p["operation"] in ("deploy", "verify"))
+    require(re.fullmatch("[0-9a-f]{32}", p["account"]))
+    for key in ("database", "version", "deployment"):
+        require(str(uuid.UUID(p[key])) == p[key])
+    require(type(p["revision"]) is int and p["revision"] > 0)
+    require(p["mode"] in ("closed", "owner_only", "public"))
+    require(set(p["flags"]) == FLAGS and set(p["flags"].values()) <= {"true", "false"})
+    require(p["collector"] in ("", "1.2.0"))
+    if any(v == "true" for k, v in p["flags"].items() if k.startswith("HERALD")):
+        require(p["collector"])
+    require(p["bucket"] == "" or re.fullmatch("[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", p["bucket"]))
+    require(p["bucket"] or p["flags"]["NCPE_TERRAIN_ENABLED"] == "false")
+    require(isinstance(p["pending"], list) and (p["operation"] == "deploy" or not p["pending"]))
+
+
+def bindings(p, items):
+    b = {x["name"]: x for x in items}
+    secrets = {"DISCORD_CLIENT_SECRET", "OWNER_DISCORD_ID", "IDENTITY_HMAC_SECRET", "PRIVACY_CONTACT_EMAIL"}
+    if p["mode"] == "owner_only":
+        secrets.add("OWNER_TEST_SECRET")
+    if p["flags"]["HERALD_SCHEDULER_ENABLED"] == "true":
+        secrets.add("HERALD_SECRET")
+    if p["flags"]["HERALD_READ_ENABLED"] == "true":
+        secrets.add("HERALD_READ_SECRET")
+    for name in secrets:
+        require(b[name]["type"] == "secret_text")
+    require(b["DB"]["type"] == "d1" and b["DB"]["id"] == p["database"])
+    require(b["NCAM_VERSION"]["type"] == "version_metadata" and b["ASSETS"]["type"] == "assets")
+    require(re.fullmatch("[0-9]{17,20}", b["DISCORD_CLIENT_ID"]["text"]))
+    expected = dict(p["flags"], NCAM_ACCESS_MODE=p["mode"])
+    allowed = {"DB", "NCAM_VERSION", "ASSETS", "DISCORD_CLIENT_ID", "HERALD_SECRET",
+               "OWNER_TEST_SECRET", "HERALD_READ_SECRET"} | secrets
+    if p["collector"]:
+        expected["HERALD_APPROVED_COLLECTOR_VERSION"] = p["collector"]
+    if p["bucket"]:
+        allowed.add("TERRAIN")
+        require(b["TERRAIN"]["type"] == "r2_bucket" and b["TERRAIN"]["bucket_name"] == p["bucket"])
+    require(len(b) == len(items) and set(b) <= allowed | set(expected))
+    for k, v in expected.items():
+        require(b[k]["type"] == "plain_text" and b[k]["text"] == v)
+
+
+# Compare security-critical DDL against an offline replay of this exact tree.
+def integrity(query, migrations):
+    check, = query("PRAGMA quick_check")
+    require(list(check.values()) == ["ok"])
+    require(not query("PRAGMA foreign_key_check"))
+    schema = "SELECT name,sql FROM sqlite_master WHERE type IN ('table','trigger','view','index') AND sql IS NOT NULL"
+    actual = {r["name"]: r["sql"] for r in query(schema)}
+    with sqlite3.connect(":memory:") as local:
+        for path in migrations:
+            local.executescript(path.read_text(encoding="utf8"))
+        for name, sql in local.execute(schema):
+            require(actual.get(name,"").replace("\r\n","\n").strip() == sql.strip())
+    for sql in [
+        """SELECT 1 FROM ncpa_properties p WHERE
+        NOT EXISTS(SELECT 1 FROM ncpa_chunks c WHERE c.property_id=p.id AND c.world=p.world)
+        OR (occupied=0 AND EXISTS(SELECT 1 FROM ncpa_residents r WHERE r.property_id=p.id))""",
+        """WITH latest AS (SELECT property_id,lower(username) k,event,
+        row_number() OVER(PARTITION BY property_id,lower(username) ORDER BY sequence DESC) n FROM ncpa_history)
+        SELECT 1 FROM latest l FULL OUTER JOIN ncpa_residents r ON r.property_id=l.property_id AND r.username_key=l.k
+        WHERE l.n IS NULL OR (l.n=1 AND (event='assign')<>(r.property_id IS NOT NULL))""",
+        """SELECT 1 FROM ncpa_history h WHERE NOT EXISTS(SELECT 1 FROM ncpa_properties WHERE id=h.property_id)
+        AND NOT EXISTS(SELECT 1 FROM ncpa_archive WHERE property_id=h.property_id)""",
+        """SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM ncpa_residence_sequence WHERE singleton=1 AND last_number>=
+        (SELECT coalesce(max(cast(substr(name,12) AS INTEGER)),0) FROM
+        (SELECT name FROM ncpa_properties UNION ALL SELECT property_name FROM ncpa_history
+        UNION ALL SELECT property_name FROM ncpa_archive) WHERE name GLOB 'Residence #[0-9]*'))""",
+        """SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM herald WHERE id=1 AND json_type(roster)='array')""",
+        "SELECT 1 FROM maintenance_ticket",
+    ]:
+        require(not query(sql + " LIMIT 1"))
+
+
+class Cloud:
+    def __init__(self, plan, directory):
+        self.p = plan
+        self.cwd = directory
+        self.db = "/d1/database/" + plan["database"]
+        self.worker = "/workers/scripts/ncam-api"
+        self.files = sorted((directory / "migrations").glob("*.sql"))
+        self.base = "https://api.cloudflare.com/client/v4/accounts/" + plan["account"]
+
+    def cf(self, path, body=None):
+        token = "NCAM_DB_TOKEN" if path.startswith("/d1/") else "NCAM_DEPLOY_TOKEN"
+        code, _, raw = request(self.base + path, token, body)
+        require(code == 200)
+        result = json.loads(raw)
+        require(result["success"])
+        return result["result"]
+
+    def query(self, sql, *params):
+        row, = self.cf(self.db + "/query", {"sql": sql, "params": params})
+        require(row["success"])
+        return row["results"]
+
+    def target(self, version):
+        db = self.cf(self.db)
+        require(db["name"] == "ncam-db" and db["uuid"] == self.p["database"])
+        deployments = self.cf(self.worker + "/deployments")["deployments"]
+        current = deployments[0]
+        v, = current["versions"]
+        require(v["percentage"] == 100 and v["version_id"] == version)
+        settings = self.cf(self.worker + "/settings")
+        bindings(self.p, settings["bindings"])
+        require(not settings.get("logpush") and not settings.get("tail_consumers")
+                and not (settings.get("observability") or {}).get("enabled"))
+        return current["id"]
+
+    def ledger(self, pending):
+        applied = [r["name"] for r in self.query("SELECT name FROM d1_migrations ORDER BY id")]
+        require(applied == [f.name for f in self.files[:len(applied)]])
+        require([{"name": f.name, "sha256": digest(f.read_bytes())}
+                 for f in self.files[len(applied):]] == pending)
+
+    def bookmark(self):
+        value = self.cf(self.db + "/time_travel/bookmark")["bookmark"]
+        require(isinstance(value, str) and 0 < len(value) < 512)
+        return value
+
+    def references(self):
+        row, = self.query("""SELECT active,revision,working_revision,layers FROM ncpa_terrain_state
+            JOIN ncpa_terrain_versions ON id=active WHERE singleton=1""")
+        row["layers"] = json.loads(row["layers"])
+        require(len(set(row["layers"])) == len(row["layers"]) <= 128)
+        return row
+
+    def terrain(self, refs):
+        for layer in refs["layers"]:
+            require(self.p["bucket"] and re.fullmatch(r"[A-Za-z0-9_-]{43}", layer))
+            r, = self.query("SELECT width,height,expected FROM ncpa_terrain_regions WHERE id=? AND status='published'", layer)
+            expected = {(level, x, z) for level in range(8)
+                        for x in range(1 + (r["width"]-1)//(256 << level))
+                        for z in range(1 + (r["height"]-1)//(256 << level))}
+            require(len(expected) == r["expected"] <= 512)
+            for offset in range(0, r["expected"], 64):
+                for t in self.query("""SELECT level,tx,tz,digest,bytes,ready FROM ncpa_terrain_tiles
+                    WHERE region_id=? ORDER BY level,tx,tz LIMIT 64 OFFSET ?""", layer, offset):
+                    key = t["digest"]
+                    require(t["ready"] == 1 and re.fullmatch("[0-9a-f]{64}", key))
+                    l, x, z = t["level"], t["tx"], t["tz"]
+                    expected.remove((l, x, z))
+                    url = self.base + "/r2/buckets/" + self.p["bucket"] + f"/objects/caeldun/v1/{layer}/{l}/{x}/{z}/{key}.png"
+                    code, _, raw = request(url, "NCAM_R2_READ_TOKEN", limit=300000)
+                    require(code == 200 and len(raw) == t["bytes"] and digest(raw) == key)
+            require(not expected)
+
+    def wrangler(self, *args):
+        config = (self.cwd / "wrangler.example.toml").read_text()
+        # No [vars] overrides. Retain the checked live variables, including access mode.
+        config = config.split("[vars]")[0] + "[[d1_databases]]" + config.split("[[d1_databases]]")[1]
+        config += '\ndatabase_id = "' + self.p["database"] + '"\n'
+        if self.p["bucket"]:
+            config += '[[r2_buckets]]\nbinding="TERRAIN"\nbucket_name="' + self.p["bucket"] + '"\n'
+        (self.cwd / "release.toml").write_text(config)
+        token = "NCAM_DB_TOKEN" if args[0] == "d1" else "NCAM_DEPLOY_TOKEN"
+        env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "TEMP", "TMP") if k in os.environ}
+        env.update(CI="true", HOME=str(self.cwd.parent), WRANGLER_SEND_METRICS="false",
+                   WRANGLER_LOG_PATH=str(self.cwd.parent / "private.log"),
+                   CLOUDFLARE_API_TOKEN=os.environ[token], CLOUDFLARE_ACCOUNT_ID=self.p["account"])
+        config_args = [] if args[0] == "--version" else ["--config", "release.toml"]
+        result = subprocess.run([shutil.which("wrangler"), *args, *config_args],
+                                cwd=self.cwd, env=env, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=900, check=True)
+        return result.stdout.decode()
+
+    def deploy(self):
+        output = self.wrangler("deploy", "--keep-vars")
+        version, = re.findall(r"Current Version ID: ([0-9a-f-]{36})", output)
+        return str(uuid.UUID(version))
+
+    def verify(self, version, refs):
+        self.ledger([])
+        integrity(self.query, self.files)
+        require(self.references() == refs)
+        self.terrain(refs)
+        code, headers, raw = request(HOST + "/health")
+        require(code == 200 and headers["X-NCAM-Version"] == version and json.loads(raw) == {"ok": True})
+        code, headers, _ = request(HOST + "/api/session")
+        require(headers["X-NCAM-Access-Mode"] == self.p["mode"])
+        require(code == (503 if self.p["mode"] == "closed" else 401))
+        for path in ["/market/", "/plots/", "/api/admin/users", "/api/maintenance"]:
+            require(request(HOST + path)[0] == code)
+        require(request(HOST + "/api/modules/nctc/edit-check", body={})[0] == 503)
+
+
+def run(api, save, sleep=time.sleep):
+    p = api.p
+    job = str(uuid.uuid4())
+    deploy = p["operation"] == "deploy"
+    version = p["version"]
+    stage = "target and migration ledger"
+    record = dict(plan=p, job=job)
+    claimed = False
+
+    def mark(name):
+        nonlocal stage
+        stage = name
+        print(stage, flush=True)
+        save(dict(record, stage=name))
+
+    def cas(sql, *values):
+        row, = api.query(sql + " RETURNING revision", *values)
+        return row["revision"]
+
+    try:
+        mark(stage)
+        require(api.target(version) == p["deployment"])
+        api.ledger(p["pending"])
+        mark("exclusive maintenance claim")
+        claimed = True  # even a lost acknowledgement must attempt to latch this job
+        if deploy:
+            rev = cas("""UPDATE maintenance SET job=?,revision=revision+1,
+                phase=CASE WHEN phase='normal' THEN 'scheduled' ELSE phase END,
+                deadline=CASE WHEN phase='normal' THEN unixepoch()+300 ELSE deadline END
+                WHERE revision=? AND job='' AND release=? AND phase IN ('normal','scheduled')
+                AND EXISTS(SELECT 1 FROM maintenance_status)""", job, p["revision"], version)
+            mark("five-minute warning")
+            for _ in range(75):
+                row, = api.query("SELECT phase FROM maintenance_status WHERE job=? AND revision=?", job, rev)
+                if row["phase"] == "active":
+                    break
+                require(row["phase"] == "scheduled")
+                sleep(5)
+            mark("lock and fence")
+            rev = cas("""UPDATE maintenance SET phase='active',deadline=NULL,revision=revision+1
+                WHERE job=? AND revision=? AND deadline<=unixepoch()""", job, rev)
+        else:
+            rev = cas("""UPDATE maintenance SET phase='active',deadline=NULL,job=?,revision=revision+1
+                WHERE revision=? AND (phase='failed' OR (phase='active' AND job='bootstrap')
+                OR (phase='scheduled' AND deadline<=unixepoch() AND job=''))""", job, p["revision"])
+        mark("locked recovery checkpoint")
+        require(api.target(version) == p["deployment"])
+        record["bookmark"] = api.bookmark()
+        mark("terrain references")
+        record["terrain"] = api.references()
+        mark("private object verification")
+        api.terrain(record["terrain"])
+        if deploy:
+            mark("migration review")
+            api.ledger(p["pending"])
+            if p["pending"]:
+                mark("apply reviewed migrations")
+                api.wrangler("d1", "migrations", "apply", "ncam-db", "--remote")
+            api.ledger([])
+            mark("deploy approved Worker")
+            require(api.target(version) == p["deployment"])
+            version = api.deploy()
+            require(version != p["version"])
+        record["candidate"] = version
+        mark("verification pending")
+        rev = cas("""UPDATE maintenance SET phase='verifying',revision=revision+1
+            WHERE job=? AND revision=? AND phase='active'""", job, rev)
+        deployment = api.target(version)
+        api.verify(version, record["terrain"])
+        require(api.target(version) == deployment)
+        mark("verified, conditional reopen")
+        cas("""UPDATE maintenance SET phase='normal',release=?,job='',revision=revision+1,epoch=epoch+1
+            WHERE job=? AND revision=? AND phase='verifying'""", version, job, rev)
+    except BaseException:
+        print("Stopped during " + stage + ". Inspect the lock before retrying.", file=sys.stderr)
+        if claimed:
+            api.query("""UPDATE maintenance SET phase='failed',deadline=NULL,revision=revision+1
+                WHERE job=? AND phase IN ('scheduled','active','verifying')""", job)
+        raise
+    print("Verified and reopened under unchanged access policy.")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--approve-production", required=True)
+    parser.add_argument("--plan", type=Path, required=True)
+    parser.add_argument("--plan-sha256", required=True)
+    parser.add_argument("--record", type=Path, required=True)
+    args = parser.parse_args()
+    sha = args.approve_production
+    require(sys.version_info >= (3, 12) and re.fullmatch("[a-f0-9]{40}", sha))
+    for path in (args.plan, args.record):
+        require(not path.resolve().is_relative_to(ROOT))
+    raw = args.plan.read_bytes()
+    require(digest(raw) == args.plan_sha256)
+    plan = json.loads(raw)
+    validate(plan)
+    require(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT).decode().strip() == sha)
+    require(not subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT))
+    run_id = ci(sha)
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        archive = folder / "source.tar"
+        subprocess.run(["git", "archive", sha, "-o", str(archive)], cwd=ROOT, check=True)
+        with tarfile.open(archive) as tar:
+            tar.extractall(folder, filter="data")
+        api = Cloud(plan, folder / "ncam-api")
+        if plan["operation"] == "deploy":
+            require(re.search(r"\b4\.177\.0\b", api.wrangler("--version")))
+        with args.record.open("x", encoding="utf8") as log:
+            def save(data):
+                print(json.dumps(dict(data, sha=sha, ci=run_id)), file=log, flush=True)
+                os.fsync(log.fileno())
+            run(api, save)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        sys.exit("Release stopped. Check preflight, last stage and protected recovery journal. No automatic rollback.")

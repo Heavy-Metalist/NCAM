@@ -24,6 +24,7 @@ beforeEach(() => {
         DISCORD_CLIENT_ID:"100000000000000004",
         DISCORD_CLIENT_SECRET:"fixture-only", OWNER_DISCORD_ID:owner, DB:database()};
     sql = env.DB.sql;
+    env.NCAM_VERSION.id=sql.prepare("SELECT release FROM maintenance").get().release;
     identity = alice;
     exchangeError = false;
     requests = [];
@@ -498,6 +499,7 @@ test("verified identities stay out of SQL parameters, persisted data, logs and p
 // A binding change creates a new immutable Cloudflare Worker version.
 function release(mode) {
     env.NCAM_VERSION = {id:crypto.randomUUID()};
+    sql.prepare("UPDATE maintenance SET release=?").run(env.NCAM_VERSION.id);
     env.NCAM_ACCESS_MODE = mode;
 }
 
@@ -1390,4 +1392,44 @@ test("Herald serializes a concurrent rename with confirmation and rejects stale 
     assert.equal(property.name,result.ok?"West House":"Residence #1");
     assert.equal(property.revision,result.ok?5:4);
     assert.equal((await call(parcels,admin,edit)).status,409);
+});
+
+import {writable} from "../maintenance.mjs";
+test("owner warning, cancellation, deadline fence and stale operations across recovery",async()=>{
+    const admin=await login(owner),member=await join(),path="/api/admin/maintenance";
+    const schedule={action:"schedule",revision:1};
+    assert.equal((await call(path,member,schedule)).status,403);
+    assert.equal((await call(path,admin,schedule,{"X-NCAM-CSRF":"bad"})).status,403);
+    const warning=await (await call(path,admin,schedule)).json();
+    assert.equal(warning.phase,"scheduled");
+    assert.ok([299,300].includes(warning.deadline-warning.clock));
+    assert.equal((await call(path,admin,schedule)).status,409);
+    assert.equal((await call(path,admin,{action:"cancel",revision:2})).status,200);
+    assert.equal((await call(path,admin,{...schedule,revision:3})).status,200);
+    await begin();
+    const old=await writable(env);
+    sql.exec("UPDATE maintenance SET deadline=unixepoch()");
+    assert.equal((await (await call("/api/maintenance",member)).json()).phase,"active");
+    assert.equal((await call(path,admin,{action:"cancel",revision:4})).status,409);
+    assert.throws(()=>sql.exec("UPDATE herald SET enabled=1"),/maintenance/);
+    for(const url of [auth,"/api/delete","/api/admin/permission","/api/ncpa/properties","/api/ncpa/terrain/admin","/api/herald/collect","/api/herald/sync","/api/modules/nctc/edit-check"])
+        assert.equal((await call(url,admin,{})).status,503,url);
+    for(const phase of ["failed","verifying"]){
+        sql.prepare("UPDATE maintenance SET phase=?,deadline=NULL").run(phase);
+        await assert.rejects(writable(env));
+    }
+    sql.exec("UPDATE maintenance SET phase='normal',epoch=epoch+1");
+    assert.equal((await call(me,admin)).status,401);
+    await assert.rejects(old.DB.prepare("UPDATE herald SET enabled=1").run(),/maintenance/);
+    assert.equal(sql.prepare("SELECT enabled FROM herald").get().enabled,0);
+    await begin();
+    for(const mode of ["closed","owner_only","public"]){
+        env.NCAM_ACCESS_MODE=mode;
+        await assert.rejects(writable({...env,NCAM_RECOVERY_LOCK:"1"}));
+        await assert.rejects(writable({...env,NCAM_VERSION:{id:crypto.randomUUID()}}));
+    }
+    sql.exec("UPDATE maintenance SET phase='scheduled',deadline=unixepoch()+600");
+    await assert.rejects(writable(env));
+    sql.exec("DELETE FROM maintenance");
+    await assert.rejects(writable(env));
 });

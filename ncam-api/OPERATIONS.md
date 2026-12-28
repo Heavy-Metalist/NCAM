@@ -4,6 +4,134 @@ Use Wrangler **4.177.0** for the reviewed procedure. All remote steps require
 separate operator authorization. Do not change any other Worker or account-wide
 setting. Authentication must stay closed throughout the initial release.
 
+## Step 36 release gate (supersedes direct deploy and rollback instructions below)
+
+**No deployment on push.** Only the trusted release operator can reopen. An authenticated
+Owner can schedule or cancel an unclaimed warning before expiry. All clients should
+finish work within five minutes. D1 time enforces the deadline even if the operator
+disconnects. A scheduled row with an elapsed deadline is already active. The console
+cannot override a managed job or unlock writes. Keep drafts in their original tab,
+never in browser storage. Start a fresh session after release and review work before
+re-entering it. Logout, expiry, abuse controls and public privacy contact remain available.
+A late immutable R2 upload can leave an unreferenced object but cannot publish it.
+
+### Local rehearsal
+
+From an extracted archive with Node 24 and Python 3.12, in PowerShell:
+
+```powershell
+$state = Join-Path $env:LOCALAPPDATA 'NCAM-Step36-Preview'
+python -B preview.py --state-dir "$state"
+```
+
+Sign in as the synthetic Owner, schedule maintenance and inspect the countdown in a
+module. In another terminal in the same folder set the same `$state` and run
+`python -B ncam-api/preview_maintenance.py "$state" status`. Wait five minutes or
+use `expire` instead of `status` to skip **only the local** countdown. Try `fail`,
+stop and restart the preview and check status again. Use `verify` to validate local
+SQLite and reopen, then sign in again. This simulation does not verify Cloudflare.
+Use a separate disposable directory for old or incompatible fixtures.
+
+### First installation and changes outside routine releases
+
+1. Obtain separate approval. The previous Worker has no gate. Isolate all ingress
+   and stop collectors and scheduled writers, drain in-flight requests and keep the
+   initial deployment closed. Inventory the current Worker, access mode, EU database,
+   ledger, bookmark, active terrain versions and private bucket. Retain the compatible
+   prior source and configuration securely. Confirm recovery access before proceeding.
+2. Rehearse all migrations on an isolated copy. Apply only reviewed missing migrations
+   in order under isolation. 0010 starts **locked** with job `bootstrap`. Deploy the exact
+   approved tree once using the existing reviewed private config and unchanged mode,
+   version metadata, DB, assets, secrets and flags. No public traffic to legacy code.
+3. Run the verification procedure below with operation `verify`, the installed deployment
+   and version and no pending migrations. Keep external writers paused until confirmed.
+   For intentional access-mode, secret or binding changes use a separate approved
+   maintenance window and verify a fresh version. Never reuse a retired version.
+
+### Routine operator procedure
+
+1. Use a clean, trusted Linux checkout of merged main, Python 3.12, Node 24 and
+   separately installed Wrangler 4.177.0. Freeze other deployers. Dispatch **NCME pull
+   request validation** on main and wait for both jobs on the exact SHA. This validation
+   has no deployment permissions. Rehearse pending SQL locally. Reject destructive
+   changes, changes to the lock or ledger and new write paths without guards.
+2. Verify account, routes, EU jurisdiction, logging controls, secret inventory and
+   private R2 policy separately. Disable debug logs, shell tracing and automatic
+   credential capture. Inject short-lived, account-scoped environment credentials
+   only into the trusted release process from a secure store. Use NCAM_DB_TOKEN
+   for D1 edit and Time Travel bookmark, NCAM_DEPLOY_TOKEN for Worker script
+   read/edit and asset publishing, NCAM_R2_READ_TOKEN for object reads only when
+   layers exist. Restrict resource scopes wherever supported. No token in arguments,
+   GitHub Actions, plans or recovery records. Use a private encrypted working volume.
+3. Independently review an external JSON plan. Replace placeholders with exact live
+   values. Read revision from `SELECT revision FROM maintenance_status`. Each pending
+   entry is an object with name (SQL filename) and sha256 (lowercase file digest),
+   in ledger order. Use the actual bucket name if bound and approved collector
+   version if set. The example is illustrative only.
+
+```json
+{"environment":"production","operation":"deploy","account":"<account hex>",
+ "database":"<ncam-db UUID>","deployment":"<deployment UUID>","version":"<Worker version UUID>",
+ "mode":"closed","revision":1,"bucket":"","collector":"","pending":[],
+ "flags":{"NCPE_TERRAIN_ENABLED":"false","HERALD_INGEST_ENABLED":"false",
+ "HERALD_READ_ENABLED":"false","HERALD_SCHEDULER_ENABLED":"false"}}
+```
+
+4. With explicit authorization for the SHA and plan digest, from repository root run
+
+```sh
+python3.12 -B ncam-api/release.py --approve-production "$SHA" --plan "$PRIVATE/plan.json" \
+  --plan-sha256 "$REVIEWED_DIGEST" --record "$PRIVATE/new-journal.jsonl"
+```
+
+   Use a new protected journal each time. The utility builds from a clean Git archive,
+   checks the live target and migration prefix, claims the warning or adopts the
+   Owner's warning without shortening it, and fences writes before recording the
+   bookmark and active references. It reads and hashes every active tile before
+   migration and after deployment. Allow time for large maps. No automatic retries.
+   The release preserves variables and checks the exact mode, Worker ID, protected
+   routes, SQL schema and integrity, resident projections, sequence and Herald
+   triggers. NCME and authenticated flows are exercised with synthetic CI data.
+   Reopening increments the epoch and discards sessions and OAuth states.
+   Verify the final normal state and release ID separately. Protect and retain the
+   journal through the recovery window. Never publish it or include private tiles.
+
+### Stop and recover
+
+- Preflight refusal before claiming the intended database makes no changes. Once
+  claimed, failures attempt to latch failed. If interrupted or D1 is unreachable,
+  the durable warning still expires into a lock. Inspect job, revision, effective
+  phase, actual Worker versions and ledger before retrying. An ambiguous final
+  acknowledgement may mean verified reopening already committed. Never replay
+  blindly. For an abandoned job, first stop the operator process and verify no
+  migrations/deployments are in flight. Under separate operator approval mark only
+  that still-locked job failed with a conditional update matching job and revision,
+  clearing deadline and incrementing revision. Never set normal manually.
+- Prefer forward repair. Worker rollback **does not undo D1**. Confirm compatibility
+  with the actual schema before publishing compatible code as a fresh version.
+  Require independent authorization for destructive recovery. Freeze traffic and
+  writers, preserve another current bookmark, inventory and assess writes after
+  the target. Before restoring D1 isolate **all** ingress including workers.dev
+  and place a fresh Worker version with NCAM_RECOVERY_LOCK present on every route.
+  Drain previous versions. This external veto is independent of restored D1 state.
+  Never restore under a serving legacy Worker. D1 alone cannot enforce this procedure.
+- Check actual Time Travel availability (typically seven days Free, thirty Paid).
+  Restore only the approved database and point. Check ledger, active and retained
+  versions and referenced immutable R2 objects. Time Travel restores neither R2 nor
+  Worker secrets. Recover missing objects from verified private copies or select a
+  consistent recovery set. Data after the bookmark can be lost. Reconcile Herald
+  slots, captures, assignments, history and sequence before allowing writers.
+- Under isolation restore the guard schema if absent, force a durable failed state
+  with deadline NULL and increment epoch and revision, clear sessions and OAuth
+  states, and verify the lock. Only then remove the external veto using a new
+  compatible version still gated by D1. With ingress restricted to verification,
+  pin the independently attested running SHA and version, repeat exact CI and run
+  operation `verify`. This path performs no migration or deploy. It accepts bootstrap,
+  failed or expired manual locks only. Resolve any incompatible main revision by
+  reviewed forward repair first. Restore ordinary routing only after verification.
+  Retain private objects referenced by rollback versions and retained bookmarks.
+  No zero-loss guarantee or automatic recovery is implied.
+
 ## Completed Phase 2.3 deployment
 
 The operator confirmed the closed deployment of version
