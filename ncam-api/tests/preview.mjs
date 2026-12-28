@@ -46,10 +46,12 @@ const env = {
     OWNER_DISCORD_ID:fakeId(0), IDENTITY_HMAC_SECRET:readFileSync(identityFile,"utf8"),
     PRIVACY_CONTACT_EMAIL:"preview@example.invalid", ASSETS:{fetch:asset}
 };
+const initial=env.DB.sql.prepare("SELECT phase,release FROM maintenance_status").get();
+env.NCAM_VERSION.id=initial.release;
 const identity = await identityContext(env.IDENTITY_HMAC_SECRET,env.OWNER_DISCORD_ID);
-await identity.verify(env.DB,true);
-if (terrain && env.DB.sql.prepare("SELECT active FROM ncpa_terrain_state").get().active==="empty") await seedTerrain(env,terrain,-2624,14048);
-if (!env.DB.sql.prepare("SELECT count(*) AS n FROM users").get().n) for (const [i,[name,levels]] of members.entries()) {
+await identity.verify(env.DB,initial.phase==="normal");
+if (initial.phase==="normal" && terrain && env.DB.sql.prepare("SELECT active FROM ncpa_terrain_state").get().active==="empty") await seedTerrain(env,terrain,-2624,14048);
+if (initial.phase==="normal" && !env.DB.sql.prepare("SELECT count(*) AS n FROM users").get().n) for (const [i,[name,levels]] of members.entries()) {
     const id = random();
     env.DB.sql.prepare("INSERT INTO users VALUES(?,?,?,?,?,?)")
         .run(id,await identity.derive(fakeId(i+1)),name,levels ? "Approved" : "Pending",random(),now());

@@ -1,4 +1,4 @@
-import {acronym,workspace,routes,memberCards} from "/workspace.js";
+import {monitorMaintenance,acronym,workspace,routes,memberCards} from "/workspace.js";
 const $ = selector => document.querySelector(selector);
 const notice = $('[role="status"]');
 let csrf;
@@ -180,6 +180,7 @@ async function load() {
         $("#logout").hidden = true;
         workspace(user);
     }
+    if(!registered)monitorMaintenance(user);
     if (registered && !user.owner) {
         document.body.classList.add("member-home");
         $("#greeting").hidden = false;

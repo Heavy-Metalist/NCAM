@@ -49,7 +49,7 @@ beforeEach(async()=>{
     env={DB:database(),TERRAIN:memoryBucket(),NCPE_TERRAIN_ENABLED:"true",NCAM_ACCESS_MODE:"public",
         NCAM_VERSION:{id:crypto.randomUUID()},IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
         OWNER_DISCORD_ID:ownerId,DISCORD_CLIENT_ID:viewerId,DISCORD_CLIENT_SECRET:"fixture"};
-    sql=env.DB.sql;identity=await identityContext(env.IDENTITY_HMAC_SECRET,ownerId);await identity.verify(env.DB,true);
+    sql=env.DB.sql;env.NCAM_VERSION.id=sql.prepare("SELECT release FROM maintenance").get().release;identity=await identityContext(env.IDENTITY_HMAC_SECRET,ownerId);await identity.verify(env.DB,true);
     owner=await session(ownerId);viewer=await session(viewerId,"Viewer");editor=await session(editorId,"Editor");
 });
 afterEach(()=>sql.close());
@@ -188,4 +188,27 @@ test("local private tiles and active SQLite metadata survive a restart",async()=
         const tile=await local.TERRAIN.get(`caeldun/v1/${id}/0/0/0/${row.digest}.png`);
         assert.equal(tile.size,row.bytes);
     }finally{db?.sql.close();rmSync(directory,{recursive:true,force:true});}
+});
+
+test("late R2 response cannot publish a tile after maintenance begins",async()=>{
+    const id=await start(),t=[...tilePlan(small)][0],bucket=env.TERRAIN;
+    env.TERRAIN={...bucket,async put(...args){
+        await bucket.put(...args);
+        sql.exec("UPDATE maintenance SET phase='active'");
+    }};
+    assert.equal((await browser(path(id,t),owner,png(t))).status,503);
+    assert.equal(sql.prepare("SELECT count(*) n FROM ncpa_terrain_tiles WHERE ready=1").get().n,0);
+    assert.equal(current().active,"empty");
+});
+
+test("persistent preview never reopens a failed job on restart",()=>{
+    const dir=mkdtempSync(join(tmpdir(),"maintenance-"));
+    try{
+        const file=join(dir,"preview.sqlite"),a=database(file);
+        a.sql.exec("UPDATE maintenance SET phase='failed'");
+        a.sql.close();
+        const b=database(file);
+        assert.equal(b.sql.prepare("SELECT phase FROM maintenance_status").get().phase,"failed");
+        b.sql.close();
+    }finally{rmSync(dir,{recursive:true,force:true});}
 });

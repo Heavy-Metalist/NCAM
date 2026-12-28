@@ -110,3 +110,16 @@ body.workspace.compact { --rail:64px }
 #delete-profile button:last-child { background:#9f3945; border-color:#c66370; color:white }
 #delete-profile button:disabled { opacity:.48; cursor:not-allowed }
 #delete-profile :focus-visible { outline:2px solid #d9b76e; outline-offset:2px }
+
+#maintenance:not([hidden]) { display:flex; flex-wrap:wrap; gap:10px; align-items:center; background:#19222e; border:1px solid #344151; padding:8px 14px; margin:12px 0; font-size:14px }
+#maintenance strong { color:#d9b76e }
+#maintenance button { margin-left:auto }
+#maintenance-warning:not([hidden]), #maintenance-lock {
+    box-sizing:border-box; color:#e5e7eb; background:#19222e;
+    border:1px solid #d9b76e; padding:12px 18px; font:500 14px/1.5 system-ui;
+    width:min(440px,94vw); text-align:center;
+}
+#maintenance-warning:not([hidden]) { position:fixed; z-index:9999; bottom:10px; left:50%; transform:translateX(-50%); pointer-events:none }
+#maintenance-lock::backdrop { background:#111720dc }
+#maintenance-lock h2 { font-size:18px; color:#d9b76e }
+#maintenance-lock a { color:#d9b76e }

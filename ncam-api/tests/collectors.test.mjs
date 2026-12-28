@@ -67,7 +67,7 @@ beforeEach(async()=>{
         DISCORD_CLIENT_SECRET:"fixture-only",HERALD_SECRET:secret(),HERALD_READ_SECRET:secret(),
         HERALD_INGEST_ENABLED:"true",HERALD_READ_ENABLED:"true",HERALD_SCHEDULER_ENABLED:"true",
         HERALD_APPROVED_COLLECTOR_VERSION:fixtureVersion};
-    sql=env.DB.sql;
+    sql=env.DB.sql;env.NCAM_VERSION.id=sql.prepare("SELECT release FROM maintenance").get().release;
     identity=await identityContext(env.IDENTITY_HMAC_SECRET,ownerId);
     await identity.verify(env.DB,true);
     admin=await session(ownerId);

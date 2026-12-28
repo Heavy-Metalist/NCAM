@@ -128,6 +128,7 @@ try {
         await command("Emulation.setDeviceMetricsOverride",{width,height:800,deviceScaleFactor:1,mobile:width<600});
         env.NCAM_ACCESS_MODE = "closed";
         env.NCAM_VERSION = {id:crypto.randomUUID()};
+        env.DB.sql.prepare("UPDATE maintenance SET release=?").run(env.NCAM_VERSION.id);
         sessionCookie = undefined;
         delete env.PRIVACY_CONTACT_EMAIL;
         const before = reveals;
@@ -156,6 +157,7 @@ try {
         assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
         env.NCAM_ACCESS_MODE = "owner_only";
         env.NCAM_VERSION = {id:crypto.randomUUID()};
+        env.DB.sql.prepare("UPDATE maintenance SET release=?").run(env.NCAM_VERSION.id);
         await evaluate("document.querySelector('.back').click()");
         await waitFor("document.querySelector('#login')?.disabled === false && document.querySelector('.privacy-link').offsetWidth > 0");
         await checkLogo(72);
@@ -253,6 +255,7 @@ try {
         await waitFor("document.querySelector('#login')?.disabled === false");
         env.NCAM_ACCESS_MODE = "public";
         env.NCAM_VERSION = {id:crypto.randomUUID()};
+        env.DB.sql.prepare("UPDATE maintenance SET release=?").run(env.NCAM_VERSION.id);
         await command("Page.navigate",{url:site + "/"});
         await waitFor("document.querySelector('#login')?.disabled === false");
         await checkLogo(72);
@@ -619,6 +622,15 @@ try {
         assert.equal(deletions,width === 360 ? 1 : 0);
         assert.equal(env.DB.sql.prepare("SELECT count(*) n FROM users WHERE id=?").get(id).n,width===360?0:1);
         env.DB.sql.prepare("DELETE FROM users WHERE id=?").run(id);
+        assert.equal(await signIn(env.OWNER_DISCORD_ID),"/");
+        await command("Page.navigate",{url:site + "/"});
+        await waitFor("document.querySelector('#maintenance button')?.disabled===false");
+        await evaluate("document.querySelector('#search').value='Draft_Oak'");
+        env.DB.sql.exec("UPDATE maintenance SET phase='scheduled',deadline=unixepoch()+3");
+        await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+        await waitFor("document.querySelector('#maintenance-warning')?.offsetWidth>0");
+        await waitFor("document.querySelector('#maintenance-lock')?.open");
+        assert.ok(await evaluate("document.querySelector('#search').value==='Draft_Oak'"));
         await send("Target.closeTarget",{targetId});
         console.log("PASS NCAM privacy, closed, restricted login/denial/owner and public login/registration, NCME, NCTC and NCPA",width);
     }
