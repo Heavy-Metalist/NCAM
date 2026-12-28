@@ -37,7 +37,7 @@ def public_vars(plan):
     return values
 
 
-def changes(current, names, action, enable=(), disable=(), replace=(), remove=()):
+def changes(current, names, action, enable=(), disable=(), replace=(), remove=(), *, failed_close=False):
     r.validate(current)
     require(action in ACTIONS)
     enable, disable, put, drop = map(set, (enable, disable, replace, remove))
@@ -46,7 +46,7 @@ def changes(current, names, action, enable=(), disable=(), replace=(), remove=()
     require((put | drop) <= set(HERALD.values()) and drop <= set(names))
     target = dict(current, flags=current["flags"].copy(), pending=[])
     if action == "close":
-        require(current["mode"] != "closed" or GATE in names)
+        require(current["mode"] != "closed" or failed_close)
         target["mode"] = "closed"
         if GATE in names:
             drop.add(GATE)
@@ -106,6 +106,10 @@ class Operator(r.Cloud):
         self.failed_close = action == "close" and row["phase"] == "failed"
         require(self.failed_close or (row["phase"] in ("normal","scheduled") and
                                      not row["job"] and row["release"] == v["version_id"]))
+        # A failed close can already be serving closed code. Only recover
+        # that case when the prior owner window still belongs to the D1 pin.
+        if self.failed_close and b["NCAM_ACCESS_MODE"]["text"] == "closed":
+            require(self.query("SELECT 1 FROM owner_window WHERE version=?", row["release"]))
         applied = self.query("SELECT name FROM d1_migrations ORDER BY id")
         pending = [{"name":f.name,"sha256":r.digest(f.read_bytes())} for f in self.files[len(applied):]]
         require(not pending or [f["name"] for f in pending] == ["0011_owner_window.sql"])
@@ -113,7 +117,7 @@ class Operator(r.Cloud):
                       version=v["version_id"], deployment=deployment["id"],
                       mode=b["NCAM_ACCESS_MODE"]["text"], flags={k:b[k]["text"] for k in r.FLAGS},
                       collector=b.get("HERALD_APPROVED_COLLECTOR_VERSION",{}).get("text",""), pending=pending)
-        self.change = changes(self.p, secret_names(items), action, **options)
+        self.change = changes(self.p, secret_names(items), action, failed_close=self.failed_close, **options)
         self.change["initial_phase"] = row["phase"]
         self.desired = self.change["target"]
         self.closing = action == "close"
@@ -372,7 +376,7 @@ def main():
         change = api.discover(args.action, enable=args.enable, disable=args.disable,
                               replace=args.replace, remove=args.remove)
         if args.action == "install":
-            require(re.search(r"\b4\.177\.0\b",api.wrangler("--version")))
+            api.wrangler("--version")
         plan = dict(sha=sha, ci=run_id, change=change)
         if not args.execute:
             print(json.dumps(plan, sort_keys=True, indent=2))

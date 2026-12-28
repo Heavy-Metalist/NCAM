@@ -168,6 +168,38 @@ def integrity(query, migrations):
         require(not query(sql + " LIMIT 1"))
 
 
+WRANGLER_VERSION = "4.177.0"
+
+
+def wrangler_command(cwd, env):
+    """Resolve once before approval. Never run npm with a Cloudflare token."""
+    binary = shutil.which("wrangler")
+    if binary:
+        return [binary]
+    npx = shutil.which("npx.cmd")
+    node = shutil.which("node.exe")
+    require(npx and node)
+    # Use npm only to locate the pinned package in the operator's cache.
+    # Bypass cmd shims for authenticated commands, including quoted messages.
+    cache = os.environ.get("npm_config_cache")
+    if not cache:
+        cache = str(Path(os.environ["LOCALAPPDATA"]) / "npm-cache")
+    result = subprocess.run(
+        [npx, "--offline", "--yes", "--ignore-scripts", "--package=wrangler@" + WRANGLER_VERSION,
+         "--", "where.exe", "wrangler.cmd"],
+        cwd=cwd, env=dict(env, npm_config_cache=cache), stdin=subprocess.DEVNULL,
+        capture_output=True, timeout=60, check=True)
+    shim = Path(result.stdout.decode().splitlines()[0])
+    package = shim.parent.parent / "wrangler"
+    require(shim.is_absolute() and shim.name.lower() == "wrangler.cmd" and
+            shim.parent.name == ".bin" and package.resolve().is_relative_to(Path(cache).resolve()))
+    manifest = json.loads((package / "package.json").read_text(encoding="utf-8"))
+    require(manifest["name"] == "wrangler" and manifest["version"] == WRANGLER_VERSION)
+    entry = package / "bin" / "wrangler.js"
+    require(entry.is_file() and entry.resolve().is_relative_to(package.resolve()))
+    return [node, str(entry)]
+
+
 class Cloud:
     def __init__(self, plan, directory):
         self.p = plan
@@ -283,13 +315,20 @@ class Cloud:
     def wrangler(self, *args):
         config = self.configuration(serving=args[0] == "deploy")
         (self.cwd / "release.toml").write_text(config)
-        token = "NCAM_DB_TOKEN" if args[0] == "d1" else "NCAM_DEPLOY_TOKEN"
-        env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "TEMP", "TMP") if k in os.environ}
+        env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "TEMP", "TMP", "ComSpec", "PATHEXT") if k in os.environ}
         env.update(CI="true", HOME=str(self.cwd.parent), USERPROFILE=str(self.cwd.parent), WRANGLER_SEND_METRICS="false",
-                   WRANGLER_LOG_PATH=str(self.cwd.parent / "private.log"),
-                   CLOUDFLARE_API_TOKEN=credential(token), CLOUDFLARE_ACCOUNT_ID=self.p["account"])
-        config_args = [] if args[0] == "--version" else ["--config", "release.toml"]
-        result = subprocess.run([shutil.which("wrangler"), *args, *config_args],
+                   WRANGLER_LOG_PATH=str(self.cwd.parent / "private.log"))
+        if not hasattr(self, "_wrangler"):
+            command = wrangler_command(self.cwd, env)
+            probe = subprocess.run([*command, "--version"], cwd=self.cwd, env=env,
+                                   stdin=subprocess.DEVNULL, capture_output=True, timeout=60, check=True)
+            require(probe.stdout.decode().strip() == WRANGLER_VERSION)
+            self._wrangler = command
+        if args == ("--version",):
+            return WRANGLER_VERSION
+        token = "NCAM_DB_TOKEN" if args[0] == "d1" else "NCAM_DEPLOY_TOKEN"
+        env.update(CLOUDFLARE_API_TOKEN=credential(token), CLOUDFLARE_ACCOUNT_ID=self.p["account"])
+        result = subprocess.run([*self._wrangler, *args, "--config", "release.toml"],
                                 cwd=self.cwd, env=env, stdin=subprocess.DEVNULL,
                                 capture_output=True, timeout=900, check=True)
         return result.stdout.decode()
@@ -344,7 +383,7 @@ def run(api, save, sleep=time.sleep):
         transition = getattr(api, "transition", False)
         if transition and api.closing:
             # Explicit immediate revocation. Never use this for enabling access.
-            require(p["mode"] in ("owner_only", "public") and api.desired["mode"] == "closed")
+            require(api.desired["mode"] == "closed" and (api.failed_close or p["mode"] in ("owner_only", "public")))
             if api.failed_close:
                 rev = cas("""UPDATE maintenance SET phase='active',job=?,revision=revision+1
                     WHERE revision=? AND phase='failed'""", job, p["revision"])
@@ -452,7 +491,7 @@ def main():
             tar.extractall(folder, filter="data")
         api = Cloud(plan, folder / "ncam-api")
         if plan["operation"] == "deploy":
-            require(re.search(r"\b4\.177\.0\b", api.wrangler("--version")))
+            api.wrangler("--version")
         with args.record.open("x", encoding="utf8") as log:
             def save(data):
                 print(json.dumps(dict(data, sha=sha, ci=run_id)), file=log, flush=True)

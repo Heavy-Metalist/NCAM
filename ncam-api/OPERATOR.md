@@ -6,7 +6,13 @@ are future, separately authorized operations. No production job runs on push.
 ## Prepare once per approved main revision
 
 1. Use a clean trusted checkout and Python 3.12, Git, Node 24 and pinned
-   Wrangler 4.177.0 on PATH. Use a private, encrypted workstation with shell
+   Wrangler 4.177.0 on PATH. Windows also supports Node and npx.cmd with
+   a cached copy. If needed, explicitly prime it once with
+   `npx.cmd --yes wrangler@4.177.0 --version` before entering credentials.
+   The fallback resolves only that package offline, checks the manifest and
+   version, and invokes Node directly for authenticated operations. If an
+   installed Wrangler reports another version, stop and correct PATH.
+   Use a private, encrypted workstation with shell
    recording and debugging off. Run **NCME pull request validation** manually on
    merged main. Both jobs must pass for that SHA. Freeze changes to main, Worker
    versions, routes, bindings and D1 throughout testing. Keep previews off.
@@ -99,7 +105,9 @@ version. Historical Worker versions and database backups have separate retention
 If stopped mid-release, inspect the protected journal in NCAM-recovery under
 your profile. Confirm actual deployment, effective mode, pending versions and
 lock. An explicitly approved close can reclaim a failed owner deployment after
-the previous process has stopped. An ambiguous write, shadow version, stale
+the previous process has stopped. If closed code already received traffic
+but verification failed, a fresh approved close requires the previous window
+to match the D1 release pin. Recovery never restarts its deadline. An ambiguous write, shadow version, stale
 checkout, stranded managed job or broken provider access may require isolation
 and the [recovery runbook](OPERATIONS.md#stop-and-recover). Never assume a
 terminal exit means closure. Keep independent emergency ingress isolation access.

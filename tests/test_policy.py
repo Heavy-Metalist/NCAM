@@ -2,6 +2,10 @@
 import contextlib
 import io
 import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
 import sys
 import unittest
 from unittest.mock import patch
@@ -19,8 +23,8 @@ TOKEN = "0123456789abcdef"*3+"1234567890abcdef"
 
 
 class Provider:
-    def __init__(self):
-        self.db = Fixture()
+    def __init__(self, migration_count=None):
+        self.db = Fixture(migration_count=migration_count)
         p = self.db.p
         self.sha = "a"*40
         self.deployment = p["deployment"]
@@ -44,14 +48,17 @@ class Provider:
         api.cf = self.cf
         api.query = self.db.query
         api.bookmark = self.db.bookmark
-        api.check_bucket = lambda: None
+        api.r2 = lambda: json.dumps(dict(success=True, result=dict(name="ncam-terrain",jurisdiction="eu")))
         api.discover(action, **opts)
         api.values = {k:TOKEN for k in api.change["replace"]}
         return api
 
     def request(self, url, *args, **kw):
         if url.endswith("/health"):
-            return 200, {"X-NCAM-Policy":"1","X-NCAM-Version":self.active["id"]}, b'{"ok":true}'
+            headers = {"X-NCAM-Version":self.active["id"]}
+            if self.active["annotations"]:
+                headers["X-NCAM-Policy"]="1"
+            return 200, headers, b'{"ok":true}'
         mode = next(i["text"] for i in self.active["bindings"] if i["name"]=="NCAM_ACCESS_MODE")
         if mode=="owner_only" and not self.db.query("SELECT 1 FROM owner_access"):
             mode="closed"
@@ -95,11 +102,11 @@ class PolicyTest(unittest.TestCase):
     def setUp(self):
         self.provider = p = Provider()
         self.addCleanup(p.db.sql.close)
-        self.enterContext(patch.object(release,"request",side_effect=p.request))
+        self.enterContext(patch.object(release,"request",side_effect=lambda *a,**kw:self.provider.request(*a,**kw)))
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         self.enterContext(contextlib.redirect_stderr(io.StringIO()))
         real = release.run
-        self.enterContext(patch.object(release,"run",side_effect=lambda a,s:real(a,s,p.db.advance)))
+        self.enterContext(patch.object(release,"run",side_effect=lambda a,s:real(a,s,self.provider.db.advance)))
 
     def test_exact_lease_terrain_and_closure(self):
         p=self.provider
@@ -193,15 +200,23 @@ class PolicyTest(unittest.TestCase):
         self.assertNotIn(TOKEN,json.dumps(api.change))
 
     def test_existing_ten_migration_install(self):
-        p=self.provider
+        self.provider = p = Provider(migration_count=10)
+        self.addCleanup(p.db.sql.close)
         db=p.db
-        db.sql.executescript("""DROP VIEW owner_access; DROP TRIGGER owner_session_cap;
-            DROP TRIGGER owner_state_cap; DROP TRIGGER owner_window_start;
-            DROP TABLE owner_window; DELETE FROM d1_migrations WHERE id=11;""")
+        self.assertEqual(db.state()["phase"],"normal")
+        self.assertEqual(len(db.query("SELECT name FROM d1_migrations")),10)
+        self.assertFalse(db.query("SELECT 1 FROM sqlite_master WHERE name='owner_window'"))
+        # The production predecessor has neither a policy annotation nor the new health header.
+        p.active["annotations"]={}
         with self.assertRaises(ValueError):
             p.operator("test")
         api=p.operator("install")
         self.assertEqual(api.p["pending"][0]["name"],"0011_owner_window.sql")
+        self.assertEqual(api.p["mode"],"closed")
+        self.assertEqual(set(api.p["flags"].values()), {"false"})
+        self.assertEqual((api.p["bucket"],api.p["r2_jurisdiction"]),("ncam-terrain","eu"))
+        self.assertNotIn(policy.GATE, api.expected)
+        self.assertEqual(len(api.p["pending"]),1)
         def wrangler(*args):
             self.assertEqual(db.state()["phase"],"active")
             if args[0]=="d1":
@@ -209,13 +224,19 @@ class PolicyTest(unittest.TestCase):
                 db.query("INSERT INTO d1_migrations(name) VALUES(?)",api.files[-1].name)
                 return ""
             self.assertEqual(args,("deploy","--keep-vars","--message",policy.LABEL+p.sha))
-            p.active=p.latest=dict(p.latest,id=str(uuid.uuid4()))
+            p.active=p.latest=dict(p.latest,id=str(uuid.uuid4()),annotations={"workers/message":policy.LABEL+p.sha})
             p.deployment=str(uuid.uuid4())
             return "Current Version ID: "+p.active["id"]
         api.wrangler=wrangler
         policy.execute(api,p.records.append)
         self.assertEqual(db.state()["phase"],"normal")
         self.assertEqual(api.p["mode"],"closed")
+        self.assertFalse(db.query("SELECT * FROM owner_window"))
+        self.assertEqual(len(db.query("SELECT name FROM d1_migrations")),11)
+        policy.execute(p.operator("test"),p.records.append)
+        self.assertTrue(db.query("SELECT 1 FROM owner_access"))
+        policy.execute(p.operator("close"),p.records.append)
+        self.assertFalse(db.query("SELECT * FROM owner_window"))
 
     def test_staged_candidate_drift_never_receives_traffic(self):
         p=self.provider
@@ -240,3 +261,147 @@ class PolicyTest(unittest.TestCase):
         p.db.query("UPDATE maintenance SET epoch=epoch+1")
         self.assertFalse(p.db.query("SELECT 1 FROM owner_access"))
         self.assertEqual(p.request("/api/session")[1]["X-NCAM-Access-Mode"],"closed")
+
+    def clock(self):
+        self.now=2000000000
+        self.provider.db.sql.create_function("unixepoch",0,lambda:self.now)
+
+    def fresh_close(self):
+        p=self.provider
+        close=p.operator("close")
+        plan=dict(change=close.change,sha=p.sha,ci=1)
+        with patch("builtins.input",return_value="stale"),self.assertRaises(ValueError):
+            policy.approve(plan)
+        digest=release.digest(json.dumps(plan,sort_keys=True,indent=2).encode())
+        with patch("builtins.input",return_value=digest):
+            self.assertEqual(policy.approve(plan),digest)
+        policy.execute(close,p.records.append)
+        close.empty_auth()
+        self.assertFalse(p.db.query("SELECT 1 FROM owner_window"))
+        self.assertNotIn(policy.GATE,policy.secret_names(p.active["bindings"]))
+        self.assertEqual(p.db.state()["phase"],"normal")
+        self.assertEqual(p.request("/api/session")[1]["X-NCAM-Access-Mode"],"closed")
+
+    def test_interruption_then_offline_until_expiry_and_fresh_close(self):
+        self.clock()
+        p=self.provider
+        end=self.now+600
+        def interrupt(*args):
+            self.now=end-1
+            raise KeyboardInterrupt
+        with patch.object(policy,"supervise",side_effect=interrupt), \
+                patch.object(policy,"Operator",side_effect=ConnectionError),self.assertRaises(ConnectionError):
+            policy.operate(p.operator("test"),p.records.append)
+        self.assertEqual(p.db.query("SELECT expires FROM owner_access"),[{"expires":end}])
+        self.now=end
+        self.assertFalse(p.db.query("SELECT 1 FROM owner_access"))
+        self.assertIn(policy.GATE,policy.secret_names(p.active["bindings"]))
+        self.now+=3600
+        self.assertEqual(p.request("/api/session")[0],503)
+        self.fresh_close()
+
+    def test_patch_failure_latches_before_deadline_and_retry_does_not_extend(self):
+        self.clock()
+        p=self.provider
+        end=self.now+600
+        policy.execute(p.operator("test"),p.records.append)
+        self.now+=5
+        close=p.operator("close")
+        def fail_patch(path,*args,**kwargs):
+            if kwargs.get("merge"):
+                raise ConnectionError
+            return p.cf(path,*args,**kwargs)
+        close.cf=fail_patch
+        with self.assertRaises(ConnectionError):
+            policy.execute(close,p.records.append)
+        self.assertEqual(p.db.state()["phase"],"failed")
+        self.assertFalse(p.db.query("SELECT 1 FROM owner_access"))
+        self.assertEqual(p.db.query("SELECT expires FROM owner_window"),[{"expires":end}])
+        with self.assertRaises(ValueError):
+            p.operator("test")
+        with self.assertRaises(ValueError):
+            policy.execute(close,p.records.append)
+        self.now=end+1
+        self.assertFalse(p.db.query("SELECT 1 FROM owner_access"))
+        self.fresh_close()
+
+    def test_close_recovery_after_closed_deploy_and_failed_probes(self):
+        self.clock()
+        p=self.provider
+        end=self.now+1800
+        policy.execute(p.operator("terrain"),p.records.append)
+        p.fail="verifying"
+        with self.assertRaises(ConnectionError):
+            policy.execute(p.operator("close"),p.records.append)
+        self.assertNotIn(policy.GATE,policy.secret_names(p.active["bindings"]))
+        self.assertEqual(p.db.state()["phase"],"failed")
+        self.assertFalse(p.db.query("SELECT 1 FROM owner_access"))
+        self.assertEqual(p.db.query("SELECT expires FROM owner_window"),[{"expires":end}])
+        p.fail=None
+        self.fresh_close()
+        p.db.query("UPDATE maintenance SET phase='failed'")
+        with self.assertRaises(ValueError):
+            p.operator("close")
+
+
+class WranglerTest(unittest.TestCase):
+    def setUp(self):
+        tmp=self.enterContext(tempfile.TemporaryDirectory(prefix="NCAM Windows #42 "))
+        self.cwd=Path(tmp)/"worker"
+        self.cwd.mkdir()
+        (self.cwd/"wrangler.example.toml").write_bytes((api_dir/"wrangler.example.toml").read_bytes())
+        db=Fixture()
+        self.addCleanup(db.sql.close)
+        self.api=release.Cloud(db.p,self.cwd)
+
+    def test_pinned_npx_is_offline_and_never_receives_tokens(self):
+        cache=self.cwd.parent/"npm-cache"
+        modules=cache/"_npx"/"fixture"/"node_modules"
+        shim=modules/".bin"/"wrangler.cmd"
+        entry=modules/"wrangler"/"bin"/"wrangler.js"
+        entry.parent.mkdir(parents=True)
+        entry.touch()
+        manifest=entry.parent.parent/"package.json"
+        manifest.write_text(json.dumps(dict(name="wrangler",version="4.177.0")))
+        which={"npx.cmd":"npx.cmd","node.exe":"node.exe"}.get
+        with patch.dict(os.environ,npm_config_cache=str(cache)), \
+                patch.dict(release.credentials,NCAM_DB_TOKEN="fake-db",NCAM_DEPLOY_TOKEN="fake-worker"), \
+                patch.object(release.shutil,"which",side_effect=which), \
+                patch.object(subprocess,"run") as run:
+            run.side_effect=[subprocess.CompletedProcess([],0,stdout=data) for data in
+                             (str(shim).encode()+b"\r\n",b"4.177.0\r\n",b"ok",b"ok")]
+            self.assertEqual(self.api.wrangler("--version"),"4.177.0")
+            self.api.wrangler("d1","migrations","apply","ncam-db","--remote")
+            with patch.object(self.api,"check_ingress"):
+                self.api.wrangler("deploy","--keep-vars","--message","NCAM policy v1 fixture")
+            locate,probe,migrate,deploy=run.call_args_list
+            self.assertEqual(locate.args[0],["npx.cmd","--offline","--yes","--ignore-scripts",
+                "--package=wrangler@4.177.0","--","where.exe","wrangler.cmd"])
+            for call in (locate,probe):
+                self.assertNotIn("CLOUDFLARE_API_TOKEN",call.kwargs["env"])
+            for call,key in [(migrate,"fake-db"),(deploy,"fake-worker")]:
+                self.assertEqual(call.args[0][:2],["node.exe",str(entry)])
+                self.assertEqual(call.kwargs["env"]["CLOUDFLARE_API_TOKEN"],key)
+                self.assertNotIn(key,str(call.args))
+            manifest.write_text(json.dumps(dict(name="wrangler",version="4.177.1")))
+            run.side_effect=None
+            run.return_value.stdout=str(shim).encode()
+            with self.assertRaises(ValueError):
+                release.wrangler_command(self.cwd,{})
+
+    def test_wrong_version_and_missing_command_fail_before_credentials(self):
+        with patch.object(release.shutil,"which",return_value=None),self.assertRaises(ValueError):
+            self.api.wrangler("--version")
+        with patch.object(release.shutil,"which",return_value="wrangler"),patch.object(subprocess,"run") as run:
+            run.return_value.stdout=b"4.177.0-beta.1"
+            with self.assertRaises(ValueError):
+                self.api.wrangler("--version")
+            self.assertNotIn("CLOUDFLARE_API_TOKEN",run.call_args.kwargs["env"])
+
+    @unittest.skipUnless(os.name=="nt" and os.environ.get("NCAM_CACHED_WRANGLER")=="1",
+                         "Requires Windows runner with explicitly primed npm cache")
+    def test_real_windows_cached_npx(self):
+        which=release.shutil.which
+        with patch.object(release.shutil,"which",side_effect=lambda name:None if name=="wrangler" else which(name)):
+            self.assertEqual(self.api.wrangler("--version"),"4.177.0")
+            self.assertEqual(Path(self.api._wrangler[1]).name,"wrangler.js")
