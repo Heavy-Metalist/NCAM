@@ -68,6 +68,6 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Expand-Archive -LiteralPath $zip -DestinationPath $folder
           Set-Location -LiteralPath $folder
-          node --test ncam-api/tests/packaging.test.mjs ncam-api/tests/preview.test.mjs
+          node --test ncam-api/tests/packaging.test.mjs ncam-api/tests/preview.test.mjs ncam-api/tests/collectors.test.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tests/browser_ci.py --interactive "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"

@@ -27,6 +27,11 @@ run_worker_first = true
 
 [vars]
 NCAM_ACCESS_MODE = "closed"
+HERALD_INGEST_ENABLED = "false"
+HERALD_READ_ENABLED = "false"
+HERALD_SCHEDULER_ENABLED = "false"
+# HERALD_APPROVED_COLLECTOR_VERSION is intentionally absent until independent review.
+# HERALD_SECRET and HERALD_READ_SECRET are distinct encrypted secrets only.
 # Remove legacy NCAM_OPEN separately while closed. Its presence blocks sign-in.
 # Preserve the existing DISCORD_CLIENT_ID text binding.
 # Set PRIVACY_CONTACT_EMAIL as an encrypted Worker secret outside this file.

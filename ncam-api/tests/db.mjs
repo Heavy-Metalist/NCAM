@@ -15,6 +15,7 @@ export function database() {
     sql.exec(readFileSync(new URL("../migrations/0005_property_archive.sql",import.meta.url),"utf8"));
     sql.exec(readFileSync(new URL("../migrations/0006_residence_sequence.sql",import.meta.url),"utf8"));
     sql.exec(readFileSync(new URL("../migrations/0007_herald.sql",import.meta.url),"utf8"));
+    sql.exec(readFileSync(new URL("../migrations/0008_herald_collectors.sql",import.meta.url),"utf8"));
     return {
         sql,
         prepare(query) {

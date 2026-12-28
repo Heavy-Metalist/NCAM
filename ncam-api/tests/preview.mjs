@@ -2,7 +2,7 @@ import {propertyPath,propertyLimit} from "../properties.mjs";
 // Test-only adapter. No Worker entry point imports this file.
 import {loadTerrain} from "./private-terrain.mjs";
 import {createServer} from "node:http";
-import {createHmac,createHash,randomBytes} from "node:crypto";
+import {createHash,randomBytes} from "node:crypto";
 import {existsSync,readFileSync} from "node:fs";
 import {join} from "node:path";
 import {database} from "./db.mjs";
@@ -11,6 +11,8 @@ import {identityContext} from "../identity.mjs";
 import {origin, random, readCookie, sessionCookie, now} from "../security.mjs";
 import {buildMarket} from "../build-market.mjs";
 import worker from "../worker.mjs";
+import {adminPath,processStaged,dueSlot} from "../collectors.mjs";
+import {captureFixture,collectorRequest,redigest,fixtureVersion} from "./collector-fixture.mjs";
 
 const temp = process.argv[2];
 let terrain;
@@ -30,6 +32,8 @@ const accounts = ["Owner", ...members.map(([name]) => name), "New member"];
 const fakeId = index => String(100000000000000000n+BigInt(index));
 const env = {
     HERALD_SECRET:randomBytes(32).toString("hex"),
+    HERALD_READ_SECRET:randomBytes(32).toString("hex"),HERALD_APPROVED_COLLECTOR_VERSION:fixtureVersion,
+    HERALD_INGEST_ENABLED:"true",HERALD_READ_ENABLED:"true",HERALD_SCHEDULER_ENABLED:"true",
     NCAM_ACCESS_MODE:"public", NCAM_VERSION:{id:crypto.randomUUID()}, DB:database(),
     DISCORD_CLIENT_ID:fakeId(100), DISCORD_CLIENT_SECRET:"fixture",
     OWNER_DISCORD_ID:fakeId(0), IDENTITY_HMAC_SECRET:randomBytes(32).toString("hex"),
@@ -93,6 +97,16 @@ function asset(request) {
             <button data-demo="absent">Omit Test_River</button>
             <button data-demo="loss">Population drop</button>
             <button data-demo="invalid">Incomplete</button>
+            <button data-demo="stage-a">Stage collector A</button>
+            <button data-demo="stage-b">Stage collector B</button>
+            <button data-demo="duplicate">Duplicate capture</button>
+            <button data-demo="conflict">Conflicting capture</button>
+            <button data-demo="older">Older capture</button>
+            <button data-demo="concurrent">Concurrent captures</button>
+            <button data-demo="revoked">Revoke A and submit</button>
+            <button data-demo="sync">Simulate next scheduled slot</button>
+            <button data-demo="repeat">Repeat scheduled slot</button>
+            <p id="demo-result" aria-live="polite"></p>
         </div></details>`);
     }
     if (path === "/workspace.css") {
@@ -104,8 +118,10 @@ function asset(request) {
         // Append a local handler in the same module. The HTTP adapter also blocks /auth/.
         body += `
 for (const button of document.querySelectorAll("[data-demo]")) button.onclick=run(async()=>{
-    try { await request("/preview/herald",{scenario:button.dataset.demo}); }
-    finally { $("#sync-refresh").click(); }
+    try {
+        const result=await request("/preview/herald",{scenario:button.dataset.demo});
+        $("#demo-result").textContent=result.summary;
+    } finally { $("#sync-refresh").click(); $("#collector-refresh").click(); }
 });
 $("#login").onclick = run(async () => {
     await request("/preview/login",{account:$("#persona").value});
@@ -182,27 +198,86 @@ await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
 const site = new URL("http://127.0.0.1:"+server.address().port);
 console.log(site.href);
 
-// Only in this loopback adapter. Never pass the browser's headers to the service.
+// These credentials and advancing slot labels are ephemeral, synthetic and
+// accessible only inside the loopback adapter. All submissions exercise the
+// actual Worker route; only simulated slot advancement uses the shared core.
+const demoCollectors=new Map();
+let lastDemo, lastSlot, lastProcessed, slotNumber=0;
+async function demoCollector(headers,label) {
+    if (demoCollectors.has(label)) return demoCollectors.get(label);
+    const response=await worker.fetch(new Request(origin+adminPath,{method:"POST",headers,
+        body:JSON.stringify({action:"register",name:"Synthetic collector "+label})}),env);
+    if (!response.ok) throw Error("Local collector registration failed");
+    const result=await response.json(), c=result.created_credential;
+    demoCollectors.set(label,c);
+    return c;
+}
+async function stage(headers,label,payload) {
+    const c=await demoCollector(headers,label);
+    return worker.fetch(collectorRequest(c.credential,payload),env);
+}
+async function describe(response) {
+    let result={};
+    try { result=await response.json(); } catch {}
+    return "HTTP "+response.status+(result.status?" · "+result.status:"");
+}
+async function simulatedSlot(captureId,repeat=false) {
+    if (!captureId) return new Response(null,{status:409});
+    if (!repeat) {
+        // Distinct Athens slots without advancing real browser/session time.
+        lastSlot=dueSlot(Math.floor(Date.UTC(2035,0,1,8)/1000)+slotNumber++*43200);
+        lastProcessed=captureId;
+    }
+    try { return await processStaged(env,captureId,lastSlot); }
+    catch (error) { return new Response(null,{status:error.status||503}); }
+}
 async function simulate(headers,body) {
     const response=await worker.fetch(new Request(origin+"/api/session",{headers}),env);
     if (!response.ok) return response;
     const user=await response.json();
     if (!user.owner || user.csrf!==headers.get("X-NCAM-CSRF")) return new Response(null,{status:403});
     const {scenario}=JSON.parse(body);
-    const members=Array.from({length:20},(_,i)=>"Local_"+i);
+    const allowed=["all","absent","loss","invalid","stage-a","stage-b","duplicate","conflict","older","concurrent","revoked","sync","repeat"];
+    if (!allowed.includes(scenario)) return new Response(null,{status:400});
+    const names=Array.from({length:20},(_,i)=>"Local_"+i);
     for (const {username} of env.DB.sql.prepare("SELECT DISTINCT username FROM ncpa_residents").all()) {
-        if (!members.some(n=>n.toLowerCase()===username.toLowerCase()) &&
-            !(scenario==="absent" && username.toLowerCase()==="test_river")) members.push(username);
+        if (!names.some(n=>n.toLowerCase()===username.toLowerCase()) &&
+            !(scenario==="absent" && username.toLowerCase()==="test_river")) names.push(username);
     }
-    if (scenario==="loss") members.splice(0,6);
-    const last=env.DB.sql.prepare("SELECT seen FROM herald").get().seen;
-    const stamp=now(), nonce=randomBytes(16).toString("hex");
-    const payload=JSON.stringify({guild:"NewConstance",complete:scenario!=="invalid",
-        collected_at:Math.max((stamp+1)*1000,last+1),member_count:members.length,members});
-    const path="/api/herald/roster";
-    const signature=createHmac("sha256",Buffer.from(env.HERALD_SECRET,"hex"))
-        .update(["v1","POST",path,stamp,nonce,payload].join("\n")).digest("hex");
-    return worker.fetch(new Request(origin+path,{method:"POST",body:payload,headers:{
-        "Content-Type":"application/json","X-Herald-Time":String(stamp),
-        "X-Herald-Nonce":nonce,"X-Herald-Signature":signature}}),env);
+    if (scenario==="loss") names.splice(0,6);
+    const newest=env.DB.sql.prepare("SELECT capture_id,collected FROM herald_captures ORDER BY collected DESC LIMIT 1").get();
+    const ms=Math.max((now()+1)*1000,(newest?.collected||0)+1);
+    const reply=summary=>Response.json({summary});
+    if (scenario==="sync" || scenario==="repeat")
+        return reply(await describe(await simulatedSlot(scenario==="repeat"?lastProcessed:newest?.capture_id,scenario==="repeat")));
+    if (scenario==="duplicate" || scenario==="conflict") {
+        if (!lastDemo) return reply("Stage a synthetic capture first.");
+        const payload=structuredClone(lastDemo.payload);
+        if (scenario==="conflict") { payload.members.reverse(); redigest(payload); }
+        return reply(await describe(await stage(headers,lastDemo.label,payload)));
+    }
+    if (scenario==="revoked") {
+        const c=await demoCollector(headers,"A");
+        const current=(await (await worker.fetch(new Request(origin+adminPath,{headers}),env)).json()).collectors.find(x=>x.id===c.id);
+        // Browser headers include Origin for POST; GET is owner-authenticated.
+        const revoked=await worker.fetch(new Request(origin+adminPath,{method:"POST",headers,
+            body:JSON.stringify({action:"revoke",id:c.id,revision:current.revision})}),env);
+        if (!revoked.ok) return reply(await describe(revoked));
+        return reply(await describe(await stage(headers,"A",captureFixture(names,ms))));
+    }
+    if (scenario==="concurrent") {
+        const older=captureFixture(names,ms), newer=captureFixture(names,ms+1);
+        const results=await Promise.all([stage(headers,"A",older),stage(headers,"B",newer)]);
+        lastDemo={label:"B",payload:newer};
+        return reply((await Promise.all(results.map(describe))).join(" / "));
+    }
+    const label=scenario==="stage-b"?"B":scenario==="stage-a"||scenario==="older"||scenario==="invalid"?"A":(slotNumber%2?"B":"A");
+    const payload=captureFixture(names,scenario==="older"&&newest?newest.collected-1:ms);
+    if (scenario==="invalid") payload.collector_verification.parsed_tooltip_count--;
+    const result=await stage(headers,label,payload);
+    if (!result.ok) return reply(await describe(result));
+    lastDemo={label,payload};
+    if (["all","absent","loss"].includes(scenario))
+        return reply(await describe(await simulatedSlot(payload.collector_verification.capture_id)));
+    return reply(await describe(result));
 }

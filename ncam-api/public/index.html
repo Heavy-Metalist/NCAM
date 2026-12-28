@@ -45,6 +45,25 @@
             <button id="sync-approve" hidden>Approve collection</button>
             <button id="sync-reject" hidden>Reject collection</button>
           </div>
+          <section id="collectors" aria-label="Collectors">
+            <h3>Collectors</h3>
+            <p id="collector-state" aria-live="polite">Refresh to view collector status.</p>
+            <div class="collector-register">
+              <label for="collector-name">Collector name</label>
+              <input id="collector-name" maxlength="48" autocomplete="off" placeholder="Steward or device name">
+              <button id="collector-register">Register collector</button>
+              <button id="collector-refresh">Refresh collectors</button>
+            </div>
+            <div id="collector-list" aria-live="polite"></div>
+            <dialog id="collector-credential" aria-labelledby="collector-credential-title">
+              <h3 id="collector-credential-title">Collector credential</h3>
+              <p>Copy and store securely now. This credential is shown only once and can submit rosters only.</p>
+              <label for="collector-secret">Credential</label>
+              <input id="collector-secret" type="text" readonly autocomplete="off" spellcheck="false">
+              <div class="actions"><button id="collector-copy">Copy credential</button><button id="collector-close">Close</button></div>
+              <p id="collector-copy-status" aria-live="polite"></p>
+            </dialog>
+          </section>
         </details>
         <section class="directory" aria-label="Member directory">
         <div class="tools">

@@ -85,4 +85,34 @@ for (const published of [false,true]) test("local preview isolates cookies, role
     }
     assert.deepEqual(await (await get("market/data/market.json",member)).json(),published ? {mockPublished:true} : {fixture:true});
     assert.equal((await (await get("api/admin/users",owner)).json()).registered,6);
+    // Exercise the new synthetic scenario adapter in the actual loopback server
+    // even on runners without a browser. No real service requests are made.
+    const csrf=(await (await get("api/session",owner)).json()).csrf;
+    const post=(path,data,cookie=owner,key=csrf)=>fetch(url+path,{method:"POST",
+        headers:{cookie,origin:new URL(url).origin,"X-NCAM-Request":"1","X-NCAM-CSRF":key,
+            "Content-Type":"application/json"},body:JSON.stringify(data)});
+    const collectorPanel="api/admin/herald/collectors";
+    assert.equal((await get(collectorPanel,member)).status,403);
+    const newCollector=await post(collectorPanel,{action:"register",name:"Loopback fixture"});
+    assert.equal(newCollector.status,200);
+    const oneTime=await newCollector.json();
+    assert.ok(oneTime.created_credential.credential.startsWith("hc1."));
+    assert.ok(!(await (await get(collectorPanel,owner)).text()).includes(oneTime.created_credential.credential));
+    const sync=(await (await get("api/admin/herald",owner)).json());
+    assert.equal((await post("api/admin/herald",{action:"enable",revision:sync.revision})).status,200);
+    async function demo(scenario,expected) {
+        const response=await post("preview/herald",{scenario});
+        assert.equal(response.status,200);
+        assert.ok((await response.json()).summary.includes(expected));
+    }
+    await demo("all","accepted");
+    await demo("stage-b","staged");
+    await demo("duplicate","duplicate");
+    await demo("conflict","409");
+    await demo("older","409");
+    await demo("invalid","400");
+    await demo("concurrent","201");
+    await demo("revoked","401");
+    await demo("sync","accepted");
+    await demo("repeat","already_processed");
 });
