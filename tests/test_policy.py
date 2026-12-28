@@ -1,5 +1,6 @@
 """Offline Windows/Linux rehearsals. No credentials, real accounts or HTTP."""
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -356,8 +357,7 @@ class WranglerTest(unittest.TestCase):
 
     def test_pinned_npx_is_offline_and_never_receives_tokens(self):
         cache=self.cwd.parent/"npm-cache"
-        modules=cache/"_npx"/"fixture"/"node_modules"
-        shim=modules/".bin"/"wrangler.cmd"
+        modules=cache/"_npx"/hashlib.sha512(b"wrangler@4.177.0").hexdigest()[:16]/"node_modules"
         entry=modules/"wrangler"/"bin"/"wrangler.js"
         entry.parent.mkdir(parents=True)
         entry.touch()
@@ -369,25 +369,21 @@ class WranglerTest(unittest.TestCase):
                 patch.object(release.shutil,"which",side_effect=which), \
                 patch.object(subprocess,"run") as run:
             run.side_effect=[subprocess.CompletedProcess([],0,stdout=data) for data in
-                             (str(shim).encode()+b"\r\n",b"4.177.0\r\n",b"ok",b"ok")]
+                             (b"4.177.0\r\n",b"ok",b"ok")]
             self.assertEqual(self.api.wrangler("--version"),"4.177.0")
             self.api.wrangler("d1","migrations","apply","ncam-db","--remote")
             with patch.object(self.api,"check_ingress"):
                 self.api.wrangler("deploy","--keep-vars","--message","NCAM policy v1 fixture")
-            locate,probe,migrate,deploy=run.call_args_list
-            self.assertEqual(locate.args[0],["npx.cmd","--offline","--yes","--ignore-scripts",
-                "--package=wrangler@4.177.0","--","where.exe","wrangler.cmd"])
-            for call in (locate,probe):
-                self.assertNotIn("CLOUDFLARE_API_TOKEN",call.kwargs["env"])
+            probe,migrate,deploy=run.call_args_list
+            self.assertEqual(probe.args[0],["node.exe",str(entry),"--version"])
+            self.assertNotIn("CLOUDFLARE_API_TOKEN",probe.kwargs["env"])
             for call,key in [(migrate,"fake-db"),(deploy,"fake-worker")]:
                 self.assertEqual(call.args[0][:2],["node.exe",str(entry)])
                 self.assertEqual(call.kwargs["env"]["CLOUDFLARE_API_TOKEN"],key)
                 self.assertNotIn(key,str(call.args))
             manifest.write_text(json.dumps(dict(name="wrangler",version="4.177.1")))
-            run.side_effect=None
-            run.return_value.stdout=str(shim).encode()
             with self.assertRaises(ValueError):
-                release.wrangler_command(self.cwd,{})
+                release.wrangler_command()
 
     def test_wrong_version_and_missing_command_fail_before_credentials(self):
         with patch.object(release.shutil,"which",return_value=None),self.assertRaises(ValueError):

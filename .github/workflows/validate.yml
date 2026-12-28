@@ -66,7 +66,9 @@ jobs:
       - name: Windows policy operator and offline D1 transitions
         shell: pwsh
         run: |
-          ./ncam-api/policy.ps1 --help
+          ./ncam-api/policy.ps1 install --execute --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:npm_config_cache = (npm.cmd config get cache).Trim()
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npx.cmd --yes wrangler@4.177.0 --version
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

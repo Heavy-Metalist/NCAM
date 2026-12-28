@@ -171,7 +171,7 @@ def integrity(query, migrations):
 WRANGLER_VERSION = "4.177.0"
 
 
-def wrangler_command(cwd, env):
+def wrangler_command():
     """Resolve once before approval. Never run npm with a Cloudflare token."""
     binary = shutil.which("wrangler")
     if binary:
@@ -179,20 +179,16 @@ def wrangler_command(cwd, env):
     npx = shutil.which("npx.cmd")
     node = shutil.which("node.exe")
     require(npx and node)
-    # Use npm only to locate the pinned package in the operator's cache.
-    # Bypass cmd shims for authenticated commands, including quoted messages.
+    # npm's libnpmexec keys a single exact spec by the first 16 hex
+    # characters of its SHA-512. Never search arbitrary cached packages,
+    # run an npm install, or pass Cloudflare tokens through a command shim.
     cache = os.environ.get("npm_config_cache")
-    if not cache:
-        cache = str(Path(os.environ["LOCALAPPDATA"]) / "npm-cache")
-    result = subprocess.run(
-        [npx, "--offline", "--yes", "--ignore-scripts", "--package=wrangler@" + WRANGLER_VERSION,
-         "--", "where.exe", "wrangler.cmd"],
-        cwd=cwd, env=dict(env, npm_config_cache=cache), stdin=subprocess.DEVNULL,
-        capture_output=True, timeout=60, check=True)
-    shim = Path(result.stdout.decode().splitlines()[0])
-    package = shim.parent.parent / "wrangler"
-    require(shim.is_absolute() and shim.name.lower() == "wrangler.cmd" and
-            shim.parent.name == ".bin" and package.resolve().is_relative_to(Path(cache).resolve()))
+    root = Path(cache) if cache else Path(os.environ["LOCALAPPDATA"]) / "npm-cache"
+    require(root.is_absolute())
+    spec = "wrangler@" + WRANGLER_VERSION
+    key = hashlib.sha512(spec.encode()).hexdigest()[:16]
+    package = root / "_npx" / key / "node_modules" / "wrangler"
+    require(package.resolve().is_relative_to(root.resolve()))
     manifest = json.loads((package / "package.json").read_text(encoding="utf-8"))
     require(manifest["name"] == "wrangler" and manifest["version"] == WRANGLER_VERSION)
     entry = package / "bin" / "wrangler.js"
@@ -319,7 +315,7 @@ class Cloud:
         env.update(CI="true", HOME=str(self.cwd.parent), USERPROFILE=str(self.cwd.parent), WRANGLER_SEND_METRICS="false",
                    WRANGLER_LOG_PATH=str(self.cwd.parent / "private.log"))
         if not hasattr(self, "_wrangler"):
-            command = wrangler_command(self.cwd, env)
+            command = wrangler_command()
             probe = subprocess.run([*command, "--version"], cwd=self.cwd, env=env,
                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=60, check=True)
             require(probe.stdout.decode().strip() == WRANGLER_VERSION)
