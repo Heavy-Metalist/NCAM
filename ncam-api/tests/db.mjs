@@ -8,6 +8,9 @@ import {readFileSync} from "node:fs";
 export function database(filename=":memory:") {
     const sql = new DatabaseSync(filename);
     sql.exec("PRAGMA foreign_keys = ON");
+    // Local file-backed preview only: prevent costly fsync on every tile receipt
+    // and auth/rate-limit update on slow Windows temp volumes. Production D1 is unchanged.
+    if(filename!==":memory:") sql.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
     if (!sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ncpa_terrain_state'").get()) {
     sql.exec(readFileSync(new URL("../migrations/0001_identity.sql",import.meta.url),"utf8"));
     sql.exec(readFileSync(new URL("../migrations/0002_properties.sql",import.meta.url),"utf8"));
