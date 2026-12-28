@@ -6,8 +6,8 @@ import {database} from "./db.mjs";
 import {identityContext} from "../identity.mjs";
 import {digest,random,now,origin,sessionCookie} from "../security.mjs";
 import worker from "../worker.mjs";
-import {memoryBucket,localBucket,rgbPNG,seedTerrain} from "./terrain-store.mjs";
-import {mkdtempSync,rmSync} from "node:fs";
+import {memoryBucket,localBucket,rgbPNG,seedTerrain,prepareTerrain} from "./terrain-store.mjs";
+import {mkdtempSync,rmSync,unlinkSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {rectangle,tileCount,tilePlan,tileShape,viewportTiles,filenameCoordinates,MAX_TILE} from "../public/plots/terrain-layout.js";
@@ -188,4 +188,40 @@ test("local private tiles and active SQLite metadata survive a restart",async()=
         const tile=await local.TERRAIN.get(`caeldun/v1/${id}/0/0/0/${row.digest}.png`);
         assert.equal(tile.size,row.bytes);
     }finally{db?.sql.close();rmSync(directory,{recursive:true,force:true});}
+});
+
+test("rollback rejects incomplete receipts and keeps the active version",async()=>{
+    const a=await start();await fill(a);await act("activate",a);
+    const previous=current().active;
+    const b=await start();await fill(b);await act("activate",b);
+    const active=current();
+    sql.prepare("DELETE FROM ncpa_terrain_tiles WHERE region_id=? AND level=0").run(a);
+    assert.equal((await act("rollback",previous)).status,409);
+    assert.deepEqual(current(),active);
+});
+
+test("persistent preview repairs missing original tiles without publishing or replacing overlays",async()=>{
+    const directory=mkdtempSync(join(tmpdir(),"terrain-repair-"));
+    const file=join(directory,"preview.sqlite"),bucket=join(directory,"tiles");
+    const local={DB:database(file),TERRAIN:localBucket(bucket),NCPE_TERRAIN_ENABLED:"true"};
+    try{
+        const source=rgbPNG(816,816,(x,z)=>[x%256,z%256,123]);
+        const id=await prepareTerrain(local,source,-2624,14048);
+        const first=await (await terrainManifest(local)).json();
+        const digest=local.DB.sql.prepare("SELECT digest FROM ncpa_terrain_tiles WHERE region_id=? AND level=0 AND tx=0 AND tz=0").get(id).digest;
+        const key=`caeldun/v1/${id}/0/0/0/${digest}.png`;
+        const original=(await local.TERRAIN.get(key)).body;
+        await seedTerrain(local,rgbPNG(512,512,()=>[1,2,3]),-2624,14048);
+        const second=await (await terrainManifest(local)).json();
+        local.DB.sql.close();unlinkSync(join(bucket,key));
+        local.DB=database(file);
+        await prepareTerrain(local,rgbPNG(816,816,()=>[2,3,4]),-2624,14048);
+        assert.equal(await local.TERRAIN.get(key),null);
+        await prepareTerrain(local,source,-2624,14048);
+        assert.deepEqual(await (await terrainManifest(local)).json(),second);
+        local.DB.sql.prepare("UPDATE ncpa_terrain_state SET active=?,revision=revision+1").run(first.active);
+        local.DB.sql.close();local.DB=database(file);
+        assert.deepEqual(await (await terrainManifest(local)).json(),{...first,revision:second.revision+1});
+        assert.deepEqual((await local.TERRAIN.get(key)).body,original);
+    }finally{local.DB.sql.close();rmSync(directory,{recursive:true,force:true});}
 });

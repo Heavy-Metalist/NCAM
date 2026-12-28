@@ -4,11 +4,13 @@ const LIMIT=96,CONCURRENCY=4;
 const prefix="/api/ncpa/terrain/tile/";
 const id=(r,t)=>r.id+"/"+t.level+"/"+t.tx+"/"+t.tz;
 export class TileRenderer {
-    constructor(redraw) {
+    constructor(redraw,report=()=>{}) {
+        this.report=report;
         this.redraw=redraw;this.regions=[];this.cache=new Map();this.pending=new Map();
         this.failure=new Map();this.desired=new Map();this.generation=0;
     }
     reset(regions) {
+        clearTimeout(this.retry);this.retry=null;this.report("");
         this.generation++;this.regions=regions;
         for(const bitmap of this.cache.values()) bitmap.close();
         this.cache.clear();this.failure.clear();this.desired.clear();
@@ -33,6 +35,11 @@ export class TileRenderer {
             for(const t of tiles) if(desired.size<LIMIT) desired.set(id(r,t),{r,t});
         }
         this.desired=desired;
+        const failures=[...desired.keys()].filter(k=>this.failure.has(k));
+        this.report(failures.length?"Terrain tiles unavailable. Toggle Terrain to retry. Check private storage or reimport the original PNG if needed.":"");
+        clearTimeout(this.retry);
+        const now=Date.now(),waiting=failures.map(k=>this.failure.get(k)).filter(time=>Number.isFinite(time)&&time>now);
+        if(waiting.length)this.retry=setTimeout(()=>this.redraw(),Math.min(...waiting)-now+10);
         for(const [k,c] of this.pending) if(!desired.has(k)) c.abort();
         for(const {r,tiles} of visible) {
             // An unavailable replacement shows grid, not misleading old imagery.
@@ -63,7 +70,8 @@ export class TileRenderer {
                 Number(response.headers.get("content-length"))>MAX_TILE)throw Error();
             const blob=await response.blob();if(blob.size>MAX_TILE)throw Error();
             const bitmap=await createImageBitmap(blob);
-            if(bitmap.width!==t.pw||bitmap.height!==t.ph||generation!==this.generation||!this.desired.has(k)||controller.signal.aborted){
+            if(bitmap.width!==t.pw||bitmap.height!==t.ph){bitmap.close();throw Error();}
+            if(generation!==this.generation||!this.desired.has(k)||controller.signal.aborted){
                 bitmap.close();return;
             }
             this.cache.set(k,bitmap);
@@ -71,7 +79,10 @@ export class TileRenderer {
             this.failure.delete(k);this.redraw();
         }catch{
             if(generation===this.generation&&this.desired.has(k)){
-                this.failure.set(k,Date.now()+60000);
+                // One automatic retry per view. A missing object must not
+                // generate indefinite background traffic.
+                this.failure.set(k,this.failure.has(k)?Infinity:Date.now()+60000);
+                this.redraw();
                 while(this.failure.size>LIMIT)this.failure.delete(this.failure.keys().next().value);
             }
         }finally{
@@ -79,6 +90,6 @@ export class TileRenderer {
         }
     }
     pause() {
-        this.desired.clear();for(const c of this.pending.values())c.abort();
+        clearTimeout(this.retry);this.failure.clear();this.report("");this.desired.clear();for(const c of this.pending.values())c.abort();
     }
 }

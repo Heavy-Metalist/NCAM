@@ -6,7 +6,11 @@ export function setupTerrainManager(csrf,refresh) {
     const panel=$("#terrain-manager"), status=$("#terrain-status"),file=$("#terrain-file");
     const x=$("#terrain-x"),z=$("#terrain-z"),mini=$("#terrain-preview"),upload=$("#terrain-upload");
     let bitmap,info,locked=false,prepared=false;
-    const setStatus=text=>status.textContent=text;
+    const setStatus=text=>{
+        status.textContent=text;
+        if(panel.open && (text.startsWith("Staging 0") || text.startsWith("Upload complete") || text.startsWith("Error")))
+            status.scrollIntoView({block:"nearest"});
+    };
     const controls=()=>{for(const element of panel.querySelectorAll("button,input,select"))element.disabled=locked||element.dataset.blocked==="true";upload.disabled=locked||!prepared||!info?.enabled;};
     const request=async(path=endpoint,body,blob)=>{
         const headers={"X-NCAM-Request":"1"};
@@ -23,7 +27,10 @@ export function setupTerrainManager(csrf,refresh) {
                 const seconds=Number(response.headers.get("retry-after")||2**attempt);
                 if(Number.isFinite(seconds)&&seconds>=0&&seconds<=60){await sleep(Math.max(1,seconds)*1000);continue;}
             }
-            throw Error(response.status===409?"Terrain state changed or stage is incomplete. Refresh and retry.":
+            throw Error(response.status===409 && body?.action==="rollback"?"Refresh history and retry. If the version is incomplete, restore its backup or stage the original PNG.":
+                response.status===429?"Too many requests. Wait a minute, then retry.":
+                response.status===409 && body?.action==="start"?"Refresh version history, abandon unused stages and check import limits before retrying.":
+                response.status===409?"Terrain state changed or stage is incomplete. Refresh and retry.":
                 response.status===403||response.status===401?"Owner session required. Sign in again.":
                 response.status===503?"Private terrain storage is disabled or unavailable.":
                 "Terrain request rejected ("+response.status+").");
@@ -37,7 +44,8 @@ export function setupTerrainManager(csrf,refresh) {
             const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.action=action;b.dataset.version=id;b.dataset.blocked=String(disabled);b.disabled=disabled;
             b.onclick=()=>task(async()=>{
                 if(action==="activate"&&!confirm("Activate this complete regional import? Existing properties and working regions will not change."))return;
-                if(action==="rollback"&&!confirm("Switch the active terrain version? Properties and authorized regions are unaffected."))return;
+                if(action==="rollback"&&!confirm(id==="empty"?"Hide all terrain and show only the grid? Restore a dated version to see imagery.":"Restore this version’s terrain? Properties and authorized regions are unaffected."))return;
+                setStatus("Updating terrain…");
                 await request(endpoint,{action,id,revision:info.revision});await refresh();await reload();
                 setStatus(action==="abandon"?"Staged upload abandoned.":"Active terrain updated.");
             });target.append(b);
@@ -52,14 +60,14 @@ export function setupTerrainManager(csrf,refresh) {
             li.textContent=v.id==="empty"?"Grid only":(r?`X ${r.x}, Z ${r.z} · ${r.width} × ${r.height} · `:"")+new Date(v.created*1000).toLocaleString();
             if(v.id!=="empty")li.append(" · "+v.id.slice(0,8));
             if(v.id===data.active)li.append(" · Active");
-            else button("Restore","rollback",v.id,li);
+            else button(v.id==="empty"?"Show grid only":"Restore","rollback",v.id,li);
             list.append(li);
         }
         if(!data.enabled)upload.disabled=true;
     }
     async function task(fn) {
         if(locked)return;locked=true;controls();
-        try{await fn();}catch(e){setStatus(e.message||"Terrain operation unavailable.");}
+        try{await fn();}catch(e){setStatus("Error · "+(e.message||"Terrain operation unavailable.")+" Check the file, coordinates and current stages before retrying.");}
         finally{locked=false;controls();}
     }
     function preview() {
@@ -84,7 +92,11 @@ export function setupTerrainManager(csrf,refresh) {
     x.oninput=z.oninput=preview;
     file.onchange=()=>task(async()=>{
         prepared=false;bitmap?.close();bitmap=null;mini.hidden=true;
-        const selected=file.files[0];if(!selected)return;
+        const selected=file.files[0];
+        file.value=""; // Selecting the same PNG again must fire change.
+        $("#terrain-coverage").textContent="";
+        x.value=z.value="";
+        if(!selected){setStatus("Choose a terrain file.");return;}
         if(selected.size>MAX_SOURCE)throw Error("Region file must be at most 32 MiB.");
         setStatus("Validating local file…");
         let bytes=new Uint8Array(await selected.arrayBuffer()),name=selected.name;
@@ -93,7 +105,7 @@ export function setupTerrainManager(csrf,refresh) {
         const metadata=await validatePNG(bytes);
         const image=await createImageBitmap(new Blob([bytes],{type:"image/png"}));
         if(image.width!==metadata.width||image.height!==metadata.height){image.close();throw Error("Image dimensions changed during decoding.");}
-        replaceBitmap(image,filenameCoordinates(name));setStatus("Confirm the northwest block coordinates before staging.");
+        replaceBitmap(image,filenameCoordinates(name));setStatus(selected.name+" · Confirm the northwest block coordinates before staging.");
     });
     // Synthetic generator is exposed only by the loopback preview adapter.
     $("#terrain-synthetic").onclick=()=>task(async()=>{
@@ -113,6 +125,7 @@ export function setupTerrainManager(csrf,refresh) {
         if(!prepared||!bitmap)return;
         const r={x:Number(x.value),z:Number(z.value),width:bitmap.width,height:bitmap.height};
         if(!rectangle(r)||!confirm("Stage this exact region? No active terrain changes until explicit activation."))return;
+        setStatus(`Staging 0 / ${tileCount(r)} tiles…`);
         const stage=await request(endpoint,{action:"start",revision:info.revision,...r});
         const tile=document.createElement("canvas"),ctx=tile.getContext("2d",{alpha:false});
         let done=0;
@@ -128,6 +141,7 @@ export function setupTerrainManager(csrf,refresh) {
             }
             setStatus("Upload complete. Select Activate to publish the staged region.");
         }finally{tile.width=tile.height=1;await reload();}
+        $("#terrain-stages").querySelector('[data-version="'+stage.id+'"]')?.scrollIntoView({block:"nearest"});
     });
     $("#terrain-region-add").onclick=()=>task(async()=>{
         const r={};for(const k of ["x","z","width","height"]){

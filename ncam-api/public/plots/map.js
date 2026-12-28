@@ -5,15 +5,18 @@ import {TileRenderer} from "./terrain-render.js";
 import {setupTerrainManager} from "./terrain-import.js";
 import {classification,kinds,validPropertyName,generatedResidence,validResident} from "./land.js";
 import {labels} from "./labels.js";
-import {stroke,fit,inside,chunk,locate,outline,size,zoom} from "./geometry.js";
+import {stroke,fit,connectedExtent,inside,chunk,locate,outline,size,zoom} from "./geometry.js";
 
 const $ = selector => document.querySelector(selector);
 const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
-let area=home,working=[home],regions=[], autoFit=true;
-const renderer=new TileRenderer(redraw);
+let overviewArea=home,area=home,working=[home],regions=[], autoFit=true;
+const renderer=new TileRenderer(redraw,message=>{
+    const notice=$("#tile-error");
+    if(notice.textContent!==message)notice.textContent=message;
+});
 const editable=point=>working.some(r=>inside(r,point));
-const navigable=point=>inside(area,point)||editable(point)||!!occupancy.get(chunk(point).join())||regions.some(r=>inside(r,point));
+const navigable=point=>inside(home,point)||editable(point)||!!occupancy.get(chunk(point).join())||regions.some(r=>inside(r,point));
 let selected = null, editor = false, editing = null, inspected = null, brush = null;
 let records = [], occupancy = new Map(), busy = false;
 const past = [], future = [];
@@ -36,11 +39,12 @@ new ResizeObserver(() => {
     canvas.width = width*ratio;
     canvas.height = height*ratio;
     if (!width || !height) return;
-    if (autoFit) centre();
+    if (autoFit || !view || view.scale<fit(area,width,height).scale) centre();
     redraw();
 }).observe(canvas);
 async function refreshTerrain() {
     const data=await request("/api/ncpa/terrain");
+    overviewArea=connectedExtent(home,data.regions);
     working=data.working;regions=data.regions;renderer.reset(regions);
     const select=$("#terrain-region"),previous=select.value;
     select.replaceChildren(new Option("New Constance","home"));
@@ -51,14 +55,15 @@ async function refreshTerrain() {
         select.add(new Option(`X ${r.x}, Z ${r.z} · ${r.width} × ${r.height}`,r.id));
     }
     if([...select.options].some(o=>o.value===previous))select.value=previous;
-    else if(previous!=="home"){select.value="home";area=home;centre();}
+    area=choices.find(r=>r.id===select.value)||overviewArea;
+    if(width && height) centre();
     $("#terrain").disabled=!regions.length;$("#terrain").checked=!!regions.length;
     redraw();
 }
 $("#terrain-region").onchange=()=>{
     if(drag||busy)return;
     const value=$("#terrain-region").value;
-    area=value==="home"?home:[...regions,...working].find(r=>r.id===value)||home;
+    area=[...regions,...working].find(r=>r.id===value)||overviewArea;
     reset();centre();
 };
 
@@ -733,7 +738,7 @@ $("#tools").onclick = event => {
 };
 $("#plus").onclick = () => magnify(1.25);
 $("#minus").onclick = () => magnify(0.8);
-$("#home").onclick = ()=>{area=home;$("#terrain-region").value="home";centre();};
+$("#home").onclick = ()=>{area=overviewArea;$("#terrain-region").value="home";centre();};
 $("#clear").onclick = clear;
 $("#inspect").onclick = $("#cancel").onclick = reset;
 $("#draft").onclick = () => begin();

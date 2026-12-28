@@ -33,7 +33,7 @@ export function outline(cells) {
 
 export function fit(area,width,height) {
     return {x:area.x+area.width/2,z:area.z+area.height/2,
-        scale:Math.min(width/area.width,height/area.height)};
+        scale:Math.min(10,width/area.width,height/area.height)};
 }
 
 export function inside(area,{x,z}) {
@@ -66,4 +66,22 @@ export function stroke(from,to,area) {
     }
     visit(to);
     return result;
+}
+
+// Grow from the home footprint through overlapping or edge-adjacent
+// imports. Test actual rectangles, never gaps inside their bounding box.
+export function connectedExtent(home,regions) {
+    const connected=[home],remaining=new Set(regions);
+    let {x,z,width,height}=home;
+    let east=x+width,south=z+height;
+    for(const a of connected) for(const b of remaining) {
+        const dx=Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x);
+        const dz=Math.min(a.z+a.height,b.z+b.height)-Math.max(a.z,b.z);
+        if(dx<0 || dz<0 || (!dx && !dz)) continue;
+        remaining.delete(b);
+        connected.push(b);
+        x=Math.min(x,b.x); z=Math.min(z,b.z);
+        east=Math.max(east,b.x+b.width); south=Math.max(south,b.z+b.height);
+    }
+    return {x,z,width:east-x,height:south-z};
 }

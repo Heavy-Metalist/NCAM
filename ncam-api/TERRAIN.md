@@ -24,8 +24,12 @@ at most 256 × 256 pixels. The native level is lossless at one pixel/block;
 coarser levels use nearest-neighbor sampling. Non-chunk-aligned terrain
 origins and partial edge tiles are supported. Region placement is absolute;
 expansion, overlay, rollback and changing camera do not translate parcel keys.
-The old Home button always returns to New Constance. Navigate to active
-terrain and authorized working regions using the region dropdown.
+Home fits New Constance and all active imports connected to it by overlap
+or a shared edge. A disconnected settlement does not shrink the city.
+The region dropdown fits the chosen rectangle independently. The zoom floor
+uses the smaller of viewport width / region width and viewport height / region
+height, capped at the existing maximum zoom. Activation, restoration and resize
+recompute this fit. Working boundaries are independent of the camera.
 
 ## Storage and atomic publication
 
@@ -87,7 +91,13 @@ Open NCPE → Map layers → Manage terrain (Owner only).
    at its true absolute coordinates. To expand, import another regional
    export (overlap is safe) or a larger individual map. For distant settlements,
    use a separate region. There is no need to stitch a giant PNG.
-4. To change pixel versions, use Restore in history; to authorize additional
+4. To change pixel versions, use **Restore** on a dated entry. **Show grid only**
+   explicitly selects the empty version, which contains no imagery. Restoration
+   checks published layer references and tile receipts before switching.
+   Missing physical objects are detected when read. The map warns and retries
+   once after a minute. Toggle Terrain to retry immediately. If storage is lost,
+   recover it from backup or reimport the original and explicitly activate it.
+5. To authorize additional
    property editing, separately enter a chunk-aligned working rectangle and
    confirm. This authorization is additive and survives terrain rollback.
 
@@ -207,6 +217,11 @@ desired; never commit or distribute it. Never use actual guildmember data.
 Existing `--terrain <external PNG or single-image ZIP>` remains compatible
 for the original 816×816 chunk-aligned New Constance export with its original
 coordinate suffix. It seeds the tiled local store on an empty version.
+With a nonempty active version, the preview can recover missing original seed
+tiles on restart using the same external file. Only matching SHA-256 receipts
+are eligible. This does not publish an overlay or move the version pointer.
+Keep the whole state directory together. Later browser imports may have different
+encodings and require their own backup or a fresh staged upload.
 Use the Owner import UI for expanded/nonaligned region exports instead.
 The old preview-only full image compatibility response is not used by the
 new renderer. No operator data is included in the interactive preview ZIP.
