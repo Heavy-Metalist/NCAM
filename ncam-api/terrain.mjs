@@ -99,13 +99,7 @@ export async function terrainAdmin(env,session,request) {
     }else if(action==="rollback"){
         changed(await db.prepare(`UPDATE ncpa_terrain_state SET active=?,revision=revision+1
             WHERE singleton=1 AND revision=? AND active<>?
-            AND EXISTS(SELECT 1 FROM ncpa_terrain_versions v WHERE v.id=?
-                AND (v.id='empty' OR json_array_length(v.layers)>0)
-                AND NOT EXISTS(SELECT 1 FROM json_each(v.layers) j
-                    LEFT JOIN ncpa_terrain_regions r ON r.id=j.value
-                    WHERE r.id IS NULL OR r.status<>'published' OR r.expected<>(
-                        SELECT count(*) FROM ncpa_terrain_tiles t WHERE t.region_id=r.id AND t.ready=1)))
-            AND ${live}`)
+            AND EXISTS(SELECT 1 FROM ncpa_terrain_versions WHERE id=?) AND ${live}`)
             .bind(id,revision,id,id,...guard(session)).run());
     }else check(false);
     return ownerInfo(env);

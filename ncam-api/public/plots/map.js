@@ -10,11 +10,8 @@ import {stroke,fit,connectedExtent,inside,chunk,locate,outline,size,zoom} from "
 const $ = selector => document.querySelector(selector);
 const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
-let overviewArea=home,area=home,working=[home],regions=[], autoFit=true;
-const renderer=new TileRenderer(redraw,message=>{
-    const notice=$("#tile-error");
-    if(notice.textContent!==message)notice.textContent=message;
-});
+let activeVersion,overviewArea=home,area=home,working=[home],regions=[], autoFit=true;
+const renderer=new TileRenderer(redraw);
 const editable=point=>working.some(r=>inside(r,point));
 const navigable=point=>inside(home,point)||editable(point)||!!occupancy.get(chunk(point).join())||regions.some(r=>inside(r,point));
 let selected = null, editor = false, editing = null, inspected = null, brush = null;
@@ -56,7 +53,8 @@ async function refreshTerrain() {
     }
     if([...select.options].some(o=>o.value===previous))select.value=previous;
     area=choices.find(r=>r.id===select.value)||overviewArea;
-    if(width && height) centre();
+    if(activeVersion!==data.active && width && height) centre();
+    activeVersion=data.active;
     $("#terrain").disabled=!regions.length;$("#terrain").checked=!!regions.length;
     redraw();
 }

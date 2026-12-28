@@ -1,6 +1,5 @@
 // Exercise the actual preview server and browser cookie jar, without the CI session adapter.
-import {fixture} from "./terrain-fixture.mjs";
-import {existsSync,writeFileSync} from "node:fs";
+import {existsSync} from "node:fs";
 import {join} from "node:path";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
@@ -136,20 +135,9 @@ try {
                 await evaluate("window.confirm=()=>true");
                 await click("#terrain-manage");
                 await wait("document.querySelector('#terrain-status').textContent==='Ready.' && !document.querySelector('#terrain-close').disabled");
-                const png=join(profile,"fixture_x-2624_z14048.png");
-                writeFileSync(png,fixture());
-                let original;
-                for(const choice of ["png","replace","expand","distant"]){
-                    if(choice==="png"){
-                        const {root}=await command("DOM.getDocument",{});
-                        const {nodeId}=await command("DOM.querySelector",{nodeId:root.nodeId,selector:"#terrain-file"});
-                        await command("DOM.setFileInputFiles",{nodeId,files:[png]});
-                        await wait("document.querySelector('#terrain-status').textContent.includes('fixture_x')");
-                        assert.equal(await evaluate("document.querySelector('#terrain-x').value"),"-2624");
-                    }else{
-                        await evaluate("document.querySelector('#terrain-synthetic-kind').value="+JSON.stringify(choice));
-                        await click("#terrain-synthetic");
-                    }
+                for(const choice of ["home","replace","expand","distant"]){
+                    await evaluate("document.querySelector('#terrain-synthetic-kind').value="+JSON.stringify(choice));
+                    await click("#terrain-synthetic");
                     await wait("!document.querySelector('#terrain-upload').disabled");
                     await click("#terrain-upload");
                     // Larger regional pyramids may take more than the usual 5 seconds on CI.
@@ -162,28 +150,32 @@ try {
                     assert.ok(ready, "Synthetic terrain stage did not complete");
                     await click("#terrain-stages button");
                     await wait("document.querySelector('#terrain-status').textContent==='Active terrain updated.'");
-                    if(choice==="replace")original=await evaluate("document.querySelector('[data-action=rollback]:not([data-version=empty])').dataset.version");
                 }
                 await click("#terrain-close");
+                // Observe the canvas chunk transform, including the minimum after resize.
+                await evaluate(`(() => {
+                    const c=document.querySelector("canvas"),ctx=c.getContext("2d"),scale=ctx.scale;
+                    ctx.scale=function(x,y){window.chunkStep=x;return scale.call(this,x,y)};
+                    window.fits=blocks=>Math.abs(window.chunkStep/16-Math.min(c.clientWidth,c.clientHeight)/blocks)<1e-8;
+                })()`);
                 await evaluate("(()=>{const select=document.querySelector('#terrain-region');select.selectedIndex=select.options.length-1;select.dispatchEvent(new Event('change'));})()");
                 await wait("document.querySelector('#block').textContent.includes('Z -')");
+                await wait("fits(816)");
                 await click("#home");
-                await wait("document.querySelector('#block').textContent==='X -2224   Z 14448'");
+                await wait("document.querySelector('#block').textContent==='X -2224   Z 14448' && fits(1600)");
+                await click("#plus");
+                await wait("!fits(1600)");
+                await click("#minus");
+                await wait("fits(1600)");
+                await command("Emulation.setDeviceMetricsOverride",{width:360,height:800,deviceScaleFactor:1,mobile:true});
+                await wait("document.querySelector('canvas').clientWidth<=360 && fits(1600)");
+                await command("Emulation.setDeviceMetricsOverride",{width:1280,height:840,deviceScaleFactor:1,mobile:false});
+                await wait("document.querySelector('canvas').clientWidth>360 && fits(1600)");
                 await click("#terrain-manage");
                 await wait("document.querySelector('#terrain-status').textContent==='Ready.' && !document.querySelector('#terrain-close').disabled && !!document.querySelector('[data-action=rollback][data-version=empty]:enabled')");
-                await click('[data-version="'+original+'"]');
-                await wait("document.querySelector('#terrain-status').textContent==='Active terrain updated.' && document.querySelector('#block').textContent==='X -2216   Z 14456'");
-                // Read the actual restored quadrant colours, away from grid lines
-                // and the selected property. A manifest or HTTP 200 alone isn't enough.
-                await wait(`(() => {
-                    const c=document.querySelector("canvas"),ctx=c.getContext("2d");
-                    const scale=Math.min(c.clientWidth,c.clientHeight)/816;
-                    return [[-400,-400,39],[400,-400,83],[-400,400,36],[400,400,52]].every(([dx,dz,red])=>
-                        ctx.getImageData(c.width*(0.5+dx*scale/c.clientWidth),
-                            c.height*(0.5+dz*scale/c.clientHeight),1,1).data[0]===red);
-                })()`);
                 await click("[data-action=rollback][data-version=empty]");
                 await wait("document.querySelector('#terrain-status').textContent==='Active terrain updated.' && document.querySelector('#terrain').disabled");
+                await wait("fits(816) && document.querySelector('#block').textContent==='X -2216   Z 14456'");
                 await click("#terrain-close");
                 await click("#home");
                 await click("canvas");

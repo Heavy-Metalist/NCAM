@@ -145,19 +145,3 @@ from NCPE → Manage terrain. Use optional `--state-dir` outside the repository
 to retain the isolated preview DB and tile store across restarts. The original
 external `--terrain` option still seeds the 816 × 816 map. No actual terrain
 is included in the repository or preview download.
-
-For a persistent New Constance rehearsal, extract the preview ZIP and run
-from its root in PowerShell. Use your existing private state directory if
-you already have one. Back it up while the preview is stopped.
-
-```powershell
-py -3 -B .\preview.py --state-dir "$HOME\NCAM-preview-state" --terrain "$HOME\Downloads\2026-12-27_18.17.25_x-2624_z14048.zip"
-```
-
-As Owner, use **Manage terrain** to stage and explicitly activate an expansion.
-Home fits connected terrain. Navigate to a distant settlement to fit it separately.
-Restore the dated 816 × 816 version to recover the original view. **Show grid only**
-intentionally hides imagery. To reimport, select the PNG, check X -2624 and Z 14048,
-confirm staging, wait for the tile count to complete and click **Activate**.
-Stop with Ctrl+C and restart with the same `--state-dir` to verify persistence.
-Supplying the original again can repair missing matching seed tiles.

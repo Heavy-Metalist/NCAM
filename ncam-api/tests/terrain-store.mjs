@@ -72,42 +72,13 @@ export async function seedTerrain(env,bytes,x,z){
     const layers=JSON.parse(previous.layers);if(layers.length>=128)throw Error("Local terrain layer cap");
     db.prepare("INSERT INTO ncpa_terrain_regions VALUES(?,?,?,?,?,?,?,?,?)")
         .run(id,s.revision,x,z,image.width,image.height,tileCount(region),now(),"staging");
-    for(const {t,png,hash} of pyramid(image,region)){
+    for(const t of tilePlan(region)){
+        const factor=2**t.level,png=rgbPNG(t.pw,t.ph,(u,v)=>image.pixel(
+            Math.min(t.x-x+t.width-1,t.x-x+u*factor),Math.min(t.z-z+t.height-1,t.z-z+v*factor)));
+        const hash=createHash("sha256").update(png).digest("hex");
         await env.TERRAIN.put(`caeldun/v1/${id}/${t.level}/${t.tx}/${t.tz}/${hash}.png`,png);
         db.prepare("INSERT INTO ncpa_terrain_tiles VALUES(?,?,?,?,?,?,1)").run(id,t.level,t.tx,t.tz,hash,png.length);
     }
     db.prepare("INSERT INTO ncpa_terrain_versions VALUES(?,?,?,?,?)").run(version,s.active,id,JSON.stringify([...layers,id]),now());
     return id;
-}
-
-
-// Generate exactly the same bytes for first publication and local recovery.
-function* pyramid(image,region) {
-    const {x,z}=region;
-    for(const t of tilePlan(region)){
-        const factor=2**t.level,png=rgbPNG(t.pw,t.ph,(u,v)=>image.pixel(
-            Math.min(t.x-x+t.width-1,t.x-x+u*factor),Math.min(t.z-z+t.height-1,t.z-z+v*factor)));
-        const hash=createHash("sha256").update(png).digest("hex");
-        yield {t,png,hash};
-    }
-}
-
-// The preview database can survive a partial copy of its sibling tile folder.
-// Recover only content-addressed tiles matching the supplied original, never
-// substitute it for another export at the same coordinates.
-export async function prepareTerrain(env,bytes,x,z) {
-    const db=env.DB.sql;
-    const state=db.prepare("SELECT active FROM ncpa_terrain_state").get();
-    if(state.active==="empty") return seedTerrain(env,bytes,x,z);
-    const image=await decode(bytes),region={x,z,width:image.width,height:image.height};
-    const lookup=db.prepare(`SELECT t.region_id FROM ncpa_terrain_tiles t
-        JOIN ncpa_terrain_regions r ON r.id=t.region_id
-        WHERE r.status='published' AND r.x=? AND r.z=? AND r.width=? AND r.height=?
-        AND t.level=? AND t.tx=? AND t.tz=? AND t.digest=? AND t.ready=1`);
-    for(const {t,png,hash} of pyramid(image,region)){
-        for(const row of lookup.all(x,z,image.width,image.height,t.level,t.tx,t.tz,hash)){
-            const key=`caeldun/v1/${row.region_id}/${t.level}/${t.tx}/${t.tz}/${hash}.png`;
-            if(!await env.TERRAIN.get(key)) await env.TERRAIN.put(key,png);
-        }
-    }
 }

@@ -4,7 +4,7 @@ import {loadTerrain} from "./private-terrain.mjs";
 import {createServer} from "node:http";
 import {createHash,randomBytes} from "node:crypto";
 import {existsSync,readFileSync,writeFileSync,mkdirSync} from "node:fs";
-import {localBucket,prepareTerrain} from "./terrain-store.mjs";
+import {localBucket,seedTerrain} from "./terrain-store.mjs";
 import {MAX_TILE} from "../public/plots/terrain-layout.js";
 import {join} from "node:path";
 import {database} from "./db.mjs";
@@ -48,7 +48,7 @@ const env = {
 };
 const identity = await identityContext(env.IDENTITY_HMAC_SECRET,env.OWNER_DISCORD_ID);
 await identity.verify(env.DB,true);
-if (terrain) await prepareTerrain(env,terrain,-2624,14048);
+if (terrain && env.DB.sql.prepare("SELECT active FROM ncpa_terrain_state").get().active==="empty") await seedTerrain(env,terrain,-2624,14048);
 if (!env.DB.sql.prepare("SELECT count(*) AS n FROM users").get().n) for (const [i,[name,levels]] of members.entries()) {
     const id = random();
     env.DB.sql.prepare("INSERT INTO users VALUES(?,?,?,?,?,?)")

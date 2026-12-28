@@ -181,6 +181,8 @@ test("home fit follows connected imports, not distant settlements or empty bound
         assert.ok(full.scale<base.scale);
         assert.equal(full.scale,Math.min(w/2400,h/1600));
         assert.equal(fit(far,w,h).scale,base.scale);
+        const closer=zoom(full,12,10,1.25,full.scale,full);
+        assert.deepEqual(zoom(closer,12,10,0.8,full.scale,full),full);
         assert.deepEqual(zoom(base,12,10,0.01,full.scale,full),full);
         assert.deepEqual(fit(connectedExtent(terrain,[far]),w,h),base);
     }

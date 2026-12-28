@@ -10,7 +10,7 @@ export function zoom(view,x,y,factor,minimum=0.65,overview=null) {
     const anchor = locate(view,x,y);
     const scale = Math.max(minimum,Math.min(10,view.scale*factor));
     if (overview && factor<1) {
-        if (scale<=minimum || view.scale<=minimum) return {...overview};
+        if (scale<=minimum*(1+1e-12) || view.scale<=minimum) return {...overview};
         const remaining = (scale-minimum)/(view.scale-minimum);
         return {x:overview.x+(view.x-overview.x)*remaining,
             z:overview.z+(view.z-overview.z)*remaining,scale};
