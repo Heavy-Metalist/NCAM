@@ -42,7 +42,7 @@ jobs:
         run: |
           npx --yes wrangler@4.177.0 d1 migrations apply ncam-db --local --persist-to "$RUNNER_TEMP/ncpe" --config wrangler.example.toml
           cp wrangler.example.toml wrangler.terrain-ci.toml
-          printf '\n[[r2_buckets]]\nbinding = "TERRAIN"\nbucket_name = "ncam-terrain-local-fixture"\n' >> wrangler.terrain-ci.toml
+          printf '\n[[r2_buckets]]\nbinding = "TERRAIN"\nbucket_name = "ncam-terrain-local-fixture"\njurisdiction = "eu"\n' >> wrangler.terrain-ci.toml
           npx --yes wrangler@4.177.0 deploy --dry-run --config wrangler.terrain-ci.toml --outdir "$RUNNER_TEMP/ncpe-build"
           rm wrangler.terrain-ci.toml
       - name: Desktop and mobile Chrome with synthetic data
