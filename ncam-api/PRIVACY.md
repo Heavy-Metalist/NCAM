@@ -128,3 +128,19 @@ System / Herald history, never the roster.
 Before activation assess notice to guild members, lawful basis, automated decisions,
 correction and appeal procedures, retention during pauses, backup retention and
 provider processing. Keep signed requests, usernames and secret material out of logs.
+
+
+### NCPE private terrain (review-only)
+
+Operator-supplied pixels can reveal private in-game settlements. The proposed
+terrain integration retains only private R2 tiles and bounded D1 metadata,
+not raw source ZIPs/PNG archives, filenames, player activity or external
+map requests. NCPE authorization is checked on every tile read; only Owner
+may stage, activate, restore versions or expand working regions. No public
+bucket, public URLs, client administrative credentials or sensitive logging.
+History and abandoned staging receipts intentionally remain until an
+independently reviewed retention/cleanup policy; account deletion alone
+does not delete municipal terrain. Backup access, jurisdiction, consent,
+retention and reference-aware deletion must be reviewed before activation.
+The local preview state directory is synthetic-only and should be kept private.
+See [TERRAIN.md](TERRAIN.md).

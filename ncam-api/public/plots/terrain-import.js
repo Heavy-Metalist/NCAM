@@ -7,7 +7,7 @@ export function setupTerrainManager(csrf,refresh) {
     const x=$("#terrain-x"),z=$("#terrain-z"),mini=$("#terrain-preview"),upload=$("#terrain-upload");
     let bitmap,info,locked=false,prepared=false;
     const setStatus=text=>status.textContent=text;
-    const controls=()=>{for(const element of panel.querySelectorAll("button,input,select"))element.disabled=locked||element.dataset.blocked==="true";upload.disabled=locked||!prepared;};
+    const controls=()=>{for(const element of panel.querySelectorAll("button,input,select"))element.disabled=locked||element.dataset.blocked==="true";upload.disabled=locked||!prepared||!info?.enabled;};
     const request=async(path=endpoint,body,blob)=>{
         const headers={"X-NCAM-Request":"1"};
         if(body!==undefined||blob){headers["X-NCAM-CSRF"]=csrf;headers["Content-Type"]=blob?"image/png":"application/json";}
@@ -34,7 +34,7 @@ export function setupTerrainManager(csrf,refresh) {
         $("#terrain-storage").textContent=data.enabled?"Private storage enabled":"Private storage unavailable; grid and properties remain available.";
         const list=$("#terrain-versions"),stages=$("#terrain-stages");list.replaceChildren();stages.replaceChildren();
         const button=(label,action,id,target,disabled=false)=>{
-            const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.blocked=String(disabled);b.disabled=disabled;
+            const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.action=action;b.dataset.version=id;b.dataset.blocked=String(disabled);b.disabled=disabled;
             b.onclick=()=>task(async()=>{
                 if(action==="activate"&&!confirm("Activate this complete regional import? Existing properties and working regions will not change."))return;
                 if(action==="rollback"&&!confirm("Switch the active terrain version? Properties and authorized regions are unaffected."))return;
@@ -50,6 +50,7 @@ export function setupTerrainManager(csrf,refresh) {
         for(const v of data.versions){
             const li=document.createElement("li"),r=data.imports.find(i=>i.id===v.region_id);
             li.textContent=v.id==="empty"?"Grid only":(r?`X ${r.x}, Z ${r.z} · ${r.width} × ${r.height} · `:"")+new Date(v.created*1000).toLocaleString();
+            if(v.id!=="empty")li.append(" · "+v.id.slice(0,8));
             if(v.id===data.active)li.append(" · Active");
             else button("Restore","rollback",v.id,li);
             list.append(li);
@@ -77,7 +78,7 @@ export function setupTerrainManager(csrf,refresh) {
         mini.width=Math.max(1,Math.round(bitmap.width*ratio));mini.height=Math.max(1,Math.round(bitmap.height*ratio));
         mini.getContext("2d").drawImage(bitmap,0,0,mini.width,mini.height);mini.hidden=false;preview();
     }
-    $("#terrain-manage").onclick=()=>task(async()=>{panel.showModal();await reload();preview();});
+    $("#terrain-manage").onclick=()=>task(async()=>{panel.showModal();setStatus("Loading terrain state…");await reload();preview();setStatus("Ready.");});
     $("#terrain-close").onclick=()=>{if(!locked)panel.close();};
     panel.oncancel=e=>{if(locked)e.preventDefault();};
     x.oninput=z.oninput=preview;

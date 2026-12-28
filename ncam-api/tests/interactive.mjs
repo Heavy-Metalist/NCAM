@@ -134,7 +134,7 @@ try {
                 // Auto-confirm only in this synthetic browser fixture.
                 await evaluate("window.confirm=()=>true");
                 await click("#terrain-manage");
-                await wait("document.querySelector('#terrain-storage').textContent.includes('enabled')");
+                await wait("document.querySelector('#terrain-status').textContent==='Ready.' && !document.querySelector('#terrain-close').disabled");
                 for(const choice of ["home","replace","expand","distant"]){
                     await evaluate("document.querySelector('#terrain-synthetic-kind').value="+JSON.stringify(choice));
                     await click("#terrain-synthetic");
@@ -157,14 +157,23 @@ try {
                 await click("#home");
                 await wait("document.querySelector('#block').textContent==='X -2216   Z 14456'");
                 await click("#terrain-manage");
-                await wait("document.querySelector('#terrain-versions button')?.offsetWidth>0");
-                await evaluate("Array.from(document.querySelectorAll('#terrain-versions li')).find(x=>x.textContent.startsWith('Grid only')).querySelector('button').click()");
+                await wait("document.querySelector('#terrain-status').textContent==='Ready.' && !document.querySelector('#terrain-close').disabled && !!document.querySelector('[data-action=rollback][data-version=empty]:enabled')");
+                await click("[data-action=rollback][data-version=empty]");
                 await wait("document.querySelector('#terrain-status').textContent==='Active terrain updated.' && document.querySelector('#terrain').disabled");
                 await click("#terrain-close");
                 await click("#home");
                 await click("canvas");
                 await wait("document.querySelector('#result').textContent.includes('Residence #1') && document.querySelector('#assigned').textContent==='Test_Oak, Test_River'");
                 console.log("PASS preview synthetic stage/activate, overlap, expansion, distant navigation, rollback, parcel preserved");
+                await command("Emulation.setDeviceMetricsOverride",{width:360,height:800,deviceScaleFactor:1,mobile:true});
+                await click("#terrain-manage");
+                await wait("document.querySelector('#terrain-status').textContent==='Ready.' && !document.querySelector('#terrain-close').disabled");
+                assert.ok(await evaluate("document.querySelector('#terrain-manager').getBoundingClientRect().width <= innerWidth && document.documentElement.scrollWidth <= innerWidth"));
+                await click("#terrain-close");
+                await command("Emulation.setDeviceMetricsOverride",{width:1280,height:840,deviceScaleFactor:1,mobile:false});
+                await click("#home");
+                console.log("PASS mobile Owner terrain manager");
+
 
                 // Reopen on another free chunk and isolate an input without a change event.
                 await click("#draft");

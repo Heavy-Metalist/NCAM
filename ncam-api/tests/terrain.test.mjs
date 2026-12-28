@@ -6,10 +6,13 @@ import {database} from "./db.mjs";
 import {identityContext} from "../identity.mjs";
 import {digest,random,now,origin,sessionCookie} from "../security.mjs";
 import worker from "../worker.mjs";
-import {memoryBucket,rgbPNG} from "./terrain-store.mjs";
+import {memoryBucket,localBucket,rgbPNG,seedTerrain} from "./terrain-store.mjs";
+import {mkdtempSync,rmSync} from "node:fs";
+import {join} from "node:path";
+import {tmpdir} from "node:os";
 import {rectangle,tileCount,tilePlan,tileShape,viewportTiles,filenameCoordinates,MAX_TILE} from "../public/plots/terrain-layout.js";
 import {validatePNG,unzipPNG} from "../public/plots/terrain-format.js";
-import {terrainPath,terrainAdminPath} from "../terrain.mjs";
+import {terrainPath,terrainAdminPath,terrainManifest} from "../terrain.mjs";
 
 const ownerId="100000000000000001",viewerId="100000000000000002",editorId="100000000000000003";
 let env,sql,identity,owner,viewer,editor;
@@ -169,4 +172,20 @@ test("PNG signature/dimensions/CRC and strict bounded ZIP entry validation",asyn
     for(const name of ["../map.png","folder/map.png","folder\\map.png","C:map.png","map.exe"])
         await assert.rejects(unzipPNG(zip(name,bytes)));
     const bomb=zip("large.png",bytes);bomb.writeUInt32LE(0xffffffff,22);await assert.rejects(unzipPNG(bomb));
+});
+
+test("local private tiles and active SQLite metadata survive a restart",async()=>{
+    const directory=mkdtempSync(join(tmpdir(),"terrain-state-"));
+    let db;
+    try{
+        const file=join(directory,"preview.sqlite"),bucket=join(directory,"tiles");
+        db=database(file);let local={DB:db,TERRAIN:localBucket(bucket),NCPE_TERRAIN_ENABLED:"true"};
+        const id=await seedTerrain(local,rgbPNG(17,19,()=>[1,2,3]),-17,-19);
+        const first=await (await terrainManifest(local)).json();
+        const row=db.sql.prepare("SELECT * FROM ncpa_terrain_tiles WHERE region_id=? AND level=0").get(id);
+        db.sql.close();db=database(file);local={DB:db,TERRAIN:localBucket(bucket),NCPE_TERRAIN_ENABLED:"true"};
+        assert.deepEqual(await (await terrainManifest(local)).json(),first);
+        const tile=await local.TERRAIN.get(`caeldun/v1/${id}/0/0/0/${row.digest}.png`);
+        assert.equal(tile.size,row.bytes);
+    }finally{db?.sql.close();rmSync(directory,{recursive:true,force:true});}
 });
