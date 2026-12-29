@@ -148,7 +148,7 @@ class Operator(r.Cloud):
     def discover(self, action, **options):
         deployment = self.cf(self.worker + "/deployments")["deployments"][0]
         active = single_version(deployment)
-        items = self.cf(self.worker + "/settings")["bindings"]
+        items = self.binding_sets(self.version(active))[0]
         b = {i["name"]: i for i in items}
         row, = self.query("SELECT revision,phase,release,job FROM maintenance_status")
         self.recovery = None
@@ -199,6 +199,11 @@ class Operator(r.Cloud):
         data = self.version(version)
         require(data.get("annotations", {}).get("workers/message") == LABEL + sha,
                 "version GET missing or mismatched release annotation")
+        for items in self.binding_sets(data):
+            self.check_items(items, plan, names)
+
+    @staticmethod
+    def binding_sets(data):
         representations = []
         if "bindings" in data:
             require(isinstance(data["bindings"], list), "version bindings must be a list")
@@ -211,8 +216,7 @@ class Operator(r.Cloud):
                 items.append(dict(value, name=name))
             representations.append(items)
         require(representations, "version GET missing bindings and env")
-        for items in representations:
-            self.check_items(items, plan, names)
+        return representations
 
     def check_recovery(self):
         row, = self.query("SELECT revision,phase,release,job,deadline FROM maintenance_status")
@@ -248,6 +252,31 @@ class Operator(r.Cloud):
         require(self.version("latest")["id"] == version, "closed upload no longer latest")
         return version
 
+    def deployment_readback(self):
+        # Journal only validated routing metadata, even on a split or stale read.
+        observed = {"readback":"unavailable"}
+        try:
+            current = self.cf(self.worker + "/deployments")["deployments"][0]
+            observed["readback"] = "invalid"
+            observed["observed_deployment"] = identifier(current.get("id"), "observed deployment")
+            traffic = current.get("versions")
+            require(isinstance(traffic,list) and 0 < len(traffic) <= 100, "invalid deployment traffic")
+            observed["observed_traffic"] = []
+            for entry in traffic:
+                percentage = entry.get("percentage")
+                require(type(percentage) in (int,float) and 0 <= percentage <= 100, "invalid traffic percentage")
+                observed["observed_traffic"].append(dict(
+                    version_id=identifier(entry.get("version_id"), "observed version"), percentage=percentage))
+            observed["observed_version"] = single_version(current)
+            observed["readback"] = "observed"
+            return current
+        except r.Invariant:
+            raise
+        except Exception:
+            raise r.Invariant("deployment readback unavailable or malformed. Inspect traffic, do not replay") from None
+        finally:
+            self.checkpoint(**observed)
+
     def publish(self, version):
         # Exactly one POST. A missing reply is never permission to replay or
         # reopen. Record what the control plane actually serves before stopping.
@@ -262,16 +291,14 @@ class Operator(r.Cloud):
                 require(single_version(result)==version,"deployment acknowledgement target mismatch")
         except Exception as error:
             try:
-                current = self.cf(self.worker + "/deployments")["deployments"][0]
-                self.checkpoint(observed_deployment=identifier(current["id"],"observed deployment"),
-                                observed_version=single_version(current))
+                self.deployment_readback()
             except Exception:
                 print("Deployment readback unavailable. Inspect traffic before recovery.",file=sys.stderr)
             if isinstance(error,r.Invariant):
                 print("Deployment check:",error,file=sys.stderr)
             raise r.Invariant("ambiguous deployment acknowledgement. Inspect traffic and journal, do not replay") from None
         self.checkpoint(acknowledged_deployment=ack)
-        current = self.cf(self.worker + "/deployments")["deployments"][0]
+        current = self.deployment_readback()
         require(current["id"] == ack and single_version(current)==version,
                 "deployment readback does not match acknowledged ID and 100% version")
         self.next_id = ack
@@ -298,11 +325,13 @@ class Operator(r.Cloud):
         require(next(i["text"] for i in items if i["name"] == "DISCORD_CLIENT_ID") == self.client)
 
     def target(self, version):
-        identifier = super().target(version)
-        self.check_items(self.cf(self.worker + "/settings")["bindings"], self.p, self.expected)
+        deployment, _ = self.check_serving_target(version)
+        identifier(deployment, "serving deployment")
         if self.next_id:
-            require(identifier == self.next_id)
-        return identifier
+            require(deployment == self.next_id, "serving deployment changed")
+        for items in self.binding_sets(self.version(identifier(version, "serving version"))):
+            self.check_items(items, self.p, self.expected)
+        return deployment
 
     def empty_auth(self):
         require(not self.query("SELECT 1 FROM sessions UNION ALL SELECT 1 FROM states LIMIT 1"))

@@ -257,6 +257,11 @@ class Cloud:
         require(subdomain["enabled"] is True and subdomain["previews_enabled"] is False)
 
     def target(self, version):
+        deployment, settings = self.check_serving_target(version)
+        bindings(self.p, settings["bindings"])
+        return deployment
+
+    def check_serving_target(self, version):
         db = self.cf(self.db)
         require(db["name"] == "ncam-db" and db["uuid"] == self.p["database"])
         deployments = self.cf(self.worker + "/deployments")["deployments"]
@@ -264,12 +269,11 @@ class Cloud:
         v, = current["versions"]
         require(v["percentage"] == 100 and v["version_id"] == version, "active version or traffic split changed")
         settings = self.cf(self.worker + "/settings")
-        bindings(self.p, settings["bindings"])
         self.check_bucket()
         self.check_ingress()
         require(not settings.get("logpush") and not settings.get("tail_consumers")
                 and not (settings.get("observability") or {}).get("enabled"))
-        return current["id"]
+        return current["id"], settings
 
     def ledger(self, pending):
         applied = [r["name"] for r in self.query("SELECT name FROM d1_migrations ORDER BY id")]

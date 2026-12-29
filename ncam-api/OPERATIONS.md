@@ -23,8 +23,11 @@ subsequent check failed. Cloudflare's [merge patch](https://developers.cloudflar
 inherits latest, which may differ from the serving version. Validate the
 [immutable version](https://developers.cloudflare.com/api/workers/versions/methods/get/)
 by full UUID including release message, version D1 database_id and both binding
-representations when present. Script settings independently verify active
-configuration, logging and ingress. A deployment needs a fresh acknowledgement
+representations when present. Policy discovery and target checks read
+bindings only from the UUID serving 100% of traffic. Script settings govern
+logging, observability and Tail checks. The subdomain check verifies ingress.
+The journal records the acknowledgement separately from observed routing.
+On failed or mismatched readback keep maintenance locked and never replay. A deployment needs a fresh acknowledgement
 ID and a matching single-version 100% readback. Keep the change freeze in
 effect because latest-only PATCH has no specific parent selector. Share only
 sanitized check names and HTTP status codes, never private journals or API bodies.
