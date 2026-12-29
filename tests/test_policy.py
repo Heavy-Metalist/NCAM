@@ -128,6 +128,154 @@ class PolicyTest(unittest.TestCase):
                    policy.FAILED_JOB,policy.ACTIVE)
         return p
 
+    def failed17(self):
+        # Exercise the actual revision-13 operator through its recorded failure point.
+        p = self.incident()
+        p.sha = policy.SOURCE17
+        original = p.operator("recover")
+        previous = json.loads(json.dumps(p.active))
+        plan = dict(sha=p.sha,ci=123,change=original.change)
+        digest = release.digest(json.dumps(plan,sort_keys=True,indent=2).encode())
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "journal.jsonl"
+        def save(data):
+            with path.open("a",encoding="utf8") as log:
+                print(json.dumps(dict(data,sha=p.sha,ci=123,approval=digest)),file=log)
+        save(dict(stage="approved",plan=plan))
+        def upload(*args):
+            p.latest = dict(p.active,id=str(uuid.uuid4()),annotations={"workers/message":policy.LABEL+p.sha})
+            return "Worker Version ID: "+p.latest["id"]
+        original.wrangler = upload
+        ids = [policy.JOB17, str(uuid.uuid4()), policy.WORKER17, policy.ROUTE17]
+        with patch.object(uuid,"uuid4",side_effect=ids), patch.object(original,"health",side_effect=ValueError), \
+                self.assertRaises(ValueError):
+            policy.operate(original,save)
+        self.assertEqual(p.db.state()["revision"],17)
+        self.assertEqual(p.db.state()["phase"],"failed")
+        api = policy.Verification17(dict(account=p.db.p["account"],database=p.db.p["database"],
+                                         bucket="ncam-terrain",r2_jurisdiction="eu"),api_dir)
+        def read_only(path,body=None,merge=False):
+            self.assertIsNone(body)
+            self.assertFalse(merge)
+            if path == policy.VERSIONS+policy.ACTIVE:
+                return previous
+            return p.cf(path)
+        api.cf = read_only
+        api.query = p.db.query
+        api.r2 = original.r2
+        api.bookmark = lambda: "fresh-checkpoint"
+        self.enterContext(patch.object(api,"wrangler",side_effect=AssertionError))
+        self.enterContext(patch.object(api,"deploy",side_effect=AssertionError))
+        self.enterContext(patch.object(release,"github",return_value=dict(head_sha=p.sha,head_branch="main",
+            event="workflow_dispatch",conclusion="success",path=".github/workflows/validate.yml",
+            head_repository=dict(full_name=release.REPO))))
+        return api,path,p
+
+    def test_verify17_only_closed_existing_worker(self):
+        api,path,p = self.failed17()
+        change = api.inspect17(path)
+        plan = dict(sha="f"*40,ci=456,change=change)
+        with patch("builtins.input",return_value="yes"),self.assertRaises(ValueError):
+            policy.approve(plan)
+        with patch("builtins.input",side_effect=["VERIFY CLOSED "+policy.WORKER17,
+                release.digest(json.dumps(plan,sort_keys=True,indent=2).encode())]):
+            policy.approve(plan)
+        self.assertEqual(p.db.state()["phase"],"failed")
+        api.finish17(p.records.append)
+        self.assertEqual(p.db.state()["release"],policy.WORKER17)
+        self.assertEqual(p.db.state()["phase"],"normal")
+        self.assertEqual(p.records[-1]["stage"],"confirmed closed")
+        self.assertEqual(p.deployment,policy.ROUTE17)
+        with self.assertRaises(ValueError):
+            api.finish17(p.records.append)
+        self.assertEqual(p.db.state()["phase"],"normal")
+
+    def test_verify17_journal_and_live_drift(self):
+        api,path,p = self.failed17()
+        raw = path.read_bytes()
+        for bad in (raw.splitlines(keepends=True)[0],raw.replace(policy.JOB17.encode(),b"other"),
+                    raw.replace(policy.SOURCE17.encode(),b"f"*40),raw.replace(b'"approval": "',b'"approval": "a'),
+                    raw.replace(policy.ROUTE17.encode(),b"wrong"),raw+raw):
+            path.write_bytes(bad)
+            with self.assertRaises(ValueError):
+                api.inspect17(path)
+        path.write_bytes(raw)
+        api.inspect17(path)
+        p.active["annotations"]["workers/message"]=policy.LABEL+"f"*40
+        with self.assertRaisesRegex(ValueError,"annotation"):
+            api.finish17(p.records.append)
+        p.active["annotations"]["workers/message"]=policy.LABEL+policy.SOURCE17
+        p.deployment = str(uuid.uuid4())
+        with self.assertRaisesRegex(ValueError,"deployment"):
+            api.finish17(p.records.append)
+        p.deployment = policy.ROUTE17
+        p.active["bindings"][3]["jurisdiction"]="default"
+        with self.assertRaisesRegex(ValueError,"jurisdiction"):
+            api.finish17(p.records.append)
+        p.active["bindings"][3]["jurisdiction"]="eu"
+        p.db.query("DELETE FROM d1_migrations WHERE id=11")
+        with self.assertRaises(ValueError):
+            api.finish17(p.records.append)
+        self.assertEqual(p.db.state()["revision"],17)
+
+    def test_verify17_race_and_failed_postcheck(self):
+        api,path,p = self.failed17()
+        api.inspect17(path)
+        def race(data):
+            p.db.query("INSERT INTO owner_window(singleton,version,seconds) VALUES(1,?,600)",policy.WORKER17)
+        with self.assertRaises(ValueError):
+            api.finish17(race)
+        self.assertEqual(p.db.state()["revision"],17)
+        p.db.query("DELETE FROM owner_window")
+        with patch.object(api,"final",side_effect=ConnectionError),self.assertRaises(ConnectionError):
+            api.finish17(p.records.append)
+        self.assertEqual(p.db.state()["phase"],"failed")
+
+    def test_verify17_lost_ack_never_replays(self):
+        api,path,p = self.failed17()
+        api.inspect17(path)
+        attempts = []
+        def lost(sql,*args):
+            result = p.db.query(sql,*args)
+            if "SET phase='normal'" in sql:
+                attempts.append(result)
+                raise TimeoutError
+            return result
+        api.query = lost
+        with self.assertRaises(TimeoutError):
+            api.finish17(p.records.append)
+        self.assertEqual(attempts,[[{"revision":19}]])
+        self.assertEqual(p.db.state()["phase"],"failed")
+
+    def test_verify17_stale_approval_and_auth_drift(self):
+        api,path,p = self.failed17()
+        api.inspect17(path)
+        raw = path.read_bytes()
+        path.write_bytes(raw.replace(b"mock-bookmark",b"other-bookmark"))
+        with self.assertRaisesRegex(ValueError,"journal changed"):
+            api.finish17(p.records.append)
+        path.write_bytes(raw)
+        for table in ("sessions","states"):
+            with patch.object(api,"query",side_effect=lambda sql,*args:
+                    [{"present":table}] if "FROM "+table in sql else p.db.query(sql,*args)),self.assertRaises(ValueError):
+                api.finish17(p.records.append)
+        p.db.query("UPDATE maintenance SET job='other'")
+        with self.assertRaisesRegex(ValueError,"fence"):
+            api.finish17(p.records.append)
+        self.assertEqual(p.db.state()["revision"],17)
+
+    def test_policy_health_bounded_and_sanitized(self):
+        api = self.provider.operator("test")
+        ok = (200,{"X-NCAM-Version":policy.WORKER17,"X-NCAM-Policy":"1"},b'{"ok":true}')
+        with patch.object(policy.time,"sleep") as pause,patch.object(release,"request",side_effect=[
+                TimeoutError(TOKEN),(503,{},TOKEN.encode()),(200,{},TOKEN.encode()),ok]):
+            api.health(policy.WORKER17)
+            self.assertEqual([x.args[0] for x in pause.call_args_list],[2,4,8])
+        with patch.object(policy.time,"sleep"),patch.object(release,"request",return_value=(
+                200,ok[1],b'{"ok":1}')) as probe,self.assertRaisesRegex(ValueError,"exhausted"):
+            api.health(policy.WORKER17)
+        self.assertEqual(probe.call_count,4)
+        self.assertNotIn(TOKEN,sys.stderr.getvalue())
+
     def test_incident_without_script_bindings(self):
         self.rehearse_incident(False)
 

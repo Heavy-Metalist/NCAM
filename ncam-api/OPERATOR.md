@@ -41,6 +41,50 @@ pinning main. No access window starts. Subsequent policy operations inherit the
 checked version without rebuilding. Repeat install for a new approved main.
 Never bypass a failed verification by changing the maintenance row to normal.
 
+## Verification only for failed revision 17
+
+Use this section **instead of install, close or revision 13 recovery** for the
+interrupted health probe after the closed deployment. Propagation delay is
+possible but unconfirmed. Keep all other operators, writes and deployments
+stopped. Follow preparation steps 1 and 2 above, including successful manual
+validation on the approved merged operator commit. No Wrangler invocation is
+needed. Use Worker and R2 read-only permissions, plus D1 query access for
+inspection and separately approved D1 maintenance writes for execution.
+
+From the clean checkout, omit `--execute` for preflight only. Execution repeats
+preflight and waits for two explicit confirmations.
+
+```powershell
+.\ncam-api\policy.ps1 verify17 --execute
+```
+
+1. Enter the original, private **revision 13 recovery** journal.jsonl path
+   when prompted. Keep it outside the checkout. Do not edit, upload or share
+   it. Check its displayed SHA-256 independently with `Get-FileHash`. The
+   original approval digest detects inconsistencies but is unsigned. Use only
+   the trusted original. Missing evidence or unavailable historical validation
+   requires review, never a reconstructed journal.
+2. Confirm failed revision 17, job `c3917fd4-b4f8-497d-84b1-1bc10cd15728`,
+   old D1 pin `04ef3651-5564-456c-9bb2-22f93ad78bef`, zero windows, sessions
+   and OAuth states. Confirm deployment `d9d0623f-e934-4b17-a4c0-adb01440a09a`
+   serves only `32064a43-5440-4a3e-8405-73797538b762`. Its release message
+   must pin `ed549b3b708b0796533cdbb5f423b9754170239a`. This is a source
+   annotation check backed by release evidence, not a byte-for-byte attestation.
+3. Only after independent approval enter `VERIFY CLOSED` followed by a space
+   and the full serving UUID, then the displayed plan digest. The operator
+   rechecks the evidence, migration ledger through 0011, database integrity,
+   closed policy, routing, private EU terrain and authentication records.
+   It checkpoints a fresh bookmark, claims verifying revision 18 and
+   conditionally pins the existing Worker at normal revision 19. Access stays
+   closed. No upload, routing change, migration or secret update occurs.
+4. Require the closed confirmation and independently check revision 19,
+   unchanged deployment and no window. Keep both journals private. Only
+   health GETs retry (four attempts with 2, 4 and 8 second waits). On any
+   interruption, failed check or ambiguous write, stop and inspect D1 and
+   routing read-only. Re-fencing is best effort if D1 is unreachable.
+   Never force normal or replay the transition. Future policy changes retain
+   their existing same-source guard and require separate release approval.
+
 ## Failed transition at revision 13 only
 
 **Skip install for this incident.** Migration 0011 is already installed. Use
