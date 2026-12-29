@@ -4,7 +4,7 @@ $resolvedCache = $null
 $tool = Join-Path $PSScriptRoot 'policy.py'
 # Windows npm installations may relocate the cache outside LOCALAPPDATA.
 # Ask only for its directory, before Python prompts for any credentials.
-if ($args -contains 'install' -and -not $env:npm_config_cache -and
+if (($args -contains 'install' -or $args -contains 'recover') -and -not $env:npm_config_cache -and
     -not (Get-Command wrangler -CommandType Application -ErrorAction SilentlyContinue) -and
     (Get-Command npx.cmd -ErrorAction SilentlyContinue) -and
     (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {

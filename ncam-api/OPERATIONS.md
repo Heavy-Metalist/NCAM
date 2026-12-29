@@ -16,6 +16,19 @@ the displayed nonsecret plan. Only owner-test and Herald keys can be changed,
 with removal forbidden while required. Identity, OAuth, owner identity and
 privacy-contact credentials require their own separate review.
 
+For the interrupted transition with 0011 installed, follow the
+[revision 13 procedure](OPERATOR.md#failed-transition-at-revision-13-only).
+The abandoned version proves staging occurred. It does not identify which
+subsequent check failed. Cloudflare's [merge patch](https://developers.cloudflare.com/api/workers/versions/latest/methods/edit/)
+inherits latest, which may differ from the serving version. Validate the
+[immutable version](https://developers.cloudflare.com/api/workers/versions/methods/get/)
+by full UUID including release message, version D1 database_id and both binding
+representations when present. Script settings independently verify active
+configuration, logging and ingress. A deployment needs a fresh acknowledgement
+ID and a matching single-version 100% readback. Keep the change freeze in
+effect because latest-only PATCH has no specific parent selector. Share only
+sanitized check names and HTTP status codes, never private journals or API bodies.
+
 Migration 0011 stores one version-specific window, duration and absolute expiry.
 The activation trigger starts the clock once on verified epoch change. D1
 and the Worker deny expired grants even after restart. Time Travel recovery

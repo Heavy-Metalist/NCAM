@@ -41,6 +41,46 @@ pinning main. No access window starts. Subsequent policy operations inherit the
 checked version without rebuilding. Repeat install for a new approved main.
 Never bypass a failed verification by changing the maintenance row to normal.
 
+## Failed transition at revision 13 only
+
+**Skip install for this incident.** Migration 0011 is already installed. Use
+steps 1–2 above on the independently approved merged main. Confirm the previous
+operator has stopped and freeze other writers. On Windows use the Password
+field of each native NCAM dialog. Saving is disabled. Cancel if a dialog is
+unexpected. Disable clipboard history and clear copied material after use.
+Credentials still exist in process memory. Do not record the session.
+
+For a separate read-only inspection omit `--execute`. To avoid entering
+credentials twice, the following performs the inspection and pauses for review
+before making any changes.
+
+```powershell
+.\ncam-api\policy.ps1 recover --execute
+```
+
+1. Compare the plan with independent read-only evidence. Expect failed revision
+   13, job `e0506068-92b6-4f66-a030-91b1ffe7d998`, D1 release and 100% Worker
+   `04ef3651-5564-456c-9bb2-22f93ad78bef`, deployment
+   `6100dff1-934b-4076-9909-37dfc65ded7c`, no pending migration or owner
+   window, EU terrain, closed to closed, flags off, and only the dormant
+   OWNER_TEST_SECRET removed. The active message must pin
+   `96e77b5e2a5b1d23e5af07791cebd9e994b598c9`. Compare the discovered latest
+   UUID beginning `04f4c453` with the abandoned version in Cloudflare.
+2. Only with separate authorization type `RECOVER CLOSED <full abandoned UUID>`
+   and then the displayed digest. This identifies the version to exclude.
+   Recovery claims that exact failed job, records the bookmark and terrain
+   references, invalidates authentication, uploads a fresh closed build without
+   traffic, then stages gate removal from that build. Only the verified final
+   version can receive traffic. Keep the private journal.
+3. Require a confirmed closed result, matching new version and deployment,
+   normal maintenance pinned to that version, closed probes and no window,
+   sessions or OAuth states. Owner testing and terrain acceptance each still
+   require separate approval and a fresh gate secret.
+4. On any discrepancy stop. Compare the journal with live deployment, D1 pin,
+   job and revision under isolation. A missing acknowledgement can mean traffic
+   already changed. Never replay a deployment, promote the abandoned version,
+   replay 0011 or force normal. A different failed state needs fresh review.
+
 ## Supervised authentication
 
 ```powershell
