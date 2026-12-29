@@ -16,7 +16,9 @@ the displayed nonsecret plan. Only owner-test and Herald keys can be changed,
 with removal forbidden while required. Identity, OAuth, owner identity and
 privacy-contact credentials require their own separate review.
 
-For the interrupted transition with 0011 installed, follow the
+If the closed Worker is already serving and revision 17 failed during health
+verification, use only the [verification-only procedure](OPERATOR.md#verification-only-for-failed-revision-17).
+For the earlier interrupted transition at failed revision 13, follow the
 [revision 13 procedure](OPERATOR.md#failed-transition-at-revision-13-only).
 The abandoned version proves staging occurred. It does not identify which
 subsequent check failed. Cloudflare's [merge patch](https://developers.cloudflare.com/api/workers/versions/latest/methods/edit/)

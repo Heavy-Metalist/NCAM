@@ -354,13 +354,16 @@ class Cloud:
         version, = re.findall(r"Current Version ID: ([0-9a-f-]{36})", output)
         return str(uuid.UUID(version))
 
+    def health(self, version):
+        code, headers, raw = request(HOST + "/health")
+        require(code == 200 and headers["X-NCAM-Version"] == version and json.loads(raw) == {"ok": True})
+
     def verify(self, version, refs):
         self.ledger([])
         integrity(self.query, self.files)
         require(self.references() == refs)
         self.terrain(refs)
-        code, headers, raw = request(HOST + "/health")
-        require(code == 200 and headers["X-NCAM-Version"] == version and json.loads(raw) == {"ok": True})
+        self.health(version)
         code, headers, _ = request(HOST + "/api/session")
         # Owner windows are inactive until the final verified epoch change.
         mode = "closed" if self.p["mode"] == "owner_only" else self.p["mode"]

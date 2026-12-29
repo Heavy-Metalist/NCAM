@@ -310,9 +310,32 @@ class Operator(r.Cloud):
         require(latest.get("annotations",{}).get("workers/message") == LABEL + self.sha, "active release annotation mismatch")
 
     def health(self, version):
-        code, h, raw = r.request(r.HOST + "/health")
-        require(code == 200 and json.loads(raw) == {"ok":True} and h["X-NCAM-Version"] == version
-                and h["X-NCAM-Policy"] == "1")
+        for attempt, delay in enumerate((0, 2, 4, 8), 1):
+            if delay:
+                time.sleep(delay)
+            try:
+                code, headers, raw = r.request(r.HOST + "/health")
+            except OSError:
+                reason = "transport failure"
+            else:
+                reason = f"HTTP {int(code)}"
+                if code == 200:
+                    if headers.get("X-NCAM-Version") != version:
+                        reason = "version mismatch"
+                    elif headers.get("X-NCAM-Policy") != "1":
+                        reason = "policy marker mismatch"
+                    else:
+                        try:
+                            result = json.loads(raw)
+                        except (ValueError, RecursionError):
+                            result = None
+                        if isinstance(result,dict) and set(result)=={"ok"} and result["ok"] is True:
+                            return
+                        reason = "invalid health payload"
+                elif code not in (408, 429) and not 500 <= code < 600:
+                    raise r.Invariant("health probe rejected: " + reason)
+            print(f"Health probe {attempt}/4: {reason}", file=sys.stderr)
+        raise r.Invariant("health verification exhausted: " + reason)
 
     def check_items(self, items, plan, names):
         items = normalized(items)
@@ -397,6 +420,162 @@ class Operator(r.Cloud):
         return version, deployed, row["revision"]
 
 
+# The serving build and the operator reviewing it have different source pins.
+SOURCE17 = "ed549b3b708b0796533cdbb5f423b9754170239a"
+WORKER17 = "32064a43-5440-4a3e-8405-73797538b762"
+ROUTE17 = "d9d0623f-e934-4b17-a4c0-adb01440a09a"
+JOB17 = "c3917fd4-b4f8-497d-84b1-1bc10cd15728"
+SECRETS17 = sorted(["OWNER_DISCORD_ID", "IDENTITY_HMAC_SECRET", "PRIVACY_CONTACT_EMAIL",
+                    "DISCORD_CLIENT_SECRET"])
+
+
+def original_journal(path, resources):
+    """Reconstruct the original approval and cumulative checkpoints, not just the last line."""
+    require(path.is_file() and not path.is_symlink() and not path.resolve().is_relative_to(r.ROOT),
+            "select the original private journal outside the checkout")
+    with path.open("rb") as stream:
+        raw = stream.read(1024*1024 + 1)
+    require(len(raw) <= 1024*1024 and raw.endswith(b"\n"), "oversized or truncated recovery journal")
+    try:
+        records = [json.loads(line) for line in raw.splitlines()]
+        ci = records[0]["ci"]
+        abandoned = identifier(records[0]["plan"]["change"]["incident"]["abandoned"], "abandoned version")
+        last = records[-1]
+        upload = identifier(last["closed_upload"], "closed upload")
+        bookmark, terrain = last["bookmark"], last["terrain"]
+        require(type(ci) is int and ci > 0 and abandoned.startswith(PREFIX)
+                and upload not in (ACTIVE, abandoned, WORKER17) and isinstance(bookmark,str)
+                and 0 < len(bookmark) <= 512 and isinstance(terrain,dict), "invalid recovery evidence")
+        prior = dict(resources, environment="production",operation="deploy",revision=13,version=ACTIVE,
+                     deployment=DEPLOYMENT,mode="closed",flags=dict.fromkeys(r.FLAGS,"false"),collector="",pending=[])
+        change = changes(prior, SECRETS17+[GATE], "recover", failed_close=True)
+        change.update(initial_phase="failed",initial_release=ACTIVE,
+                      incident=dict(abandoned=abandoned,job=FAILED_JOB,revision=13))
+        plan = dict(sha=SOURCE17,ci=ci,change=change)
+        common = dict(sha=SOURCE17,ci=ci,approval=r.digest(json.dumps(plan,sort_keys=True,indent=2).encode()))
+        expected = [dict(common,stage="approved",plan=plan)]
+        state = dict(common,plan=prior,job=JOB17)
+
+        def step(stage="version and routing checkpoint", **fields):
+            state.update(fields)
+            expected.append(dict(state,stage=stage))
+
+        step("target and migration ledger")
+        step("exclusive maintenance claim")
+        step("locked recovery checkpoint")
+        step("terrain references",bookmark=bookmark)
+        step("private object verification",terrain=terrain)
+        step("invalidate sessions and OAuth states")
+        step("migration review")
+        step("deploy approved Worker")
+        step(closed_upload=upload)
+        step(candidate_version=WORKER17)
+        step(staged_version=WORKER17)
+        step(acknowledged_deployment=ROUTE17)
+        step(readback="observed",observed_deployment=ROUTE17,observed_version=WORKER17,
+             observed_traffic=[dict(version_id=WORKER17,percentage=100)])
+        step("verification pending",candidate=WORKER17)
+        step("candidate bindings and acceptance checks",candidate_deployment=ROUTE17)
+        # Cloudflare may serialize the numeric 100% allocation as 100.0.
+        for record in records:
+            if "observed_traffic" in record:
+                require(record["observed_traffic"] == [dict(version_id=WORKER17,percentage=100)])
+                record["observed_traffic"][0]["percentage"] = 100
+        require(json.dumps(records,sort_keys=True)==json.dumps(expected,sort_keys=True),
+                "original approval or checkpoint sequence mismatch")
+    except (ValueError, KeyError, TypeError, IndexError, RecursionError, AttributeError):
+        raise r.Invariant("invalid revision 13 recovery journal for this incident") from None
+    return r.digest(raw), ci, terrain
+
+
+class Verification17(Operator):
+    """No deployment path. Keep the failed fence in place throughout verification."""
+
+    def inspect17(self, path):
+        self.resources = self.p.copy()
+        self.path = path
+        self.evidence = original_journal(path,self.resources)
+        digest, ci, self.refs = self.evidence
+        run = r.github(f"/actions/runs/{ci}")
+        require(run["head_sha"] == SOURCE17 and run["head_branch"] == "main" and
+                run["event"] == "workflow_dispatch" and run["conclusion"] == "success" and
+                run["path"] == ".github/workflows/validate.yml" and
+                run["head_repository"]["full_name"].lower() == r.REPO.lower(),
+                "original approved main validation run mismatch")
+        self.p.update(environment="production",operation="verify",revision=17,version=WORKER17,
+                      deployment=ROUTE17,mode="closed",flags=dict.fromkeys(r.FLAGS,"false"),collector="",pending=[])
+        r.validate(self.p)
+        self.expected = SECRETS17
+        self.next_id = ROUTE17
+        self.change = dict(action="verify17")
+        items = self.binding_sets(self.version(WORKER17))[0]
+        self.client = next(i["text"] for i in items if i["name"]=="DISCORD_CLIENT_ID")
+        original = self.binding_sets(self.version(ACTIVE))[0]
+        require(any(i.get("name")=="DISCORD_CLIENT_ID" and i.get("type")=="plain_text"
+                    and i.get("text")==self.client for i in original), "Discord client binding drift")
+        self.epoch = self.incident17()
+        self.check17()
+        return dict(action="verify17",current=dict(self.p,release=ACTIVE,phase="failed",job=JOB17),
+                    target=dict(self.p,release=WORKER17,phase="normal",job="",revision=19),
+                    worker_source=SOURCE17,original_ci=ci,journal_sha256=digest,epoch=self.epoch)
+
+    def incident17(self):
+        rows = self.query("""SELECT epoch FROM maintenance_status WHERE revision=17 AND phase='failed'
+            AND job=? AND release=? AND deadline IS NULL""", JOB17,ACTIVE)
+        require(len(rows)==1, "revision 17 maintenance fence mismatch")
+        self.empty_auth()
+        require(not self.query("SELECT 1 FROM owner_window"), "unexpected owner window")
+        return rows[0]["epoch"]
+
+    def check17(self):
+        require(self.incident17()==self.epoch, "maintenance epoch changed")
+        self.target(WORKER17)
+        self.verify_version(WORKER17,self.p,self.expected,SOURCE17)
+        require(len(self.files)==11 and self.files[-1].name=="0011_owner_window.sql", "unexpected migration set")
+        self.verify(WORKER17,self.refs)
+        require(self.version("latest")["id"]==WORKER17, "latest version changed")
+        self.target(WORKER17)
+        require(self.incident17()==self.epoch, "maintenance epoch changed")
+
+    def finish17(self, save):
+        require(self.evidence==original_journal(self.path,self.resources), "original journal changed")
+        self.check17()
+        claim = str(uuid.uuid4())
+        save(dict(stage="verified failed revision 17",job=claim,bookmark=self.bookmark(),terrain=self.refs))
+        # Claim under the existing lock. Only this claimant can attempt the final write.
+        claimed = self.query("""UPDATE maintenance SET phase='verifying',job=?,revision=revision+1
+            WHERE singleton=1 AND revision=17 AND phase='failed' AND job=? AND release=?
+            AND deadline IS NULL AND epoch=? AND NOT EXISTS(SELECT 1 FROM owner_window)
+            AND NOT EXISTS(SELECT 1 FROM sessions) AND NOT EXISTS(SELECT 1 FROM states)
+            RETURNING revision""",claim,JOB17,ACTIVE,self.epoch)
+        require(claimed==[{"revision":18}], "verification claim failed. Inspect lock before proceeding")
+        opening = False
+        try:
+            self.verify_version(WORKER17,self.p,self.expected,SOURCE17)
+            self.health(WORKER17)
+            self.target(WORKER17)
+            save(dict(stage="verified conditional transition",job=claim,revision=18))
+            opening = True
+            rows = self.query("""UPDATE maintenance SET phase='normal',job='',release=?,
+                revision=revision+1,epoch=epoch+1 WHERE singleton=1 AND revision=18 AND phase='verifying'
+                AND job=? AND release=? AND deadline IS NULL AND epoch=?
+                AND NOT EXISTS(SELECT 1 FROM owner_window) AND NOT EXISTS(SELECT 1 FROM sessions)
+                AND NOT EXISTS(SELECT 1 FROM states) RETURNING revision""",WORKER17,claim,ACTIVE,self.epoch)
+            require(rows==[{"revision":19}], "conditional verification transition failed")
+            require(self.final()==(WORKER17,ROUTE17,19), "closed verification readback mismatch")
+            self.verify_version(WORKER17,self.p,self.expected,SOURCE17)
+            save(dict(stage="confirmed closed",revision=19,version=WORKER17,deployment=ROUTE17))
+        except BaseException:
+            # Never repeat a potentially acknowledged transition or touch a subsequent job.
+            self.query("""UPDATE maintenance SET phase='failed',revision=revision+1,epoch=epoch+1
+                WHERE singleton=1 AND deadline IS NULL AND (
+                (phase='verifying' AND revision=18 AND job=? AND epoch=? AND release=?) OR
+                (?=1 AND phase='normal' AND revision=19 AND job='' AND epoch=? AND release=?))""",
+                claim,self.epoch,ACTIVE,int(opening),self.epoch+1,WORKER17)
+            raise
+        print("Confirmed closed at revision 19", WORKER17)
+
+
 def native_secret(label, prompt=None):
     """Use a non-persistent Windows credential dialog, never a console fallback."""
     import ctypes as c
@@ -456,8 +635,12 @@ def approve(plan):
     encoded = json.dumps(plan, sort_keys=True, indent=2)
     print(encoded)
     print("Current -> target:", plan["change"]["current"]["mode"], "->", plan["change"]["target"]["mode"])
-    print("Immediate revocation" if plan["change"]["action"]=="close" else "Claim warning and fence before changes")
     action = plan["change"]["action"]
+    if action == "verify17":
+        require(input("Confirm exclusive verification only. Type VERIFY CLOSED followed by the serving UUID: ") ==
+                "VERIFY CLOSED "+WORKER17, "verification approval mismatch")
+    else:
+        print("Immediate revocation" if action=="close" else "Claim warning and fence before changes")
     if action == "recover":
         require(input("Confirm prior operator stopped. Type RECOVER CLOSED followed by the abandoned UUID: ") ==
                 "RECOVER CLOSED "+plan["change"]["incident"]["abandoned"],"incident authorization mismatch")
@@ -568,12 +751,15 @@ def operate(api, save):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=ACTIONS)
+    parser.add_argument("action", choices=ACTIONS + ("verify17",))
     parser.add_argument("--execute", action="store_true", help="request interactive approval after read-only preflight")
     for option in ("enable","disable","replace","remove"):
         parser.add_argument("--"+option, action="append", default=[], choices=sorted(
             r.FLAGS if option in ("enable","disable") else set(HERALD.values())))
     args = parser.parse_args()
+    verification = args.action == "verify17"
+    require(not verification or not (args.enable or args.disable or args.replace or args.remove),
+            "verify17 cannot change configuration")
     require(sys.version_info >= (3,12))
     os.umask(0o077)
     sha = subprocess.check_output(["git","rev-parse","HEAD"], cwd=r.ROOT).decode().strip()
@@ -591,25 +777,30 @@ def main():
         subprocess.run(["git","archive",sha,"-o",str(archive)], cwd=r.ROOT, check=True)
         with tarfile.open(archive) as source:
             source.extractall(folder, filter="data")
-        api = Operator(dict(account=account,database=database,bucket="ncam-terrain",r2_jurisdiction="eu"),
-                       folder / "ncam-api")
-        api.sha = sha
-        change = api.discover(args.action, enable=args.enable, disable=args.disable,
-                              replace=args.replace, remove=args.remove)
-        if args.action in ("install","recover"):
-            api.wrangler("--version")
+        resources = dict(account=account,database=database,bucket="ncam-terrain",r2_jurisdiction="eu")
+        if verification:
+            api = Verification17(resources, folder / "ncam-api")
+            change = api.inspect17(Path(input("Original private journal.jsonl path: ").strip().strip('"')))
+        else:
+            api = Operator(resources, folder / "ncam-api")
+            api.sha = sha
+            change = api.discover(args.action, enable=args.enable, disable=args.disable,
+                                  replace=args.replace, remove=args.remove)
+            if args.action in ("install","recover"):
+                api.wrangler("--version")
         plan = dict(sha=sha, ci=run_id, change=change)
         if not args.execute:
             print(json.dumps(plan, sort_keys=True, indent=2))
             print("Read-only preflight complete. No maintenance claim.")
             return
         fingerprint = approve(plan)
-        api.values = {}
-        for key in change["replace"]:
-            value = masked("New independent 64 lowercase hex characters for "+key)
-            require(value == masked("Repeat "+key))
-            api.values[key] = value
-        patch_body(change,api.values,sha)
+        if not verification:
+            api.values = {}
+            for key in change["replace"]:
+                value = masked("New independent 64 lowercase hex characters for "+key)
+                require(value == masked("Repeat "+key))
+                api.values[key] = value
+            patch_body(change,api.values,sha)
         require(r.ci(sha) == run_id)
         directory = private_dir()
         print("Private recovery directory", directory)
@@ -618,7 +809,10 @@ def main():
                 print(json.dumps(dict(data,sha=sha,ci=run_id,approval=fingerprint)),file=log,flush=True)
                 os.fsync(log.fileno())
             save(dict(stage="approved", plan=plan))
-            operate(api, save)
+            if verification:
+                api.finish17(save)
+            else:
+                operate(api, save)
 
 
 if __name__ == "__main__":
