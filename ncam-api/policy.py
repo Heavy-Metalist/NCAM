@@ -1,6 +1,7 @@
 """Reviewed policy changes on top of release.py. No operator endpoint in the Worker."""
 import argparse
 import getpass
+import http.client
 import json
 import os
 from pathlib import Path
@@ -140,6 +141,10 @@ def patch_body(change, values, sha):
         require(key in OPTIONAL and key not in env)
         env[key] = None
     return {"annotations":{"workers/message": LABEL + sha}, "env":env}
+
+
+class OwnerExpired(r.Invariant):
+    """The original D1 deadline elapsed. Never renew the window here."""
 
 
 class Operator(r.Cloud):
@@ -401,18 +406,81 @@ class Operator(r.Cloud):
                 RETURNING version""", version, self.change["seconds"], job, revision)
             require(row["version"] == version)
 
+    def owner_remaining(self, context):
+        # The raw row distinguishes expiry from a missing or invalid effective grant.
+        rows = self.query("""SELECT w.expires,m.clock,
+            EXISTS(SELECT 1 FROM owner_access a WHERE a.version=w.version AND a.expires=w.expires) valid
+            FROM maintenance_status m JOIN owner_window w ON w.version=m.release
+            WHERE m.phase='normal' AND m.job='' AND m.revision=? AND m.release=?
+            AND w.seconds=? AND w.expires IS NOT NULL""",
+            self.confirmed_revision,self.confirmed_version,self.change["seconds"])
+        require(len(rows)==1, context + " owner window or maintenance fence changed")
+        row = rows[0]
+        require(row["expires"] == getattr(self,"owner_expiry",row["expires"]),
+                context + " owner deadline changed")
+        remaining = row["expires"] - row["clock"]
+        if remaining <= 0:
+            raise OwnerExpired(context + " owner window expired by D1 clock")
+        require(row["valid"] == 1 and remaining <= self.change["seconds"],
+                context + " owner access inconsistent with D1 window")
+        self.owner_expiry = row["expires"]
+        return remaining
+
+    def verify_denials(self):
+        mode = self.p["mode"]
+        owner = mode == "owner_only"
+        expected = 503 if mode == "closed" else 401
+        # Share a retry budget across all endpoints. Never retry a policy write.
+        delays = iter((1, 2))
+        if owner:
+            self.owner_remaining("before probes")
+        for route in ("/api/session", "/api/ncpa/terrain", "/api/ncpa/terrain/admin",
+                      "/api/ncpa/properties", "/api/admin/users"):
+            attempt = 0
+            while True:
+                attempt += 1
+                label = f"GET {route} attempt {attempt} expected HTTP {expected}"
+                try:
+                    code, headers, _ = r.request(r.HOST + route)
+                except (OSError, http.client.HTTPException):
+                    reason = label + " transport failure"
+                    transient = True
+                except r.Invariant:
+                    raise r.Invariant(label + " response rejected") from None
+                else:
+                    reason = f"{label} received HTTP {int(code)}"
+                    if code == expected:
+                        if route == "/api/session":
+                            require(headers.get("X-NCAM-Access-Mode") == mode,
+                                    reason + " access-mode marker missing or incorrect")
+                        break
+                    transient = code in (502,503,504)
+                print(reason, file=sys.stderr, flush=True)
+                # Successful anonymous responses, redirects, rate limits and
+                # unexpected denials are hard failures, even near expiry.
+                if not owner or not transient:
+                    raise r.Invariant(reason)
+                remaining = self.owner_remaining(reason)
+                delay = next(delays,None)
+                require(delay is not None, reason + " transient retry budget exhausted")
+                require(remaining > delay, reason + " insufficient authorized time to retry")
+                time.sleep(delay)
+                self.owner_remaining(reason)
+        if owner:
+            self.owner_remaining("after probes")
+
     def final(self):
         row, = self.query("SELECT phase,release,revision,job FROM maintenance_status")
         require(row["phase"] == "normal" and not row["job"])
         version = row["release"]
+        if self.p["mode"] == "owner_only":
+            require(version == self.confirmed_version and row["revision"] == self.confirmed_revision,
+                    "owner release or revision changed before verification")
+            self.owner_remaining("before health")
         deployed = self.target(version)
         self.health(version)
-        code, headers, _ = r.request(r.HOST + "/api/session")
-        mode = self.p["mode"]
-        require(headers["X-NCAM-Access-Mode"] == mode and code == (503 if mode=="closed" else 401))
-        for route in ("/api/ncpa/terrain","/api/ncpa/terrain/admin","/api/ncpa/properties","/api/admin/users"):
-            require(r.request(r.HOST+route)[0] == code)
-        if mode == "closed":
+        self.verify_denials()
+        if self.p["mode"] == "closed":
             self.empty_auth()
             require(not self.query("SELECT 1 FROM owner_window"))
             if self.change["action"] != "install":
@@ -675,10 +743,8 @@ def evidence(api):
 
 
 def supervise(api, save, before):
-    row, = api.query("SELECT expires,unixepoch() AS clock FROM owner_access WHERE version=?", api.next_version)
-    seconds = row["expires"] - row["clock"]
-    require(0 < seconds <= api.change["seconds"])
-    print("Owner window ends at", time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(row["expires"])))
+    seconds = api.owner_remaining("before supervision")
+    print("Owner window ends at", time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(api.owner_expiry)))
     print("Use the gate and Discord. Verify Owner permissions, then sign out. Ctrl+C here closes early.")
     # Only a convenience. D1 independently rejects expired access on all clients.
     deadline = time.monotonic()+seconds

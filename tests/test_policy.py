@@ -494,12 +494,119 @@ class PolicyTest(unittest.TestCase):
         self.assertNotIn(policy.GATE,policy.secret_names(p.active["bindings"]))
         self.assertEqual(p.db.state()["phase"], "normal")
 
+    def test_owner_probes_retry_transients_only_with_original_grant(self):
+        self.clock()
+        p=self.provider
+        api=p.operator("test")
+        policy.execute(api,p.records.append)
+        end=api.owner_expiry
+        calls=[]
+        outcomes=[(503,{},TOKEN.encode()),TimeoutError(TOKEN)]
+        def probe(url):
+            calls.append(url)
+            if url.endswith("/terrain/admin") and outcomes:
+                result=outcomes.pop(0)
+                if isinstance(result,Exception):
+                    raise result
+                return result
+            return p.request(url)
+        def advance(delay):
+            self.now+=delay
+        with patch.object(release,"request",side_effect=probe),patch.object(policy.time,"sleep",side_effect=advance):
+            api.final()
+        self.assertEqual(len([u for u in calls if u.endswith("/terrain/admin")]),3)
+        self.assertEqual(len([u for u in calls if u.endswith("/api/session")]),1)
+        self.assertEqual(p.db.query("SELECT expires FROM owner_access"),[{"expires":end}])
+        self.assertEqual(api.owner_remaining("fixture"),597)
+        self.assertIn("GET /api/ncpa/terrain/admin attempt 1 expected HTTP 401 received HTTP 503",sys.stderr.getvalue())
+        self.assertNotIn(TOKEN,sys.stderr.getvalue())
+
+    def test_owner_denials_are_exact_and_sanitized(self):
+        p=self.provider
+        api=p.operator("terrain")
+        policy.execute(api,p.records.append)
+        for route in ("/api/session","/api/ncpa/terrain","/api/ncpa/terrain/admin",
+                      "/api/ncpa/properties","/api/admin/users"):
+            for status in (200,204,302,403,404,429):
+                def unexpected(url):
+                    if url==release.HOST+route:
+                        return status,{"X-NCAM-Access-Mode":TOKEN},TOKEN.encode()
+                    return p.request(url)
+                with self.subTest(route=route,status=status),patch.object(release,"request",side_effect=unexpected), \
+                        patch.object(policy.time,"sleep",side_effect=AssertionError), \
+                        self.assertRaisesRegex(release.Invariant,route+f" .*received HTTP {status}"):
+                    api.final()
+        with patch.object(release,"request",return_value=(401,{"X-NCAM-Access-Mode":TOKEN},b"")), \
+                self.assertRaisesRegex(release.Invariant,"access-mode marker"):
+            api.verify_denials()
+        self.assertNotIn(TOKEN,sys.stderr.getvalue())
+
+    def test_expired_probe_still_automatically_closes(self):
+        self.clock()
+        p=self.provider
+        api=p.operator("test")
+        calls=[]
+        def probe(url,*args,**kw):
+            if url.endswith("/api/ncpa/properties") and p.db.query("SELECT 1 FROM owner_access"):
+                calls.append(url)
+                self.now=api.owner_expiry
+            return p.request(url,*args,**kw)
+        with patch.object(release,"request",side_effect=probe),patch.object(policy,"supervise",side_effect=AssertionError), \
+                patch.object(policy,"Operator",side_effect=lambda *a:p.operator("close")), \
+                self.assertRaisesRegex(policy.OwnerExpired,"properties .*HTTP 503.*expired"):
+            policy.operate(api,p.records.append)
+        self.assertEqual(len(calls),1)
+        self.assertEqual(p.db.state()["phase"],"normal")
+        self.assertNotIn(policy.GATE,policy.secret_names(p.active["bindings"]))
+        self.assertFalse(p.db.query("SELECT 1 FROM owner_window"))
+
+    def test_retry_rechecks_expiry_and_d1_drift(self):
+        self.clock()
+        p=self.provider
+        api=p.operator("test")
+        policy.execute(api,p.records.append)
+        with patch.object(release,"request",return_value=(503,{},b"")) as probe, \
+                patch.object(policy.time,"sleep",side_effect=lambda _:setattr(self,"now",api.owner_expiry)), \
+                self.assertRaises(policy.OwnerExpired):
+            api.verify_denials()
+        self.assertEqual(probe.call_count,1)
+        self.now-=100
+        p.db.query("UPDATE owner_window SET expires=expires+1")
+        with self.assertRaisesRegex(release.Invariant,"deadline changed"):
+            api.final()
+        p.db.query("UPDATE owner_window SET expires=expires-1")
+        p.db.query("UPDATE maintenance SET revision=revision+1")
+        with self.assertRaisesRegex(release.Invariant,"revision changed"):
+            api.final()
+
+    def test_owner_retry_budget_shared_and_closed_mismatch_fatal(self):
+        p=self.provider
+        api=p.operator("test")
+        policy.execute(api,p.records.append)
+        attempts={}
+        def transient(url):
+            attempts[url]=attempts.get(url,0)+1
+            if attempts[url]==1:
+                return 502,{},b""
+            return p.request(url)
+        with patch.object(release,"request",side_effect=transient),patch.object(policy.time,"sleep") as pause, \
+                self.assertRaisesRegex(release.Invariant,"terrain/admin .*budget exhausted"):
+            api.verify_denials()
+        self.assertEqual(pause.call_count,2)
+        close=p.operator("close")
+        policy.execute(close,p.records.append)
+        with patch.object(release,"request",return_value=(401,{},b"")) as probe, \
+                self.assertRaisesRegex(release.Invariant,"expected HTTP 503 received HTTP 401"):
+            close.verify_denials()
+        self.assertEqual(probe.call_count,1)
+
     def test_failed_checks_lock_and_recover_closed_only(self):
         p=self.provider
         for failure in ("verifying","normal"):
             api=p.operator("test")
             p.fail=failure
-            with self.assertRaises(ConnectionError):
+            expected = ConnectionError if failure=="verifying" else release.Invariant
+            with patch.object(policy.time,"sleep"), self.assertRaises(expected):
                 policy.execute(api,p.records.append)
             self.assertEqual(p.db.state()["phase"],"failed")
             self.assertEqual(p.db.query("SELECT * FROM owner_access"),[])
