@@ -23,9 +23,16 @@ JOBS = {"NCME security and regression tests", "Windows market packaging and inte
 FLAGS = {"NCPE_TERRAIN_ENABLED", "HERALD_INGEST_ENABLED", "HERALD_READ_ENABLED", "HERALD_SCHEDULER_ENABLED"}
 
 
-def require(ok):
+class Invariant(ValueError):
+    """Only fixed operator messages and integer HTTP statuses may reach the console."""
+
+
+def require(ok, message=None):
     if not ok:
-        raise ValueError("release invariant")
+        if message is None:
+            caller = sys._getframe(1)
+            message = f"check failed in {caller.f_code.co_name} at line {caller.f_lineno}"
+        raise Invariant(message)
 
 
 def digest(data):
@@ -116,8 +123,8 @@ def bindings(p, items):
     if p["flags"]["HERALD_READ_ENABLED"] == "true":
         secrets.add("HERALD_READ_SECRET")
     for name in secrets:
-        require(b[name]["type"] == "secret_text")
-    require(b["DB"]["type"] == "d1" and b["DB"]["id"] == p["database"])
+        require(b.get(name,{}).get("type") == "secret_text", "required encrypted binding missing or wrong type")
+    require(b["DB"]["type"] == "d1" and b["DB"]["id"] == p["database"], "D1 binding ID mismatch")
     require(b["NCAM_VERSION"]["type"] == "version_metadata" and b["ASSETS"]["type"] == "assets")
     require(re.fullmatch("[0-9]{17,20}", b["DISCORD_CLIENT_ID"]["text"]))
     expected = dict(p["flags"], NCAM_ACCESS_MODE=p["mode"])
@@ -127,13 +134,13 @@ def bindings(p, items):
         expected["HERALD_APPROVED_COLLECTOR_VERSION"] = p["collector"]
     if p["bucket"]:
         allowed.add("TERRAIN")
-        require(b["TERRAIN"]["type"] == "r2_bucket" and b["TERRAIN"]["bucket_name"] == p["bucket"])
+        require(b["TERRAIN"]["type"] == "r2_bucket" and b["TERRAIN"]["bucket_name"] == p["bucket"], "R2 binding mismatch")
         # Cloudflare omits this optional binding field for unrestricted buckets.
         # The independent bucket lookup below must still explicitly confirm default.
-        require(b["TERRAIN"].get("jurisdiction", "default") == p["r2_jurisdiction"])
-    require(len(b) == len(items) and set(b) <= allowed | set(expected))
+        require(b["TERRAIN"].get("jurisdiction", "default") == p["r2_jurisdiction"], "R2 jurisdiction mismatch")
+    require(len(b) == len(items) and set(b) <= allowed | set(expected), "duplicate or unexpected binding")
     for k, v in expected.items():
-        require(b[k]["type"] == "plain_text" and b[k]["text"] == v)
+        require(b[k]["type"] == "plain_text" and b[k]["text"] == v, "policy variable mismatch: " + k)
 
 
 # Compare security-critical DDL against an offline replay of this exact tree.
@@ -207,11 +214,20 @@ class Cloud:
 
     def cf(self, path, body=None, *, merge=False):
         token = "NCAM_DB_TOKEN" if path.startswith("/d1/") else "NCAM_DEPLOY_TOKEN"
-        code, _, raw = request(self.base + path, token, body, merge=merge)
-        require(code == 200)
-        result = json.loads(raw)
-        require(result["success"])
-        return result["result"]
+        label = ("D1" if path.startswith("/d1/") else "stage version" if merge else
+                 "read version" if "/versions/" in path else "route deployment" if body else
+                 "read deployments" if path.endswith("/deployments") else "Worker settings")
+        try:
+            code, _, raw = request(self.base + path, token, body, merge=merge)
+        except (OSError, TimeoutError):
+            raise Invariant(label + " transport failure") from None
+        require(code == 200, f"{label} HTTP {int(code)}")
+        try:
+            result = json.loads(raw)
+            require(result["success"] is True, label + " HTTP 200 success flag false")
+            return result["result"]
+        except (KeyError, TypeError, json.JSONDecodeError, UnicodeError):
+            raise Invariant(label + " HTTP 200 invalid response envelope") from None
 
     def query(self, sql, *params):
         row, = self.cf(self.db + "/query", {"sql": sql, "params": params})
@@ -223,7 +239,7 @@ class Cloud:
         require(self.p["bucket"] and jurisdiction in ("eu", "default"))
         url = self.base + "/r2/buckets/" + self.p["bucket"] + suffix
         code, _, raw = request(url, "NCAM_R2_READ_TOKEN", limit=limit, r2_jurisdiction=jurisdiction)
-        require(code == 200)
+        require(code == 200, f"R2 read HTTP {int(code)}")
         return raw
 
     def check_bucket(self):
@@ -241,19 +257,23 @@ class Cloud:
         require(subdomain["enabled"] is True and subdomain["previews_enabled"] is False)
 
     def target(self, version):
+        deployment, settings = self.check_serving_target(version)
+        bindings(self.p, settings["bindings"])
+        return deployment
+
+    def check_serving_target(self, version):
         db = self.cf(self.db)
         require(db["name"] == "ncam-db" and db["uuid"] == self.p["database"])
         deployments = self.cf(self.worker + "/deployments")["deployments"]
         current = deployments[0]
         v, = current["versions"]
-        require(v["percentage"] == 100 and v["version_id"] == version)
+        require(v["percentage"] == 100 and v["version_id"] == version, "active version or traffic split changed")
         settings = self.cf(self.worker + "/settings")
-        bindings(self.p, settings["bindings"])
         self.check_bucket()
         self.check_ingress()
         require(not settings.get("logpush") and not settings.get("tail_consumers")
                 and not (settings.get("observability") or {}).get("enabled"))
-        return current["id"]
+        return current["id"], settings
 
     def ledger(self, pending):
         applied = [r["name"] for r in self.query("SELECT name FROM d1_migrations ORDER BY id")]
@@ -367,7 +387,9 @@ def run(api, save, sleep=time.sleep):
         save(dict(record, stage=name))
 
     def cas(sql, *values):
-        row, = api.query(sql + " RETURNING revision", *values)
+        rows = api.query(sql + " RETURNING revision", *values)
+        require(len(rows) == 1, "maintenance revision, job or phase changed")
+        row, = rows
         return row["revision"]
 
     try:
@@ -380,7 +402,13 @@ def run(api, save, sleep=time.sleep):
         if transition and api.closing:
             # Explicit immediate revocation. Never use this for enabling access.
             require(api.desired["mode"] == "closed" and (api.failed_close or p["mode"] in ("owner_only", "public")))
-            if api.failed_close:
+            if getattr(api, "recovery", None):
+                api.check_recovery()
+                rev = cas("""UPDATE maintenance SET phase='active',job=?,revision=revision+1
+                    WHERE revision=? AND job=? AND release=? AND phase='failed' AND deadline IS NULL
+                    AND NOT EXISTS(SELECT 1 FROM owner_window)""",
+                    job, p["revision"], api.recovery["job"], version)
+            elif api.failed_close:
                 rev = cas("""UPDATE maintenance SET phase='active',job=?,revision=revision+1
                     WHERE revision=? AND phase='failed'""", job, p["revision"])
             else:
@@ -428,6 +456,16 @@ def run(api, save, sleep=time.sleep):
             api.ledger([])
             mark("deploy approved Worker")
             require(api.target(version) == p["deployment"])
+            if transition:
+                def checkpoint(**fields):
+                    record.update(fields)
+                    mark("version and routing checkpoint")
+                def route_fence():
+                    require(api.query("""SELECT 1 FROM maintenance WHERE phase='active'
+                        AND revision=? AND job=? AND release=?""", rev, job, api.change["initial_release"]),
+                        "maintenance fence changed before deployment")
+                api.route_fence = route_fence
+                api.checkpoint = checkpoint
             version = api.deploy()
             require(version != p["version"])
         record["candidate"] = version
@@ -450,7 +488,9 @@ def run(api, save, sleep=time.sleep):
         if transition:
             api.confirmed_revision = reopened
             api.confirmed_version = version
-    except BaseException:
+    except BaseException as error:
+        if isinstance(error, Invariant):
+            print("Check failed:", error, file=sys.stderr)
         print("Stopped during " + stage + ". Inspect the lock before retrying.", file=sys.stderr)
         if claimed:
             api.query("""UPDATE maintenance SET phase='failed',deadline=NULL,revision=revision+1

@@ -38,6 +38,7 @@ class Provider:
         items.extend(dict(name=k,type="plain_text",text=v) for k,v in policy.public_vars(p).items())
         self.active = self.latest = dict(id=p["version"], bindings=items,
                                        annotations={"workers/message":policy.LABEL+self.sha})
+        self.settings_latest = False
         self.fail = None
         self.records = []
 
@@ -71,14 +72,19 @@ class Provider:
         if path.startswith("/d1/"):
             return dict(name="ncam-db",uuid=self.db.p["database"])
         if path.endswith("/settings"):
-            return dict(bindings=self.active["bindings"])
+            return dict(bindings=self.latest["bindings"]) if self.settings_latest else {}
         if path.endswith("/subdomain"):
             return dict(enabled=True,previews_enabled=False)
-        if path==policy.LATEST:
-            return self.latest
+        if path.startswith(policy.VERSIONS) and not merge:
+            key = path.removeprefix(policy.VERSIONS)
+            if key == "latest" or self.latest["id"].startswith(key):
+                return self.latest
+            if key == self.active["id"]:
+                return self.active
+            raise AssertionError(path)
         if path==policy.LATEST+"?deploy=false":
             assert merge and self.db.state()["phase"]=="active"
-            items = {x["name"]:x for x in self.active["bindings"]}
+            items = {x["name"]:x for x in self.latest["bindings"]}
             for k,v in body["env"].items():
                 if v is None:
                     del items[k]
@@ -93,7 +99,7 @@ class Provider:
                 assert body["versions"] == [dict(version_id=self.latest["id"],percentage=100)]
                 self.active=self.latest
                 self.deployment=str(uuid.uuid4())
-                return dict(id=self.deployment)
+                return dict(id=self.deployment, versions=body["versions"])
             return dict(deployments=[dict(id=self.deployment, versions=[dict(
                 version_id=self.active["id"],percentage=100)])])
         raise AssertionError(path)
@@ -108,6 +114,206 @@ class PolicyTest(unittest.TestCase):
         self.enterContext(contextlib.redirect_stderr(io.StringIO()))
         real = release.run
         self.enterContext(patch.object(release,"run",side_effect=lambda a,s:real(a,s,self.provider.db.advance)))
+
+    def incident(self):
+        p = self.provider
+        p.deployment = policy.DEPLOYMENT
+        p.db.version = policy.ACTIVE
+        p.active.update(id=policy.ACTIVE, annotations={"workers/message":policy.LABEL+policy.BASE})
+        p.active["bindings"].append(dict(name=policy.GATE,type="secret_text"))
+        p.latest = json.loads(json.dumps(p.active))
+        p.latest["id"] = policy.PREFIX + str(uuid.uuid4())[8:]
+        next(i for i in p.latest["bindings"] if i["name"]=="NCAM_ACCESS_MODE")["text"]="owner_only"
+        p.db.query("UPDATE maintenance SET phase='failed',revision=13,job=?,release=?",
+                   policy.FAILED_JOB,policy.ACTIVE)
+        return p
+
+    def test_incident_without_script_bindings(self):
+        self.rehearse_incident(False)
+
+    def test_incident_when_script_bindings_describe_abandoned_candidate(self):
+        self.rehearse_incident(True)
+
+    def rehearse_incident(self, latest_settings):
+        p = self.incident()
+        p.settings_latest = latest_settings
+        abandoned = p.latest["id"]
+        api = p.operator("recover")
+        self.assertEqual(api.recovery["abandoned"],abandoned)
+        routed = []
+        def upload(*args):
+            self.assertEqual(args[:2],("versions","upload"))
+            self.assertIn("NCAM_ACCESS_MODE:closed",args)
+            self.assertEqual(p.db.state()["phase"],"active")
+            p.latest = dict(p.active,id=str(uuid.uuid4()),annotations={"workers/message":policy.LABEL+p.sha})
+            return "Worker Version ID: "+p.latest["id"]
+        def cf(path,body=None,merge=False):
+            if merge:
+                self.assertEqual(body["env"],{policy.GATE:None})
+                self.assertNotEqual(p.latest["id"],abandoned)
+            if path.endswith("/deployments") and body:
+                routed.append(body["versions"][0]["version_id"])
+            return p.cf(path,body,merge)
+        api.wrangler = upload
+        api.cf = cf
+        version, _, _ = policy.operate(api,p.records.append)
+        self.assertEqual(routed,[version])
+        self.assertNotIn(version,(policy.ACTIVE,abandoned))
+        self.assertEqual(p.db.state()["release"],version)
+        self.assertEqual(p.db.state()["phase"],"normal")
+        self.assertNotIn(policy.GATE,policy.secret_names(p.active["bindings"]))
+        self.assertTrue(any(x.get("bookmark")=="mock-bookmark" for x in p.records))
+        self.assertEqual(len(p.db.query("SELECT name FROM d1_migrations")),11)
+        api.empty_auth()
+        self.assertFalse(p.db.query("SELECT * FROM owner_window"))
+
+    def test_incident_fences_and_approval(self):
+        p = self.incident()
+        with self.assertRaises(ValueError):
+            p.operator("test")
+        api = p.operator("recover")
+        with patch("builtins.input",return_value="RECOVER CLOSED "+policy.PREFIX),self.assertRaises(ValueError):
+            policy.approve(dict(change=api.change))
+        original = p.latest["id"]
+        p.latest["id"] = policy.PREFIX + str(uuid.uuid4())[8:]
+        with self.assertRaisesRegex(ValueError,"changed since approval"):
+            policy.execute(api,p.records.append)
+        p.latest["id"] = original
+        p.db.query("UPDATE maintenance SET job='other'")
+        with self.assertRaisesRegex(ValueError,"incident D1 fence"):
+            policy.execute(api,p.records.append)
+        self.assertEqual(p.db.state()["revision"],13)
+
+    def test_sparse_patch_and_version_binding_forms(self):
+        p = self.provider
+        api = p.operator("test")
+        def cf(path,body=None,merge=False):
+            result = p.cf(path,body,merge)
+            if merge:
+                return dict(id=result["id"])
+            if path.startswith(policy.VERSIONS) and path!=policy.LATEST:
+                items = [dict(i) for i in result["bindings"]]
+                items[0]["database_id"] = items[0].pop("id")
+                env = {i["name"]:{k:v for k,v in i.items() if k!="name"} for i in items}
+                return dict(id=result["id"],annotations=result["annotations"],env=env,bindings=items)
+            return result
+        api.cf = cf
+        policy.execute(api,p.records.append)
+        self.assertEqual(p.active["id"],api.next_version)
+        both = cf(policy.VERSIONS+api.next_version)
+        del both["bindings"]
+        api.cf = lambda path: both
+        api.verify_version(api.next_version,api.p,api.expected,p.sha)
+        both["env"]["DB"]["id"]=str(uuid.uuid4())
+        with self.assertRaisesRegex(ValueError,"conflicting D1"):
+            api.verify_version(api.next_version,api.p,api.expected,p.sha)
+        del both["env"]["DB"]["id"]
+        both["env"]["TERRAIN"]["jurisdiction"]="default"
+        with self.assertRaisesRegex(ValueError,"R2 jurisdiction"):
+            api.verify_version(api.next_version,api.p,api.expected,p.sha)
+        both.pop("annotations")
+        with self.assertRaisesRegex(ValueError,"annotation"):
+            api.verify_version(api.next_version,api.p,api.expected,p.sha)
+
+    def test_acknowledged_but_unverified_routing_stays_locked(self):
+        for fault in ("timeout","deployment","version","split"):
+            with self.subTest(fault=fault):
+                self.provider = p = Provider()
+                self.addCleanup(p.db.sql.close)
+                api = p.operator("test")
+                posts = []
+                old = p.active["id"]
+                def cf(path,body=None,merge=False):
+                    result = p.cf(path,body,merge)
+                    if path.endswith("/deployments"):
+                        if body:
+                            posts.append(result["id"])
+                        elif posts:
+                            if fault == "timeout":
+                                raise TimeoutError(TOKEN)
+                            current = result["deployments"][0]
+                            if fault == "deployment":
+                                current["id"] = api.p["deployment"]
+                            elif fault == "version":
+                                current["versions"][0]["version_id"] = old
+                            else:
+                                current["versions"][0]["percentage"] = 60
+                                current["versions"].append(dict(version_id=old,percentage=40))
+                    return result
+                api.cf = cf
+                with self.assertRaises(release.Invariant):
+                    policy.execute(api,p.records.append)
+                self.assertEqual(posts,[p.deployment])
+                last = p.records[-1]
+                self.assertEqual(last["acknowledged_deployment"],p.deployment)
+                self.assertNotIn(TOKEN,json.dumps(p.records))
+                if fault == "timeout":
+                    self.assertEqual(last["readback"],"unavailable")
+                else:
+                    self.assertEqual(last["observed_deployment"],
+                                     api.p["deployment"] if fault=="deployment" else p.deployment)
+                    if fault == "split":
+                        self.assertEqual(last["observed_traffic"][1],dict(version_id=old,percentage=40))
+                    else:
+                        self.assertEqual(last["observed_version"],old if fault=="version" else p.active["id"])
+                self.assertEqual(p.db.state()["phase"],"failed")
+                self.assertFalse(p.db.query("SELECT * FROM owner_window"))
+
+    def test_serving_version_required_and_script_controls_independent(self):
+        p = self.provider
+        api = p.operator("test")
+        active = p.active["id"]
+        for settings in (dict(logpush=True),dict(tail_consumers=[{}]),dict(observability=dict(enabled=True))):
+            api.cf = lambda path: settings if path.endswith("/settings") else p.cf(path)
+            with self.assertRaises(ValueError):
+                api.target(active)
+        for data in (dict(id=active),dict(p.active,id=str(uuid.uuid4()))):
+            api.cf = lambda path: data if path==policy.VERSIONS+active else p.cf(path)
+            with self.assertRaises(ValueError):
+                api.target(active)
+        api.cf = p.cf
+        p.active["bindings"][3]["jurisdiction"]="default"
+        with self.assertRaisesRegex(ValueError,"R2 jurisdiction"):
+            api.target(active)
+
+    def test_uncertain_ack_never_replayed(self):
+        for response in (None, {}, {"id":str(uuid.uuid4()),"versions":[]}):
+            with self.subTest(response=response):
+                self.provider = p = Provider()
+                self.addCleanup(p.db.sql.close)
+                api = p.operator("test")
+                posts = []
+                def cf(path,body=None,merge=False):
+                    result = p.cf(path,body,merge)
+                    if path.endswith("/deployments") and body:
+                        posts.append(result["id"])
+                        if response is None:
+                            raise TimeoutError
+                        return response
+                    return result
+                api.cf = cf
+                with self.assertRaisesRegex(ValueError,"ambiguous deployment"):
+                    policy.execute(api,p.records.append)
+                self.assertEqual(posts,[p.deployment])
+                self.assertTrue(any(x.get("observed_version")==p.active["id"] for x in p.records))
+                self.assertEqual(p.db.state()["phase"],"failed")
+                self.assertFalse(p.db.query("SELECT * FROM owner_window"))
+
+    def test_http_diagnostic_and_native_prompt(self):
+        api = self.provider.operator("test")
+        with patch.object(release,"request",return_value=(403,{},TOKEN.encode())),self.assertRaisesRegex(
+                ValueError,"^read version HTTP 403$"):
+            release.Cloud.cf(api,policy.LATEST)
+        buffers = []
+        def prompt(*args):
+            self.assertTrue(args[-1] & 2)
+            args[6].value = TOKEN
+            buffers.append(args[6])
+            return 0
+        self.assertEqual(policy.native_secret("fixture",prompt),TOKEN)
+        self.assertEqual(buffers[0].value,"")
+        with self.assertRaises(ValueError):
+            policy.native_secret("fixture",lambda *a:1223)
 
     def test_exact_lease_terrain_and_closure(self):
         p=self.provider
@@ -306,7 +512,7 @@ class PolicyTest(unittest.TestCase):
                 value["bindings"]=[i for i in value["bindings"] if i["name"]!=policy.GATE]
             return value
         api.cf=corrupt
-        with self.assertRaises(KeyError):
+        with self.assertRaisesRegex(ValueError,"encrypted binding"):
             policy.execute(api,p.records.append)
         self.assertEqual(p.db.state()["phase"],"failed")
         self.assertEqual(p.active["id"],p.db.version)

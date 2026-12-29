@@ -16,14 +16,45 @@ import warnings
 import release as r
 from release import require
 
-LATEST = "/workers/workers/ncam-api/versions/latest"
+VERSIONS = "/workers/workers/ncam-api/versions/"
+LATEST = VERSIONS + "latest"
+BASE = "96e77b5e2a5b1d23e5af07791cebd9e994b598c9"
+ACTIVE = "04ef3651-5564-456c-9bb2-22f93ad78bef"
+DEPLOYMENT = "6100dff1-934b-4076-9909-37dfc65ded7c"
+PREFIX = "04f4c453"
+FAILED_JOB = "e0506068-92b6-4f66-a030-91b1ffe7d998"
 GATE = "OWNER_TEST_SECRET"
 HERALD = {"HERALD_READ_ENABLED": "HERALD_READ_SECRET", "HERALD_SCHEDULER_ENABLED": "HERALD_SECRET"}
 OPTIONAL = set(HERALD.values()) | {GATE}
 WINDOWS = {"test": 600, "terrain": 1800}
-ACTIONS = ("install", "test", "terrain", "close", "configure", "launch")
+ACTIONS = ("recover", "install", "test", "terrain", "close", "configure", "launch")
 TERRAIN = "NCPE_TERRAIN_ENABLED"
 LABEL = "NCAM policy v1 "
+
+
+def identifier(value, context):
+    require(isinstance(value,str) and re.fullmatch("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",value),
+            context + " missing or invalid UUID")
+    return value
+
+
+def single_version(deployment):
+    versions = deployment.get("versions")
+    require(isinstance(versions,list) and len(versions)==1 and versions[0].get("percentage")==100,
+            "expected one version with 100% traffic")
+    return identifier(versions[0].get("version_id"),"deployment version")
+
+
+def normalized(items):
+    output = []
+    for item in items:
+        entry = dict(item)
+        if entry.get("type") == "d1" and "database_id" in entry:
+            database = entry.pop("database_id")
+            require(entry.get("id",database)==database, "conflicting D1 identifiers")
+            entry["id"] = database
+        output.append(entry)
+    return output
 
 
 def secret_names(items):
@@ -45,7 +76,16 @@ def changes(current, names, action, enable=(), disable=(), replace=(), remove=()
     require(not (enable & disable or put & drop) and (enable | disable) <= r.FLAGS)
     require((put | drop) <= set(HERALD.values()) and drop <= set(names))
     target = dict(current, flags=current["flags"].copy(), pending=[])
-    if action == "close":
+    if action == "recover":
+        require(current["mode"]=="closed" and current["version"]==ACTIVE and
+                current["deployment"]==DEPLOYMENT and current["revision"]==13 and
+                current["bucket"]=="ncam-terrain" and current["r2_jurisdiction"]=="eu" and
+                not current["collector"] and all(v=="false" for v in current["flags"].values())
+                and set(names)=={GATE,"OWNER_DISCORD_ID","IDENTITY_HMAC_SECRET",
+                                 "PRIVACY_CONTACT_EMAIL","DISCORD_CLIENT_SECRET"},
+                "recovery requires the approved closed five-secret baseline")
+        drop.add(GATE)
+    elif action == "close":
         require(current["mode"] != "closed" or failed_close)
         target["mode"] = "closed"
         if GATE in names:
@@ -107,22 +147,23 @@ class Operator(r.Cloud):
 
     def discover(self, action, **options):
         deployment = self.cf(self.worker + "/deployments")["deployments"][0]
-        v, = deployment["versions"]
-        items = self.cf(self.worker + "/settings")["bindings"]
+        active = single_version(deployment)
+        items = self.binding_sets(self.version(active))[0]
         b = {i["name"]: i for i in items}
         row, = self.query("SELECT revision,phase,release,job FROM maintenance_status")
-        self.failed_close = action == "close" and row["phase"] == "failed"
+        self.recovery = None
+        self.failed_close = action in ("close","recover") and row["phase"] == "failed"
         require(self.failed_close or (row["phase"] in ("normal","scheduled") and
-                                     not row["job"] and row["release"] == v["version_id"]))
+                                     not row["job"] and row["release"] == active))
         # A failed close can already be serving closed code. Only recover
         # that case when the prior owner window still belongs to the D1 pin.
-        if self.failed_close and b["NCAM_ACCESS_MODE"]["text"] == "closed":
+        if action == "close" and self.failed_close and b["NCAM_ACCESS_MODE"]["text"] == "closed":
             require(self.query("SELECT 1 FROM owner_window WHERE version=?", row["release"]))
         applied = self.query("SELECT name FROM d1_migrations ORDER BY id")
         pending = [{"name":f.name,"sha256":r.digest(f.read_bytes())} for f in self.files[len(applied):]]
         require(not pending or [f["name"] for f in pending] == ["0011_owner_window.sql"])
         self.p.update(environment="production", operation="deploy", revision=row["revision"],
-                      version=v["version_id"], deployment=deployment["id"],
+                      version=active, deployment=deployment["id"],
                       mode=b["NCAM_ACCESS_MODE"]["text"], flags={k:b[k]["text"] for k in r.FLAGS},
                       collector=b.get("HERALD_APPROVED_COLLECTOR_VERSION",{}).get("text",""), pending=pending)
         self.change = changes(self.p, secret_names(items), action, failed_close=self.failed_close, **options)
@@ -130,22 +171,143 @@ class Operator(r.Cloud):
             require(row["phase"] == "normal" and self.p["bucket"] == "ncam-terrain"
                     and self.p["r2_jurisdiction"] == "eu")
         self.change["initial_phase"] = row["phase"]
+        self.change["initial_release"] = row["release"]
         self.desired = self.change["target"]
-        self.closing = action == "close"
+        self.closing = action in ("close","recover")
         self.expected = self.change["secrets_before"]
         self.client = b["DISCORD_CLIENT_ID"]["text"]
         self.next_id = None
         self.ledger(pending)
         require(self.target(self.p["version"]) == self.p["deployment"])
-        if action != "install":
+        if action == "recover":
+            self.recovery = self.change["incident"] = self.check_recovery()
+            self.health(ACTIVE)
+        elif action != "install":
             self.source()
             self.health(self.p["version"])
         return self.change
 
+    def version(self, key):
+        data = self.cf(VERSIONS + key)
+        require(isinstance(data,dict),"version GET missing result object")
+        actual = identifier(data.get("id"), "version GET")
+        require(key == "latest" or actual == key or
+                (key == PREFIX and actual.startswith(PREFIX)), "version GET ID mismatch")
+        return data
+
+    def verify_version(self, version, plan, names, sha):
+        data = self.version(version)
+        require(data.get("annotations", {}).get("workers/message") == LABEL + sha,
+                "version GET missing or mismatched release annotation")
+        for items in self.binding_sets(data):
+            self.check_items(items, plan, names)
+
+    @staticmethod
+    def binding_sets(data):
+        representations = []
+        if "bindings" in data:
+            require(isinstance(data["bindings"], list), "version bindings must be a list")
+            representations.append(data["bindings"])
+        if "env" in data:
+            require(isinstance(data["env"], dict), "version env must be a map")
+            items = []
+            for name, value in data["env"].items():
+                require(isinstance(value, dict) and "name" not in value, "malformed version env entry")
+                items.append(dict(value, name=name))
+            representations.append(items)
+        require(representations, "version GET missing bindings and env")
+        return representations
+
+    def check_recovery(self):
+        row, = self.query("SELECT revision,phase,release,job,deadline FROM maintenance_status")
+        require(row["revision"] == 13 and row["phase"] == "failed" and row["job"] == FAILED_JOB
+                and row["deadline"] is None and row["release"] == ACTIVE, "incident D1 fence mismatch")
+        require(not self.query("SELECT 1 FROM owner_window"), "unexpected owner window")
+        require(self.target(ACTIVE) == DEPLOYMENT, "incident deployment changed")
+        self.verify_version(ACTIVE, self.p, self.expected, BASE)
+        abandoned = self.version(PREFIX)["id"]
+        require(abandoned != ACTIVE and self.version("latest")["id"] == abandoned,
+                "abandoned version is not latest")
+        require(not self.recovery or self.recovery["abandoned"] == abandoned,
+                "abandoned version changed since approval")
+        return {"abandoned":abandoned, "job":FAILED_JOB, "revision":13}
+
+    def fresh_closed(self):
+        # PATCH can only inherit latest. First upload the reviewed archive with
+        # explicit closed settings and no traffic. Never patch the abandoned build.
+        abandoned = self.recovery["abandoned"]
+        require(self.version("latest")["id"] == abandoned, "latest changed before recovery upload")
+        self.verify_version(ACTIVE, self.p, self.expected, BASE)
+        self.check_ingress()
+        args = ["versions","upload","--keep-vars","--message",LABEL+self.sha]
+        for name, value in public_vars(self.desired).items():
+            args.extend(["--var",name+":"+value])
+        output = self.wrangler(*args)
+        ids = re.findall(r"Worker Version ID: ([0-9a-f-]{36})",output)
+        require(len(ids)==1, "cannot identify fresh closed upload")
+        version = identifier(ids[0],"closed upload")
+        require(version not in (ACTIVE, abandoned), "closed upload must be fresh")
+        self.checkpoint(closed_upload=version)
+        self.verify_version(version,self.desired,self.expected,self.sha)
+        require(self.version("latest")["id"] == version, "closed upload no longer latest")
+        return version
+
+    def deployment_readback(self):
+        # Journal only validated routing metadata, even on a split or stale read.
+        observed = {"readback":"unavailable"}
+        try:
+            current = self.cf(self.worker + "/deployments")["deployments"][0]
+            observed["readback"] = "invalid"
+            observed["observed_deployment"] = identifier(current.get("id"), "observed deployment")
+            traffic = current.get("versions")
+            require(isinstance(traffic,list) and 0 < len(traffic) <= 100, "invalid deployment traffic")
+            observed["observed_traffic"] = []
+            for entry in traffic:
+                percentage = entry.get("percentage")
+                require(type(percentage) in (int,float) and 0 <= percentage <= 100, "invalid traffic percentage")
+                observed["observed_traffic"].append(dict(
+                    version_id=identifier(entry.get("version_id"), "observed version"), percentage=percentage))
+            observed["observed_version"] = single_version(current)
+            observed["readback"] = "observed"
+            return current
+        except r.Invariant:
+            raise
+        except Exception:
+            raise r.Invariant("deployment readback unavailable or malformed. Inspect traffic, do not replay") from None
+        finally:
+            self.checkpoint(**observed)
+
+    def publish(self, version):
+        # Exactly one POST. A missing reply is never permission to replay or
+        # reopen. Record what the control plane actually serves before stopping.
+        previous = self.p["deployment"]
+        self.checkpoint(staged_version=version)
+        try:
+            result = self.cf(self.worker + "/deployments", {
+                "strategy":"percentage", "versions":[{"version_id":version,"percentage":100}]})
+            ack = identifier(result.get("id"), "deployment acknowledgement")
+            require(ack != previous, "deployment ID did not change")
+            if "versions" in result:
+                require(single_version(result)==version,"deployment acknowledgement target mismatch")
+        except Exception as error:
+            try:
+                self.deployment_readback()
+            except Exception:
+                print("Deployment readback unavailable. Inspect traffic before recovery.",file=sys.stderr)
+            if isinstance(error,r.Invariant):
+                print("Deployment check:",error,file=sys.stderr)
+            raise r.Invariant("ambiguous deployment acknowledgement. Inspect traffic and journal, do not replay") from None
+        self.checkpoint(acknowledged_deployment=ack)
+        current = self.deployment_readback()
+        require(current["id"] == ack and single_version(current)==version,
+                "deployment readback does not match acknowledged ID and 100% version")
+        self.next_id = ack
+        self.next_version = version
+
     def source(self):
-        latest = self.cf(LATEST)
-        require(latest["id"] == self.p["version"])
-        require(latest["annotations"]["workers/message"] == LABEL + self.sha)
+        latest = self.version("latest")
+        require(latest["id"] == self.p["version"], "latest is not the active version")
+        require(latest.get("annotations",{}).get("workers/message") == LABEL + self.sha, "active release annotation mismatch")
 
     def health(self, version):
         code, h, raw = r.request(r.HOST + "/health")
@@ -153,17 +315,23 @@ class Operator(r.Cloud):
                 and h["X-NCAM-Policy"] == "1")
 
     def check_items(self, items, plan, names):
-        r.bindings(plan, items)
-        require(secret_names(items) == names)
+        items = normalized(items)
+        try:
+            r.bindings(plan, items)
+        except (KeyError,TypeError):
+            raise r.Invariant("missing or malformed required version binding") from None
+        require(secret_names(items) == names,"encrypted binding inventory mismatch")
         require(all(item["type"] == "secret_text" for item in items if item["name"] == GATE))
         require(next(i["text"] for i in items if i["name"] == "DISCORD_CLIENT_ID") == self.client)
 
     def target(self, version):
-        identifier = super().target(version)
-        self.check_items(self.cf(self.worker + "/settings")["bindings"], self.p, self.expected)
+        deployment, _ = self.check_serving_target(version)
+        identifier(deployment, "serving deployment")
         if self.next_id:
-            require(identifier == self.next_id)
-        return identifier
+            require(deployment == self.next_id, "serving deployment changed")
+        for items in self.binding_sets(self.version(identifier(version, "serving version"))):
+            self.check_items(items, self.p, self.expected)
+        return deployment
 
     def empty_auth(self):
         require(not self.query("SELECT 1 FROM sessions UNION ALL SELECT 1 FROM states LIMIT 1"))
@@ -173,32 +341,37 @@ class Operator(r.Cloud):
             out = self.wrangler("deploy", "--keep-vars", "--message", LABEL + self.sha)
             version, = re.findall(r"Current Version ID: ([0-9a-f-]{36})", out)
             return str(uuid.UUID(version))
-        self.source()
+        if self.recovery:
+            previous = self.fresh_closed()
+        else:
+            self.source()
+            previous = self.p["version"]
         payload = patch_body(self.change, self.values, self.sha)
         try:
             candidate = self.cf(LATEST + "?deploy=false", payload, merge=True)
         finally:
             self.values.clear()
             payload.clear()
-        version = str(uuid.UUID(candidate["id"]))
-        require(version != self.p["version"])
+        require(isinstance(candidate,dict),"PATCH missing result object")
+        version = identifier(candidate.get("id"), "PATCH response")
+        require(version not in (previous, self.p["version"]) and
+                (not self.recovery or version != self.recovery["abandoned"]), "candidate must be fresh")
+        self.checkpoint(candidate_version=version)
         names = sorted((set(self.expected) | set(self.change["replace"])) - set(self.change["remove"]))
-        self.check_items(candidate["bindings"], self.desired, names)
-        require(candidate["annotations"]["workers/message"] == LABEL + self.sha)
-        require(self.target(self.p["version"]) == self.p["deployment"])
-        result = self.cf(self.worker + "/deployments", {
-            "strategy":"percentage", "versions":[{"version_id":version,"percentage":100}]})
-        self.next_id = str(uuid.UUID(result["id"]))
-        self.next_version = version
-        require(self.next_id != self.p["deployment"])
+        self.verify_version(version,self.desired,names,self.sha)
+        require(self.target(self.p["version"]) == self.p["deployment"], "active deployment changed during staging")
+        require(self.version("latest")["id"] == version, "candidate no longer latest")
+        self.route_fence()
+        self.publish(version)
         self.p = self.desired
         self.expected = names
         return version
 
     def stage_window(self, version, job, revision):
         self.health(version)
-        latest = self.cf(LATEST)
-        require(latest["id"] == version and latest["annotations"]["workers/message"] == LABEL + self.sha)
+        latest = self.version("latest")
+        require(latest["id"] == version and latest.get("annotations",{}).get("workers/message") == LABEL + self.sha,
+                "post-deployment latest version or annotation mismatch")
         if self.change["seconds"]:
             row, = self.query("""INSERT INTO owner_window(singleton,version,seconds)
                 SELECT 1,?,? FROM maintenance WHERE phase='verifying' AND job=? AND revision=?
@@ -224,11 +397,42 @@ class Operator(r.Cloud):
         return version, deployed, row["revision"]
 
 
+def native_secret(label, prompt=None):
+    """Use a non-persistent Windows credential dialog, never a console fallback."""
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    class Info(c.Structure):
+        _fields_ = [("size", w.DWORD), ("parent", w.HWND), ("message", w.LPCWSTR),
+                    ("caption", w.LPCWSTR), ("banner", w.HANDLE)]
+
+    if prompt is None:
+        prompt = c.WinDLL("credui").CredUIPromptForCredentialsW
+        prompt.argtypes = [c.POINTER(Info), w.LPCWSTR, w.LPVOID, w.DWORD, w.LPWSTR,
+                           w.ULONG, w.LPWSTR, w.ULONG, c.POINTER(w.BOOL), w.DWORD]
+        prompt.restype = w.DWORD
+    info = Info(c.sizeof(Info), None, label + " — enter in Password", "NCAM operator", None)
+    user = c.create_unicode_buffer("NCAM", 514)
+    password = c.create_unicode_buffer(256)
+    save = w.BOOL(False)
+    # GENERIC_CREDENTIALS | ALWAYS_SHOW_UI | DO_NOT_PERSIST | KEEP_USERNAME
+    try:
+        status = prompt(c.byref(info), "NCAM operator", None, 0, user, len(user),
+                        password, len(password), c.byref(save), 0x40000 | 0x80 | 2 | 0x100000)
+        require(status == 0 and not save.value, "Windows credential dialog cancelled or rejected")
+        return password.value
+    finally:
+        c.memset(c.addressof(password), 0, c.sizeof(password))
+
+
 def masked(label):
     require(sys.stdin.isatty())
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", getpass.GetPassWarning)
-        value = getpass.getpass(label + ": ")
+    if os.name == "nt":
+        value = native_secret(label)
+    else:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            value = getpass.getpass(label + ": ")
     require(value and value.isascii() and value.isprintable() and not any(c.isspace() for c in value))
     return value
 
@@ -254,6 +458,9 @@ def approve(plan):
     print("Current -> target:", plan["change"]["current"]["mode"], "->", plan["change"]["target"]["mode"])
     print("Immediate revocation" if plan["change"]["action"]=="close" else "Claim warning and fence before changes")
     action = plan["change"]["action"]
+    if action == "recover":
+        require(input("Confirm prior operator stopped. Type RECOVER CLOSED followed by the abandoned UUID: ") ==
+                "RECOVER CLOSED "+plan["change"]["incident"]["abandoned"],"incident authorization mismatch")
     if action in WINDOWS:
         print("Includes immediate closure, gate removal and terrain disable on exit or timeout.")
     if action == "launch":
@@ -389,7 +596,7 @@ def main():
         api.sha = sha
         change = api.discover(args.action, enable=args.enable, disable=args.disable,
                               replace=args.replace, remove=args.remove)
-        if args.action == "install":
+        if args.action in ("install","recover"):
             api.wrangler("--version")
         plan = dict(sha=sha, ci=run_id, change=change)
         if not args.execute:
@@ -417,6 +624,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except r.Invariant as error:
+        sys.exit("Stopped. " + str(error) + ". Check the recovery journal and traffic before retrying.")
     except (Exception, KeyboardInterrupt):
         sys.exit("Stopped. Do not assume closure or success. Inspect maintenance and the private journal. "
                  "Use close for an outstanding normal window. Never force normal.")
