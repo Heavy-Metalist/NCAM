@@ -81,6 +81,24 @@ export function setupTerrainManager(csrf,refresh) {
     $("#terrain-manage").onclick=()=>task(async()=>{panel.showModal();setStatus("Loading terrain state…");await reload();preview();setStatus("Ready.");});
     $("#terrain-close").onclick=()=>{if(!locked)panel.close();};
     panel.oncancel=e=>{if(locked)e.preventDefault();};
+    // Native dialog backdrop events target the dialog itself, as does its padding.
+    const working=[...panel.querySelectorAll('input[id^="working-"]')];
+    const values=fields=>JSON.stringify(fields.map(field=>field.value));
+    let savedRegion=values(working), savedCoords=values([x,z]), stagedFile, backdrop=false;
+    const canDismiss=()=>!locked && file.files[0]===stagedFile && values([x,z])===savedCoords &&
+        values(working)===savedRegion && !panel.querySelector("input:invalid");
+    function outside(event) {
+        if(event.target!==panel)return false;
+        const rect=panel.getBoundingClientRect();
+        return event.clientX<rect.left || event.clientX>=rect.right ||
+            event.clientY<rect.top || event.clientY>=rect.bottom;
+    }
+    panel.onpointerdown=e=>{backdrop=e.isPrimary && e.button===0 && outside(e) && canDismiss();};
+    panel.onpointercancel=()=>{backdrop=false;};
+    panel.onclick=e=>{
+        if(backdrop && outside(e) && canDismiss())panel.close();
+        backdrop=false;
+    };
     x.oninput=z.oninput=preview;
     file.onchange=()=>task(async()=>{
         prepared=false;bitmap?.close();bitmap=null;mini.hidden=true;
@@ -111,6 +129,8 @@ export function setupTerrainManager(csrf,refresh) {
                 await request("/api/ncpa/terrain/tile/"+stage.id+"/"+t.level+"/"+t.tx+"/"+t.tz,undefined,blob);
                 setStatus(`Staging ${++done} / ${stage.expected} tiles…`);
             }
+            stagedFile=file.files[0];
+            savedCoords=values([x,z]);
             setStatus("Upload complete. Select Activate to publish the staged region.");
         }finally{tile.width=tile.height=1;await reload();}
     });
@@ -121,6 +141,7 @@ export function setupTerrainManager(csrf,refresh) {
         if(!rectangle(r,65536)||!Object.values(r).every(n=>n%16===0))throw Error("Use positive, chunk-aligned dimensions and chunk-aligned coordinates.");
         if(!confirm("Authorize property editing in this additional working region? This does not publish terrain."))return;
         await request(endpoint,{action:"expand",revision:info.working_revision,...r});await refresh();await reload();
+        savedRegion=values(working);
         setStatus("Working region added. Existing authorizations were preserved.");
     });
 }
