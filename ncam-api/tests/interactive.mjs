@@ -188,7 +188,7 @@ try {
                     window.pixel=(x,z)=>ctx.getImageData(c.width/2+(x+2224)*c.width/c.clientWidth*chunkStep/16,
                         c.height/2+(z-14448)*c.height/c.clientHeight*chunkStep/16,1,1).data;
                 })()`);
-                await choose("preview-expand");
+                await choose("expanded");
                 await wait("fits(1600)");
                 // Four inset corners of the 816-block image, and empty space beyond.
                 await wait("pixel(-2616,14056)[0]===39 && pixel(-1816,14056)[0]===83 && pixel(-2616,14856)[0]===36 && pixel(-1816,14856)[0]===52");
@@ -205,7 +205,7 @@ try {
                 await wait("document.querySelector('#terrain-close').disabled===false");
                 await upload("overlay",-2624,14048,rgbPNG(816,816,(x,z)=>[188,50,70,x<128&&z<128?255:0],true));
                 await click("#terrain-close");
-                await choose("preview-expand");
+                await choose("expanded");
                 await wait("fits(1600) && pixel(-2616,14056)[0]===188 && pixel(-1816,14856)[0]===52");
                 console.log("PASS independent extent, unchanged imagery, no writes, no edit grant and transparent overlay");
                 await choose("home");
@@ -219,6 +219,13 @@ try {
                 await wait("fits(816)");
                 await click("#home");
                 await wait("document.querySelector('#block').textContent==='X -2224   Z 14448' && fits(1600)");
+                // When active coverage matches the expanded preset, it becomes
+                // the overview. The original footprint must still be selectable.
+                assert.equal(await evaluate("Array.from(document.querySelector('#terrain-region').options).filter(o=>o.text.includes('100 × 100')).length"),1);
+                await choose("original");
+                await wait("fits(816) && document.querySelector('#block').textContent==='X -2216   Z 14456'");
+                await choose("home");
+                await wait("fits(1600)");
                 await click("#plus");
                 await wait("!fits(1600)");
                 await click("#minus");

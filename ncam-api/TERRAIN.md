@@ -193,21 +193,18 @@ storage (grid with existing properties), or restore an eligible older version
 through Owner controls. Preserve D1 metadata and R2 objects together; do
 not remove the additive working-region migration on rollback.
 
-## Pilot camera coverage
+## Camera coverage
 
-Production builds omit the preview adapter's 100 × 100 camera preset. The
-region menu uses the connected overview, active imagery and working rectangles.
-To offer the same view in a future release, add one named camera extent to
-the protected plot page's existing terrain-region data-extents list with a
-unique ID, X -3024, Z 13648 and width and height 1600. Keep the synthetic
-preview presets local. The selector already deduplicates matching rectangles
-and fits the camera independently of rendering and edit authorization.
+In the protected Plot Editor, open **Map layers → Navigate to region**.
+**Expanded · 100 × 100 chunks** fits 1,600 × 1,600 blocks starting at
+X -3024, Z 13648. **New Constance · 51 × 51 chunks** returns to the
+816 × 816 footprint at X -2624, Z 14048. The Home button still fits the
+connected terrain overview. Matching rectangles appear only once. Active
+imagery and working regions remain available for dynamic navigation.
 
-Do not use the Owner expansion action to provide a camera preset. That action
-persists working regions. A camera-only release should verify that the grid
-outside existing working regions is visible, the editor and server still
-reject out-of-bounds edits, and changing views leaves the working revision,
-active layers, rollback versions and property coordinates unchanged.
+Switching cameras leaves stored imagery, property coordinates, rollback
+versions and editable boundaries unchanged. The separate Owner authorization
+action persists working regions and is unnecessary for viewing the wider grid.
 
 ## Interactive preview
 
@@ -217,7 +214,7 @@ Navigate to region. Choose **Expanded · 100 × 100 chunks** to fit 1,600 × 1,6
 blocks from X -3024, Z 13648. The original 816 × 816 footprint at X -2624,
 Z 14048 stays at its world coordinates. Unmapped space is neutral with a
 toggleable chunk grid. Choose the 51 × 51 view to return to the original footprint.
-Distant views fit independently. These local presets only change the camera.
+The preview adds a distant synthetic view that fits independently. All presets only change the camera.
 They do not register layers, create tiles, persist edits or grant working regions.
 For actual imagery use Owner → Manage terrain and explicitly stage and activate
 the PNG. A previously activated synthetic image remains an immutable version.

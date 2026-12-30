@@ -13,7 +13,12 @@ const ctx = canvas.getContext("2d");
 let activeVersion,overviewArea=home,area=home,working=[home],regions=[], autoFit=true;
 const renderer=new TileRenderer(redraw);
 const selectRegion=$("#terrain-region");
-const extents=JSON.parse(selectRegion.dataset.extents||"[]");
+// Shared camera presets only. The authenticated manifest supplies working regions.
+const extents=[
+    {...home,id:"original",label:"New Constance · 51 × 51 chunks"},
+    {id:"expanded",label:"Expanded · 100 × 100 chunks",x:-3024,z:13648,width:1600,height:1600},
+    ...JSON.parse(selectRegion.dataset.extents||"[]")
+];
 const cameras=new Map();
 const editable=point=>working.some(r=>inside(r,point));
 const navigable=point=>inside(area,point)||editable(point)||!!occupancy.get(chunk(point).join())||regions.some(r=>inside(r,point));

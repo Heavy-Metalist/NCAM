@@ -87,6 +87,18 @@ test("private read, Owner-only staging/working regions, CSRF, disabled feature",
     assert.equal((await browser(terrainAdminPath,owner,{action:"start",revision:1,...small})).status,503);
     assert.equal((await manifest()).working[0].width,816);
 });
+test("expanded camera corners grant no working region or property rights",async()=>{
+    const before=await manifest();
+    for(const session of [owner,editor]) {
+        for(const corner of [[-189,853],[-90,952]]) {
+            const response=await browser("/api/ncpa/properties",session,
+                {action:"create",kind:"public",name:"Camera edge",chunks:[corner]});
+            assert.equal(response.status,400);
+        }
+    }
+    assert.deepEqual(await manifest(),before);
+    assert.equal(props().length,0);
+});
 test("interrupted tile reservation, invalid/oversized PNG, mismatched digest, idempotent retry",async()=>{
     const id=await start(),t=[...tilePlan(small)][0],url=path(id,t);
     assert.equal((await act("activate",id)).status,409);
