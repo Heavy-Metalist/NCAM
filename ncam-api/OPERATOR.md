@@ -142,6 +142,28 @@ reopening after verification, not at command start. All feature flags stay off.
 3. Sign out. Confirm the login screen, then wait for **Closed** in the terminal.
    Ctrl+C requests early closure. Never copy callback URLs, cookies or identities.
 
+### Reading final acceptance diagnostics
+
+Wait for the supervision prompt before signing in. The session GET must report
+the approved access mode. It and all four protected GETs must return 401 during
+an Owner window. Closed checks still require 503. Each request independently
+evaluates the Worker version against D1. A 503 may indicate propagation,
+a closed or expired grant, or an internal failure. The status alone cannot
+identify the cause.
+
+Only during Owner acceptance, transport failures and HTTP 502, 503 or 504
+can retry the affected GET. All five routes share two extra attempts with
+one and two second waits. D1 must still confirm the same version, maintenance
+revision, active grant and deadline before and after each wait. Retries consume
+the original window. A 429, redirect, incorrect session mode or any successful
+anonymous response stops verification immediately.
+
+An expiry diagnostic means D1 recorded the deadline passing. It does not
+confirm cleanup. Keep the operator connected for automatic closure and check
+the final closed state. Never restart a deployment solely to obtain diagnostics.
+For review retain the fixed route, attempt, expected and actual status or
+failure category. Do not share response bodies, headers or private journals.
+
 ## Separate real terrain acceptance
 
 ```powershell
