@@ -796,7 +796,8 @@ test("NCME protects the document, assets and published snapshot independently of
     }};
     globalThis.fetch = async (url,options) => {
         if (url !== "https://heavy-metalist.github.io/NCAM/data/market.json") return original(url,options);
-        assert.equal(options.redirect,"error");
+        assert.equal(options.redirect,"manual");
+        assert.equal(options.cache,"no-store");
         assert.ok(!options.headers);
         reads++;
         return Response.json({fixture:true});
@@ -834,6 +835,31 @@ test("NCME protects the document, assets and published snapshot independently of
     }
     env.NCAM_ACCESS_MODE = "closed";
     await verify(admin,503);
+});
+
+test("NCME Workers fetch never follows or accepts redirected snapshots",async () => {
+    const admin = await login(owner);
+    const feed = "https://heavy-metalist.github.io/NCAM/data/market.json";
+    const path = "/market/data/market.json";
+    const fixture = '{"fixture": true}\n';
+    for (const kind of ["direct",301,302,303,307,308,"followed","wrong-origin"]) {
+        const calls = [];
+        globalThis.fetch = async (url,options) => {
+            calls.push([url,options.redirect]);
+            if (options.redirect === "error") throw new TypeError("Unsupported Workers redirect mode");
+            if (typeof kind === "number") return Response.redirect("https://example.invalid/",kind);
+            const response = new Response(fixture,{headers:{"Content-Type":"application/json; charset=utf-8"}});
+            Object.defineProperties(response,{
+                url:{value:kind === "wrong-origin" ? "https://example.invalid/" : feed},
+                redirected:{value:kind === "followed"}
+            });
+            return response;
+        };
+        const result = await call(path,admin);
+        assert.deepEqual(calls,[[feed,"manual"]]);
+        assert.equal(result.status,kind === "direct" ? 200 : 503);
+        if (kind === "direct") assert.equal(await result.text(),fixture);
+    }
 });
 
 test("NCME polling preserves idle expiry, bounds downloads and rejects upstream failures",async () => {

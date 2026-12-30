@@ -4,6 +4,7 @@ import {check, origin, boundedBody} from "./security.mjs";
 export const marketFiles = ["index.html","style.css","app.js","assets/items.js","assets/items.svg",
     "assets/ncme-logo.png","assets/chart-4.4.9.js","assets/chart-LICENSE.md"];
 export const snapshot = "/market/data/market.json";
+const published = "https://heavy-metalist.github.io/NCAM/data/market.json";
 const paths = new Set(["/market/",snapshot,...marketFiles.filter(f => f !== "index.html").map(f => "/market/"+f)]);
 export const marketPath = path => paths.has(path);
 
@@ -26,10 +27,12 @@ export async function marketResponse(env,path,workspace) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(),15000);
     try {
-        const response = await fetch("https://heavy-metalist.github.io/NCAM/data/market.json",{
-            redirect:"error",cache:"no-store",signal:controller.signal
+        // The pinned Workers runtime rejects redirect:"error" before dispatch.
+        // Never follow Location or accept a response from another URL.
+        const response = await fetch(published,{
+            redirect:"manual",cache:"no-store",signal:controller.signal
         });
-        check(response.status === 200,503);
+        check(response.status === 200 && !response.redirected && (!response.url || response.url === published),503);
         // Keep the published bytes intact. NCME validates the snapshot before rendering.
         const bytes = await boundedBody(response,4*1024*1024);
         return new Response(bytes,{headers:{"Content-Type":"application/json"}});

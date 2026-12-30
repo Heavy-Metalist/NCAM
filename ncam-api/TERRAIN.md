@@ -193,6 +193,22 @@ storage (grid with existing properties), or restore an eligible older version
 through Owner controls. Preserve D1 metadata and R2 objects together; do
 not remove the additive working-region migration on rollback.
 
+## Pilot camera coverage
+
+Production builds omit the preview adapter's 100 × 100 camera preset. The
+region menu uses the connected overview, active imagery and working rectangles.
+To offer the same view in a future release, add one named camera extent to
+the protected plot page's existing terrain-region data-extents list with a
+unique ID, X -3024, Z 13648 and width and height 1600. Keep the synthetic
+preview presets local. The selector already deduplicates matching rectangles
+and fits the camera independently of rendering and edit authorization.
+
+Do not use the Owner expansion action to provide a camera preset. That action
+persists working regions. A camera-only release should verify that the grid
+outside existing working regions is visible, the editor and server still
+reject out-of-bounds edits, and changing views leaves the working revision,
+active layers, rollback versions and property coordinates unchanged.
+
 ## Interactive preview
 
 Run Node.js 24 and Python 3, then `py -3 -B preview.py` (Windows) or
