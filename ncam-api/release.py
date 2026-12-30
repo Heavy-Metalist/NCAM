@@ -27,6 +27,10 @@ class Invariant(ValueError):
     """Only fixed operator messages and integer HTTP statuses may reach the console."""
 
 
+class VersionNotFound(Invariant):
+    """A version metadata GET returned HTTP 404."""
+
+
 def require(ok, message=None):
     if not ok:
         if message is None:
@@ -221,6 +225,8 @@ class Cloud:
             code, _, raw = request(self.base + path, token, body, merge=merge)
         except (OSError, TimeoutError):
             raise Invariant(label + " transport failure") from None
+        if code == 404 and label == "read version" and body is None:
+            raise VersionNotFound("read version HTTP 404")
         require(code == 200, f"{label} HTTP {int(code)}")
         try:
             result = json.loads(raw)
@@ -405,7 +411,14 @@ def run(api, save, sleep=time.sleep):
         if transition and api.closing:
             # Explicit immediate revocation. Never use this for enabling access.
             require(api.desired["mode"] == "closed" and (api.failed_close or p["mode"] in ("owner_only", "public")))
-            if getattr(api, "recovery", None):
+            if transition and api.change["action"]=="recover70":
+                incident = api.check_recovery()
+                rev = cas("""UPDATE maintenance SET phase='active',job=?,revision=revision+1
+                    WHERE revision=70 AND job=? AND release=? AND phase='failed' AND deadline IS NULL
+                    AND epoch=? AND EXISTS(SELECT 1 FROM owner_window WHERE version=? AND seconds=1800
+                    AND expires=?) AND NOT EXISTS(SELECT 1 FROM owner_access)""",
+                    job,incident["job"],version,incident["epoch"],version,incident["expires"])
+            elif getattr(api, "recovery", None):
                 api.check_recovery()
                 rev = cas("""UPDATE maintenance SET phase='active',job=?,revision=revision+1
                     WHERE revision=? AND job=? AND release=? AND phase='failed' AND deadline IS NULL

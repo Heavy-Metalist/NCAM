@@ -41,6 +41,59 @@ pinning main. No access window starts. Subsequent policy operations inherit the
 checked version without rebuilding. Repeat install for a new approved main.
 Never bypass a failed verification by changing the maintenance row to normal.
 
+## Revision 70 failed terrain closure only
+
+Use `recover70` only for the failed automatic terrain closure below. Do not
+repeat Owner acceptance, run install, promote the abandoned candidate, or use
+the revision 13 or 17 procedures. Leave maintenance fenced and freeze other
+operators, deployments, routes, bindings, D1 and R2 changes. Confirm the
+original operator has stopped. A later visible version is consistent with a
+metadata delay but does not establish why the original read failed.
+
+After independent approval and merge, follow preparation steps 1 and 2 above
+for the reviewed recovery main, including manual CI and pinned Wrangler.
+Keep the original private terrain journal.jsonl outside the checkout. Use the
+journal containing both the successful terrain opening and interrupted
+automatic closure. Never upload it. Compare its SHA-256 using `Get-FileHash`
+on the trusted original. The journal and approval digest are unsigned.
+Missing, edited or untrusted evidence requires separate review.
+
+Run the first command for read-only inspection. The second repeats inspection
+and requests explicit approval before taking the lock.
+
+```powershell
+.\ncam-api\policy.ps1 recover70
+.\ncam-api\policy.ps1 recover70 --execute
+```
+
+1. Supply the original journal path at the private workstation prompt.
+   Confirm original source `108dcd164bf9b7eaee3bae3b46261bc795ecc74a`,
+   opening from normal revision 62, successful terrain window at revision
+   67, failed revision 70 with job `4d15897f-478e-4bfc-bfbc-6072964a0d67`.
+   Confirm release `bcb0897a-779c-40c4-b67d-a860c35c8244` still receives
+   100% on deployment `84671c04-1f8a-4cdf-845e-29f39b9a876b`. The retained
+   1800-second window must be ineffective. Latest must be the unrouted
+   `2d5583bb-4350-4df8-bf5c-d6f7f76e6875`. Check the approved new SHA,
+   private EU terrain, no pending migrations, gate removal, all flags off
+   and closed target. Stop on any drift.
+2. With separate authorization type `CLOSE TERRAIN` followed by a space and
+   the complete failed job UUID, then the displayed plan digest. The operator
+   rechecks evidence, claims revision 71 conditionally, records the bookmark
+   and verifies the closure-time terrain. Epoch invalidation clears sessions
+   and OAuth states at revision 72. A fresh closed build is uploaded without
+   traffic. If its inventory still includes the gate, one staged patch removes
+   it. Only a fresh verified gate-free version may receive traffic.
+3. Require a new deployment with a matching 100% readback, verification at
+   revision 73 and confirmed normal revision 74 pinned to the new closed
+   version. Independently check zero owner windows, sessions and OAuth states,
+   no gate binding and unchanged active terrain and working revision.
+   Disabling terrain access does not delete D1 records or private R2 objects.
+4. Only metadata GETs by the newly acknowledged UUID retry HTTP 404, after
+   1, 2, 4 and 8 seconds. No upload, patch or deployment is retried.
+   On interruption or uncertainty retain both journals privately and inspect
+   routing and D1 read-only. Never replay, restore the old owner window or
+   force maintenance to normal. A changed incident needs a new review.
+
 ## Verification only for failed revision 17
 
 Use this section **instead of install, close or revision 13 recovery** for the
