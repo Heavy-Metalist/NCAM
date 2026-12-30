@@ -28,7 +28,7 @@ GATE = "OWNER_TEST_SECRET"
 HERALD = {"HERALD_READ_ENABLED": "HERALD_READ_SECRET", "HERALD_SCHEDULER_ENABLED": "HERALD_SECRET"}
 OPTIONAL = set(HERALD.values()) | {GATE}
 WINDOWS = {"test": 600, "terrain": 1800}
-ACTIONS = ("recover", "install", "test", "terrain", "close", "configure", "launch")
+ACTIONS = ("recover70", "recover", "install", "test", "terrain", "close", "configure", "launch")
 TERRAIN = "NCPE_TERRAIN_ENABLED"
 LABEL = "NCAM policy v1 "
 
@@ -86,7 +86,7 @@ def changes(current, names, action, enable=(), disable=(), replace=(), remove=()
                                  "PRIVACY_CONTACT_EMAIL","DISCORD_CLIENT_SECRET"},
                 "recovery requires the approved closed five-secret baseline")
         drop.add(GATE)
-    elif action == "close":
+    elif action in ("close","recover70"):
         require(current["mode"] != "closed" or failed_close)
         target["mode"] = "closed"
         if GATE in names:
@@ -157,7 +157,7 @@ class Operator(r.Cloud):
         b = {i["name"]: i for i in items}
         row, = self.query("SELECT revision,phase,release,job FROM maintenance_status")
         self.recovery = None
-        self.failed_close = action in ("close","recover") and row["phase"] == "failed"
+        self.failed_close = action in ("close","recover","recover70") and row["phase"] == "failed"
         require(self.failed_close or (row["phase"] in ("normal","scheduled") and
                                      not row["job"] and row["release"] == active))
         # A failed close can already be serving closed code. Only recover
@@ -178,13 +178,17 @@ class Operator(r.Cloud):
         self.change["initial_phase"] = row["phase"]
         self.change["initial_release"] = row["release"]
         self.desired = self.change["target"]
-        self.closing = action in ("close","recover")
+        self.closing = action in ("close","recover","recover70")
         self.expected = self.change["secrets_before"]
         self.client = b["DISCORD_CLIENT_ID"]["text"]
         self.next_id = None
         self.ledger(pending)
         require(self.target(self.p["version"]) == self.p["deployment"])
-        if action == "recover":
+        if action == "recover70":
+            require(isinstance(self,TerrainClosure) and self.failed_close,"expected failed terrain closure")
+            self.recovery = self.change["incident"] = self.check_recovery()
+            self.health(WORKER70)
+        elif action == "recover":
             self.recovery = self.change["incident"] = self.check_recovery()
             self.health(ACTIVE)
         elif action != "install":
@@ -200,8 +204,22 @@ class Operator(r.Cloud):
                 (key == PREFIX and actual.startswith(PREFIX)), "version GET ID mismatch")
         return data
 
+    def created_version(self, version):
+        # Only an acknowledged creation may use this exact-ID visibility grace.
+        identifier(version,"new version")
+        for delay in (0,1,2,4,8):
+            if delay:
+                time.sleep(delay)
+            try:
+                return self.version(version)
+            except r.VersionNotFound:
+                print("New version metadata HTTP 404. Waiting for visibility.",file=sys.stderr)
+        raise r.Invariant("new version metadata HTTP 404 after five reads. Inspect journal, do not replay")
+
     def verify_version(self, version, plan, names, sha):
-        data = self.version(version)
+        self.validate_metadata(self.version(version),plan,names,sha)
+
+    def validate_metadata(self,data,plan,names,sha):
         require(data.get("annotations", {}).get("workers/message") == LABEL + sha,
                 "version GET missing or mismatched release annotation")
         for items in self.binding_sets(data):
@@ -242,7 +260,8 @@ class Operator(r.Cloud):
         # explicit closed settings and no traffic. Never patch the abandoned build.
         abandoned = self.recovery["abandoned"]
         require(self.version("latest")["id"] == abandoned, "latest changed before recovery upload")
-        self.verify_version(ACTIVE, self.p, self.expected, BASE)
+        self.verify_version(self.p["version"],self.p,self.expected,
+                            SOURCE70 if self.change["action"]=="recover70" else BASE)
         self.check_ingress()
         args = ["versions","upload","--keep-vars","--message",LABEL+self.sha]
         for name, value in public_vars(self.desired).items():
@@ -251,11 +270,16 @@ class Operator(r.Cloud):
         ids = re.findall(r"Worker Version ID: ([0-9a-f-]{36})",output)
         require(len(ids)==1, "cannot identify fresh closed upload")
         version = identifier(ids[0],"closed upload")
-        require(version not in (ACTIVE, abandoned), "closed upload must be fresh")
+        require(version not in (self.p["version"], abandoned), "closed upload must be fresh")
         self.checkpoint(closed_upload=version)
-        self.verify_version(version,self.desired,self.expected,self.sha)
+        data = self.created_version(version)
+        inventory = secret_names(self.binding_sets(data)[0])
+        # A fresh upload may already omit the gate inherited by older releases.
+        require(inventory==self.expected or (self.change["action"]=="recover70" and inventory==SECRETS17),
+                "unexpected closed upload secret inventory")
+        self.validate_metadata(data,self.desired,inventory,self.sha)
         require(self.version("latest")["id"] == version, "closed upload no longer latest")
-        return version
+        return version, inventory
 
     def deployment_readback(self):
         # Journal only validated routing metadata, even on a split or stale read.
@@ -369,11 +393,23 @@ class Operator(r.Cloud):
             out = self.wrangler("deploy", "--keep-vars", "--message", LABEL + self.sha)
             version, = re.findall(r"Current Version ID: ([0-9a-f-]{36})", out)
             return str(uuid.UUID(version))
+        names = sorted((set(self.expected) | set(self.change["replace"])) - set(self.change["remove"]))
         if self.recovery:
-            previous = self.fresh_closed()
+            version, inventory = self.fresh_closed()
+            if inventory != names:
+                version = self.stage_patch(version,names)
         else:
             self.source()
-            previous = self.p["version"]
+            version = self.stage_patch(self.p["version"],names)
+        require(self.target(self.p["version"]) == self.p["deployment"], "active deployment changed during staging")
+        require(self.version("latest")["id"] == version, "candidate no longer latest")
+        self.route_fence()
+        self.publish(version)
+        self.p = self.desired
+        self.expected = names
+        return version
+
+    def stage_patch(self, previous, names):
         payload = patch_body(self.change, self.values, self.sha)
         try:
             candidate = self.cf(LATEST + "?deploy=false", payload, merge=True)
@@ -385,14 +421,7 @@ class Operator(r.Cloud):
         require(version not in (previous, self.p["version"]) and
                 (not self.recovery or version != self.recovery["abandoned"]), "candidate must be fresh")
         self.checkpoint(candidate_version=version)
-        names = sorted((set(self.expected) | set(self.change["replace"])) - set(self.change["remove"]))
-        self.verify_version(version,self.desired,names,self.sha)
-        require(self.target(self.p["version"]) == self.p["deployment"], "active deployment changed during staging")
-        require(self.version("latest")["id"] == version, "candidate no longer latest")
-        self.route_fence()
-        self.publish(version)
-        self.p = self.desired
-        self.expected = names
+        self.validate_metadata(self.created_version(version),self.desired,names,self.sha)
         return version
 
     def stage_window(self, version, job, revision):
@@ -644,6 +673,129 @@ class Verification17(Operator):
         print("Confirmed closed at revision 19", WORKER17)
 
 
+SOURCE70 = "108dcd164bf9b7eaee3bae3b46261bc795ecc74a"
+JOB70 = "4d15897f-478e-4bfc-bfbc-6072964a0d67"
+WORKER70 = "bcb0897a-779c-40c4-b67d-a860c35c8244"
+ROUTE70 = "84671c04-1f8a-4cdf-845e-29f39b9a876b"
+ABANDONED70 = "2d5583bb-4350-4df8-bf5c-d6f7f76e6875"
+
+
+def terrain_journal(path, serving):
+    """Match the original terrain approval, routing and failed automatic close."""
+    require(path.is_file() and not path.is_symlink() and not path.resolve().is_relative_to(r.ROOT),
+            "select the original private terrain journal outside the checkout")
+    with path.open("rb") as stream:
+        raw = stream.read(1024*1024+1)
+    require(len(raw)<=1024*1024 and raw.endswith(b"\n"), "oversized or truncated terrain journal")
+
+    def unique(pairs):
+        obj = dict(pairs)
+        require(len(obj)==len(pairs))
+        return obj
+
+    try:
+        records = [json.loads(line,object_pairs_hook=unique) for line in raw.splitlines()]
+        ci = records[0]["ci"]
+        require(type(ci) is int and ci>0)
+        old = records[0]["plan"]["change"]["current"]
+        prior = dict(serving, revision=62, version=identifier(old["version"],"prior Worker"),
+                     deployment=identifier(old["deployment"],"prior deployment"),mode="closed",
+                     flags=dict.fromkeys(r.FLAGS,"false"))
+        require(prior["version"] not in (WORKER70,ABANDONED70) and prior["deployment"]!=ROUTE70)
+        opening = changes(prior,SECRETS17,"terrain")
+        opening.update(initial_phase="normal",initial_release=prior["version"])
+        plan = dict(sha=SOURCE70,ci=ci,change=opening)
+        common = dict(sha=SOURCE70,ci=ci,approval=r.digest(json.dumps(plan,sort_keys=True,indent=2).encode()))
+        expected = [dict(common,stage="approved",plan=plan)]
+        job = identifier(records[1]["job"],"terrain job")
+        require(job!=JOB70)
+        state = dict(common,plan=prior,job=job)
+
+        def step(stage="version and routing checkpoint", **fields):
+            state.update(fields)
+            expected.append(dict(state,stage=stage))
+
+        def checkpoints(opening):
+            step("target and migration ledger")
+            step("exclusive maintenance claim")
+            if opening:
+                step("five-minute warning")
+                step("lock and fence")
+            step("locked recovery checkpoint")
+            bookmark = records[len(expected)]["bookmark"]
+            require(isinstance(bookmark,str) and 0<len(bookmark)<=512)
+            step("terrain references",bookmark=bookmark)
+            terrain = records[len(expected)]["terrain"]
+            require(isinstance(terrain,dict))
+            step("private object verification",terrain=terrain)
+            step("invalidate sessions and OAuth states")
+            step("migration review")
+            step("deploy approved Worker")
+
+        checkpoints(True)
+        step(candidate_version=WORKER70)
+        step(staged_version=WORKER70)
+        step(acknowledged_deployment=ROUTE70)
+        step(readback="observed",observed_deployment=ROUTE70,observed_version=WORKER70,
+             observed_traffic=[dict(version_id=WORKER70,percentage=100)])
+        step("verification pending",candidate=WORKER70)
+        step("candidate bindings and acceptance checks",candidate_deployment=ROUTE70)
+        step("verified, conditional reopen")
+        expected.append(dict(common,stage="confirmed",version=WORKER70,deployment=ROUTE70,revision=67))
+        while records[len(expected)]["stage"]=="observation":
+            signals = records[len(expected)]["signals"]
+            require(isinstance(signals,list) and signals==sorted(set(signals)) and
+                    set(signals)<={"session","session ended","native layer active","property count increased","revision changes"})
+            expected.append(dict(common,stage="observation",signals=signals))
+        live = dict(serving,revision=67)
+        closing = changes(live,SECRETS17+[GATE],"close")
+        closing.update(initial_phase="normal",initial_release=WORKER70)
+        expected.append(dict(common,stage="approved automatic closure",change=closing))
+        state = dict(common,plan=live,job=JOB70)
+        checkpoints(False)
+        step(candidate_version=ABANDONED70)
+        require(records==expected)
+    except (ValueError,TypeError,KeyError,IndexError,RecursionError,AttributeError):
+        raise r.Invariant("terrain approval or revision 70 checkpoint sequence mismatch") from None
+    return r.digest(raw),ci,state["terrain"]
+
+
+class TerrainClosure(Operator):
+    def check_recovery(self):
+        require(self.p["version"]==WORKER70 and self.p["deployment"]==ROUTE70 and
+                self.p["revision"]==70 and self.p["mode"]=="owner_only" and self.p["bucket"]=="ncam-terrain"
+                and self.p["r2_jurisdiction"]=="eu" and not self.p["collector"] and not self.p["pending"]
+                and self.expected==sorted(SECRETS17+[GATE]) and self.p["flags"][TERRAIN]=="true"
+                and all(v=="false" for v in self.desired["flags"].values())
+                and len(self.files)==11 and self.files[-1].name=="0011_owner_window.sql",
+                "expected the revision 70 terrain configuration")
+        digest, ci, refs = terrain_journal(self.journal,self.p)
+        require(refs==self.references(),"terrain differs from the automatic closure checkpoint")
+        if not self.recovery:
+            run = r.github(f"/actions/runs/{ci}")
+            require(run["head_sha"]==SOURCE70 and run["head_branch"]=="main" and
+                    run["event"]=="workflow_dispatch" and run["conclusion"]=="success" and
+                    run["path"]==".github/workflows/validate.yml" and
+                    run["head_repository"]["full_name"].lower()==r.REPO.lower(),
+                    "original terrain validation run mismatch")
+        rows = self.query("""SELECT m.epoch,w.expires FROM maintenance_status m JOIN owner_window w
+            ON w.version=m.release WHERE m.phase='failed' AND m.revision=70 AND m.job=? AND m.release=?
+            AND m.deadline IS NULL AND w.seconds=1800 AND w.expires>0 AND w.expires<=m.clock+1800
+            AND NOT EXISTS(SELECT 1 FROM owner_access)""",JOB70,WORKER70)
+        require(len(rows)==1,"revision 70 failed job, release or retained window mismatch")
+        incident = dict(job=JOB70,revision=70,abandoned=ABANDONED70,journal_sha256=digest,original_ci=ci,
+                        worker_source=SOURCE70,**rows[0])
+        require(not self.recovery or self.recovery==incident,"revision 70 evidence changed after approval")
+        require(self.target(WORKER70)==ROUTE70,"terrain deployment changed")
+        self.verify_version(WORKER70,self.p,self.expected,SOURCE70)
+        require(self.version("latest")["id"]==ABANDONED70,"unexpected latest terrain version")
+        self.verify_version(ABANDONED70,self.desired,SECRETS17,SOURCE70)
+        code,headers,_ = r.request(r.HOST+"/api/session")
+        require(code==503 and headers.get("X-NCAM-Access-Mode")=="closed",
+                "failed terrain window is not effectively closed")
+        return incident
+
+
 def native_secret(label, prompt=None):
     """Use a non-persistent Windows credential dialog, never a console fallback."""
     import ctypes as c
@@ -709,6 +861,9 @@ def approve(plan):
                 "VERIFY CLOSED "+WORKER17, "verification approval mismatch")
     else:
         print("Immediate revocation" if action=="close" else "Claim warning and fence before changes")
+    if action == "recover70":
+        require(input("Confirm prior operator stopped. Type CLOSE TERRAIN followed by the failed job UUID: ") ==
+                "CLOSE TERRAIN "+JOB70,"terrain recovery authorization mismatch")
     if action == "recover":
         require(input("Confirm prior operator stopped. Type RECOVER CLOSED followed by the abandoned UUID: ") ==
                 "RECOVER CLOSED "+plan["change"]["incident"]["abandoned"],"incident authorization mismatch")
@@ -848,11 +1003,15 @@ def main():
             api = Verification17(resources, folder / "ncam-api")
             change = api.inspect17(Path(input("Original private journal.jsonl path: ").strip().strip('"')))
         else:
-            api = Operator(resources, folder / "ncam-api")
+            if args.action=="recover70":
+                api = TerrainClosure(resources,folder / "ncam-api")
+                api.journal = Path(input("Original terrain journal.jsonl path: ").strip().strip('"'))
+            else:
+                api = Operator(resources, folder / "ncam-api")
             api.sha = sha
             change = api.discover(args.action, enable=args.enable, disable=args.disable,
                                   replace=args.replace, remove=args.remove)
-            if args.action in ("install","recover"):
+            if args.action in ("install","recover","recover70"):
                 api.wrangler("--version")
         plan = dict(sha=sha, ci=run_id, change=change)
         if not args.execute:

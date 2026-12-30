@@ -6,6 +6,10 @@ setting. Authentication must stay closed throughout the initial release.
 
 ## Step 37.2 policy operations
 
+For failed automatic terrain closure at revision 70, use only the
+[incident-specific runbook](OPERATOR.md#revision-70-failed-terrain-closure-only).
+The original window remains fenced. Do not repeat terrain acceptance.
+
 Start with the [operator quick start](OPERATOR.md). It supersedes earlier manual
 access-mode and owner-secret procedures. No first-install bootstrap is needed
 for the verified ten-migration baseline. Use the existing release gate for

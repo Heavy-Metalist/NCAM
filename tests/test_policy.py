@@ -115,6 +115,161 @@ class PolicyTest(unittest.TestCase):
         real = release.run
         self.enterContext(patch.object(release,"run",side_effect=lambda a,s:real(a,s,self.provider.db.advance)))
 
+    def terrain_failure(self):
+        p = self.provider
+        p.db.query("UPDATE maintenance SET revision=62")
+        p.sha = policy.SOURCE70
+        p.active["annotations"]["workers/message"]=policy.LABEL+p.sha
+        original = p.operator("terrain")
+        plan = dict(sha=p.sha,ci=456,change=original.change)
+        digest = release.digest(json.dumps(plan,sort_keys=True,indent=2).encode())
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "journal.jsonl"
+        def save(data):
+            with path.open("a",encoding="utf8") as log:
+                print(json.dumps(dict(data,sha=p.sha,ci=456,approval=digest)),file=log)
+        save(dict(stage="approved",plan=plan))
+        def supervise(api,save,before):
+            save(dict(stage="observation",signals=["native layer active","session"]))
+        def closer(*args):
+            close = p.operator("close")
+            def missing(path,*args,**kwargs):
+                if path == policy.VERSIONS+policy.ABANDONED70:
+                    raise release.VersionNotFound("read version HTTP 404")
+                return p.cf(path,*args,**kwargs)
+            close.cf = missing
+            return close
+        ids = [str(uuid.uuid4()), policy.WORKER70,policy.ROUTE70,policy.JOB70,policy.ABANDONED70]
+        with patch.object(uuid,"uuid4",side_effect=ids),patch.object(policy,"Operator",side_effect=closer), \
+                patch.object(policy,"supervise",side_effect=supervise),patch.object(policy.time,"sleep"), \
+                self.assertRaisesRegex(release.Invariant,"404 after five reads"):
+            policy.operate(original,save)
+        self.assertEqual(p.db.state()["revision"],70)
+        self.assertEqual(p.db.state()["job"],policy.JOB70)
+        self.assertEqual(p.active["id"],policy.WORKER70)
+        self.assertEqual(p.latest["id"],policy.ABANDONED70)
+        self.assertFalse(p.db.query("SELECT * FROM owner_access"))
+        api = policy.TerrainClosure(dict(account=p.db.p["account"],database=p.db.p["database"],
+                bucket="ncam-terrain",r2_jurisdiction="eu"),api_dir)
+        api.sha = "b"*40
+        api.journal = path
+        api.cf = p.cf
+        api.query = p.db.query
+        api.bookmark = p.db.bookmark
+        api.r2 = original.r2
+        api.values = {}
+        self.enterContext(patch.object(release,"github",return_value=dict(head_sha=p.sha,head_branch="main",
+            event="workflow_dispatch",conclusion="success",path=".github/workflows/validate.yml",
+            head_repository=dict(full_name=release.REPO))))
+        return api,p
+
+    def test_recover70_gate_inherited(self):
+        self.rehearse70(True)
+
+    def test_recover70_upload_already_closed(self):
+        self.rehearse70(False)
+
+    def rehearse70(self,gate):
+        api,p = self.terrain_failure()
+        change = api.discover("recover70")
+        self.assertEqual(change["remove"],[policy.GATE])
+        self.assertEqual(change["target"]["pending"],[])
+        with patch("builtins.input",return_value="yes"),self.assertRaises(ValueError):
+            policy.approve(dict(change=change))
+        calls = []
+        staged = set()
+        before = api.references()
+        def upload(*args):
+            self.assertEqual(args[:2],("versions","upload"))
+            self.assertIn("NCAM_ACCESS_MODE:closed",args)
+            self.assertIn(policy.TERRAIN+":false",args)
+            self.assertEqual(p.db.state()["phase"],"active")
+            calls.append("upload")
+            items = list(p.latest["bindings"])
+            if gate:
+                items.append(dict(name=policy.GATE,type="secret_text"))
+            p.latest = dict(id=str(uuid.uuid4()),bindings=items,annotations={"workers/message":policy.LABEL+api.sha})
+            staged.add(policy.VERSIONS+p.latest["id"])
+            return "Worker Version ID: "+p.latest["id"]
+        def cf(path,body=None,merge=False):
+            if path in staged:
+                staged.remove(path)
+                raise release.VersionNotFound("read version HTTP 404")
+            if merge:
+                calls.append("patch")
+                self.assertEqual(body["env"][policy.GATE],None)
+                self.assertNotEqual(p.latest["id"],policy.ABANDONED70)
+            elif body:
+                self.assertTrue(path.endswith("/deployments"))
+                calls.append("route")
+                self.assertNotIn(body["versions"][0]["version_id"],(policy.WORKER70,policy.ABANDONED70))
+            result = p.cf(path,body,merge)
+            if merge:
+                staged.add(policy.VERSIONS+result["id"])
+            return result
+        api.wrangler = upload
+        api.cf = cf
+        with patch.object(policy.time,"sleep") as sleep:
+            version,route,revision = policy.operate(api,p.records.append)
+        self.assertEqual(sleep.call_count,2 if gate else 1)
+        self.assertEqual(calls,["upload","patch","route"] if gate else ["upload","route"])
+        self.assertEqual((version,route,revision),(p.active["id"],p.deployment,74))
+        self.assertEqual(p.db.state()["release"],version)
+        self.assertEqual(p.db.state()["phase"],"normal")
+        self.assertEqual(p.request("/api/session")[1]["X-NCAM-Access-Mode"],"closed")
+        self.assertEqual(api.references(),before)
+        self.assertFalse(p.db.query("SELECT * FROM owner_window"))
+        api.empty_auth()
+        self.assertEqual(policy.secret_names(p.active["bindings"]),policy.SECRETS17)
+        api.ledger([])
+
+    def test_recover70_rejects_journal_and_live_drift(self):
+        api,p = self.terrain_failure()
+        for action in ("close","recover"):
+            with self.assertRaises(ValueError):
+                p.operator(action)
+        raw = api.journal.read_bytes()
+        for invalid in (raw+raw,raw[:-1],raw.replace(policy.JOB70.encode(),b"other"),
+                        raw.replace(policy.ABANDONED70.encode(),b"other"),raw.replace(b'"approval": "',b'"approval": "a')):
+            api.journal.write_bytes(invalid)
+            with self.assertRaises(ValueError):
+                api.discover("recover70")
+        api.journal.write_bytes(raw)
+        api.discover("recover70")
+        p.latest["id"]=str(uuid.uuid4())
+        with self.assertRaises(ValueError):
+            policy.execute(api,p.records.append)
+        p.latest["id"]=policy.ABANDONED70
+        api.journal.write_bytes(raw.replace(b"mock-bookmark",b"other-bookmark"))
+        with self.assertRaisesRegex(ValueError,"evidence changed"):
+            policy.execute(api,p.records.append)
+        api.journal.write_bytes(raw)
+        p.db.query("UPDATE owner_window SET expires=expires-1")
+        with self.assertRaisesRegex(ValueError,"evidence changed"):
+            policy.execute(api,p.records.append)
+        p.db.query("UPDATE maintenance SET job='other'")
+        with self.assertRaisesRegex(ValueError,"failed job"):
+            policy.execute(api,p.records.append)
+        self.assertEqual(p.db.state()["revision"],70)
+
+    def test_only_created_metadata_404_retries(self):
+        api = self.provider.operator("test")
+        api.cf = release.Cloud.cf.__get__(api)
+        with patch.object(release,"request",return_value=(404,{},TOKEN.encode())) as request, \
+                patch.object(policy.time,"sleep") as sleep:
+            with self.assertRaises(release.VersionNotFound):
+                api.version(policy.WORKER70)
+            self.assertEqual(request.call_count,1)
+            with self.assertRaisesRegex(ValueError,"five reads"):
+                api.created_version(policy.WORKER70)
+            self.assertEqual(request.call_count,6)
+            self.assertEqual([x.args[0] for x in sleep.call_args_list],[1,2,4,8])
+        for status in (403,429,500):
+            with patch.object(release,"request",return_value=(status,{},TOKEN.encode())) as request, \
+                    self.assertRaisesRegex(ValueError,str(status)):
+                api.created_version(policy.WORKER70)
+            self.assertEqual(request.call_count,1)
+        self.assertNotIn(TOKEN,sys.stderr.getvalue())
+
     def incident(self):
         p = self.provider
         p.deployment = policy.DEPLOYMENT
