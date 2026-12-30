@@ -145,6 +145,21 @@ try {
                 await evaluate("window.confirm=()=>true");
                 await click("#terrain-manage");
                 await wait("document.querySelector('#terrain-status').textContent==='Ready.' && !document.querySelector('#terrain-close').disabled");
+                const backdrop=async()=>{
+                    for(const type of ["mousePressed","mouseReleased"])
+                        await command("Input.dispatchMouseEvent",{type,x:3,y:3,button:"left",clickCount:1});
+                };
+                const managerOpen="document.querySelector('#terrain-manager').open";
+                await click("#terrain-heading");
+                assert.ok(await evaluate(managerOpen));
+                await evaluate("document.querySelector('#working-x').value='16'");
+                await backdrop();
+                assert.ok(await evaluate(managerOpen));
+                await evaluate("document.querySelector('#working-x').value=''");
+                await backdrop();
+                await wait("!"+managerOpen);
+                await click("#terrain-manage");
+                await wait("document.querySelector('#terrain-status').textContent==='Ready.' && !document.querySelector('#terrain-close').disabled");
                 // Observe the canvas chunk transform, including the minimum after resize.
                 await evaluate(`(() => {
                     const c=document.querySelector("canvas"),ctx=c.getContext("2d"),scale=ctx.scale;
@@ -165,7 +180,25 @@ try {
                     await command("DOM.setFileInputFiles",{nodeId,files:[file]});
                     await wait("document.querySelector('#terrain-file').files[0]?.name.startsWith('"+name+"') && document.querySelector('#terrain-coverage').textContent.includes('NW ("+x+", "+z+")')");
                     await wait("!document.querySelector('#terrain-upload').disabled");
+                    if(name==="original"){
+                        await backdrop();
+                        assert.ok(await evaluate(managerOpen));
+                        await evaluate(`(()=>{
+                            const original=window.fetch;
+                            window.fetch=async(...args)=>{
+                                window.fetch=original;
+                                await new Promise(resolve=>window.resumeUpload=resolve);
+                                return original(...args);
+                            };
+                        })()`);
+                    }
                     await click("#terrain-upload");
+                    if(name==="original"){
+                        await wait("!!window.resumeUpload && document.querySelector('#terrain-close').disabled");
+                        await backdrop();
+                        assert.ok(await evaluate(managerOpen));
+                        await evaluate("resumeUpload()");
+                    }
                     // Larger regional pyramids may take more than the usual 5 seconds on CI.
                     let ready=false;
                     for(let i=0;i<600;i++){
@@ -248,7 +281,11 @@ try {
                 await click("#terrain-manage");
                 await wait("document.querySelector('#terrain-status').textContent==='Ready.' && !document.querySelector('#terrain-close').disabled");
                 assert.ok(await evaluate("document.querySelector('#terrain-manager').getBoundingClientRect().width <= innerWidth && document.documentElement.scrollWidth <= innerWidth"));
-                await click("#terrain-close");
+                await command("Emulation.setTouchEmulationEnabled",{enabled:true});
+                await command("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:3,y:3}]});
+                await command("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+                await wait("!"+managerOpen);
+                await command("Emulation.setTouchEmulationEnabled",{enabled:false});
                 await command("Emulation.setDeviceMetricsOverride",{width:1280,height:840,deviceScaleFactor:1,mobile:false});
                 await click("#home");
                 console.log("PASS mobile Owner terrain manager");
@@ -275,8 +312,16 @@ try {
                 await wait("document.activeElement.id==='name'");
                 await click("#back");
                 console.log("PASS preview input-only switch and silent restoration");
-                await command("Page.reload");
-                await wait("document.querySelector('#draft')?.hidden===false && !document.querySelector('#result').textContent.includes('Residence #1')");
+                for(const [preset,centre] of [["expanded","X -2224   Z 14448"],["home","X -2216   Z 14456"]]){
+                    await choose(preset);
+                    await evaluate("window.beforeCameraReload=true");
+                    await command("Page.reload");
+                    await wait(`!window.beforeCameraReload && document.querySelector('#draft')?.hidden===false &&
+                        document.querySelector('#terrain-region').value==='${preset}' &&
+                        document.querySelector('#block').textContent==='${centre}'`);
+                }
+                assert.ok(await evaluate("!document.querySelector('#result').textContent.includes('Residence #1')"));
+                console.log("PASS both NCPE camera presets survive refresh");
             }
             await click("canvas");
             await wait("document.querySelector('#result').textContent.includes('Residence #1')");

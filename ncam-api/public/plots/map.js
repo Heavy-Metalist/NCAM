@@ -14,12 +14,30 @@ let activeVersion,overviewArea=home,area=home,working=[home],regions=[], autoFit
 const renderer=new TileRenderer(redraw);
 const selectRegion=$("#terrain-region");
 // Shared camera presets only. The authenticated manifest supplies working regions.
+const expanded={id:"expanded",label:"Expanded · 100 × 100 chunks",x:-3024,z:13648,width:1600,height:1600};
 const extents=[
     {...home,id:"original",label:"New Constance · 51 × 51 chunks"},
-    {id:"expanded",label:"Expanded · 100 × 100 chunks",x:-3024,z:13648,width:1600,height:1600},
+    expanded,
     ...JSON.parse(selectRegion.dataset.extents||"[]")
 ];
 const cameras=new Map();
+const cameraKey="ncpe.camera";
+const geometry=r=>[r.x,r.z,r.width,r.height].join();
+function initialCamera() {
+    // The connected overview can take the place of either preset.
+    let preset=home;
+    try { if(sessionStorage.getItem(cameraKey)==="expanded") preset=expanded; }
+    catch { /* Storage is optional. */ }
+    const bounds=geometry(preset);
+    return [...cameras].find(([,r])=>geometry(r)===bounds)?.[0] ?? "home";
+}
+function rememberCamera() {
+    // Store only a tab-local preference, never a region ID or coordinates.
+    try {
+        if(geometry(area)===geometry(expanded)) sessionStorage.setItem(cameraKey,"expanded");
+        else sessionStorage.removeItem(cameraKey);
+    } catch { /* Navigation still works when storage is disabled. */ }
+}
 const editable=point=>working.some(r=>inside(r,point));
 const navigable=point=>inside(area,point)||editable(point)||!!occupancy.get(chunk(point).join())||regions.some(r=>inside(r,point));
 let selected = null, editor = false, editing = null, inspected = null, brush = null;
@@ -51,8 +69,7 @@ async function refreshTerrain() {
     const data=await request("/api/ncpa/terrain");
     overviewArea=connectedExtent(home,data.regions);
     working=data.working;regions=data.regions;renderer.reset(regions);
-    const previous=selectRegion.value;
-    const geometry=r=>[r.x,r.z,r.width,r.height].join();
+    const previous=cameras.size ? selectRegion.value : null;
     const seen=new Set([geometry(overviewArea)]);
     const homeLabel=extents.find(r=>geometry(r)===geometry(overviewArea))?.label;
     cameras.clear();
@@ -66,7 +83,8 @@ async function refreshTerrain() {
         cameras.set(r.id,r);
         selectRegion.add(new Option(r.label||`X ${r.x}, Z ${r.z} · ${r.width} × ${r.height}`,r.id));
     }
-    if(cameras.has(previous))selectRegion.value=previous;
+    if(previous===null)selectRegion.value=initialCamera();
+    else if(cameras.has(previous))selectRegion.value=previous;
     area=cameras.get(selectRegion.value);
     if(activeVersion!==data.active && width && height) centre();
     activeVersion=data.active;
@@ -79,6 +97,7 @@ selectRegion.onchange=()=>{
         return;
     }
     area=cameras.get(selectRegion.value)||overviewArea;
+    rememberCamera();
     reset();centre();
 };
 
@@ -753,7 +772,7 @@ $("#tools").onclick = event => {
 };
 $("#plus").onclick = () => magnify(1.25);
 $("#minus").onclick = () => magnify(0.8);
-$("#home").onclick = ()=>{area=overviewArea;selectRegion.value="home";centre();};
+$("#home").onclick = ()=>{area=overviewArea;selectRegion.value="home";rememberCamera();centre();};
 $("#clear").onclick = clear;
 $("#inspect").onclick = $("#cancel").onclick = reset;
 $("#draft").onclick = () => begin();
