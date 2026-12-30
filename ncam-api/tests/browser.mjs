@@ -386,6 +386,19 @@ try {
                 return ctx.getImageData(x,y,1,1).data[0] === red;
             });
         })()`);
+        // Exercise the protected page without the local preview adapter.
+        await evaluate(`(() => {
+            const select=document.querySelector("#terrain-region");
+            const canvas=document.querySelector("canvas"), ctx=canvas.getContext("2d"), scale=ctx.scale;
+            ctx.scale=function(x,y){ window.cameraStep=x; return scale.call(this,x,y); };
+            window.cameraFits=blocks=>Math.abs(cameraStep/16-Math.min(canvas.clientWidth,canvas.clientHeight)/blocks)<1e-8;
+            window.chooseCamera=value=>{ select.value=value; select.dispatchEvent(new Event("change")); };
+        })()`);
+        assert.equal(await evaluate("document.querySelector('#terrain-region option[value=expanded]')?.text"),"Expanded · 100 × 100 chunks");
+        await evaluate("chooseCamera('expanded')");
+        await waitFor("window.cameraStep && cameraFits(1600) && document.querySelector('#block').textContent==='X -2224   Z 14448'");
+        await evaluate("chooseCamera('home')");
+        await waitFor("cameraFits(816) && document.querySelector('#block').textContent==='X -2216   Z 14456'");
         const canvasLeft = await evaluate("document.querySelector('canvas').getBoundingClientRect().left");
         const mouse = (type,x) => command("Input.dispatchMouseEvent",{
             type,x:canvasLeft+x,y:260,button:"left",buttons:type === "mouseReleased" ? 0 : 1,clickCount:1
