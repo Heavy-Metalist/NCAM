@@ -3,6 +3,7 @@ const $ = selector => document.querySelector(selector);
 const notice = $('[role="status"]');
 let csrf;
 let page = 1;
+let accessMode = "closed";
 
 async function request(path, body) {
     const headers = {"Content-Type":"application/json","X-NCAM-Request":"1"};
@@ -11,8 +12,13 @@ async function request(path, body) {
         method:body ? "POST" : "GET", headers, mode:"same-origin", redirect:"error",
         cache:"no-store", body:body ? JSON.stringify(body) : undefined
     });
-    if (path === "/api/session")
-        $("#owner-testing").hidden = response.headers.get("X-NCAM-Access-Mode") !== "owner_only";
+    if (path === "/api/session") {
+        accessMode = response.headers.get("X-NCAM-Access-Mode");
+        const label = $("#owner-testing");
+        label.hidden = !["owner_only","private"].includes(accessMode);
+        label.textContent = accessMode === "private" ? "Private access · Owner only."
+            : "Restricted testing · Only the owner can sign in.";
+    }
     if (!response.ok) throw response.status;
     return response.json();
 }
@@ -150,7 +156,12 @@ $("#login").onclick = run(async () => {
         const attempt = request("/auth/owner/gate",{secret:input.value});
         input.value = "";
         try { await attempt; }
-        catch { notice.textContent = "Sign-in unavailable. Please try again later."; return; }
+        catch (code) {
+            notice.textContent = code === 403 ? "Sign-in unavailable: testing secret rejected. Use the current window's secret."
+                : code === 429 ? "Too many attempts. Try again in a minute."
+                : "Sign-in unavailable. Please try again later.";
+            return;
+        }
     }
     const url = new URL((await request("/auth/discord/start", {})).authorize);
     if (url.origin !== "https://discord.com" || url.pathname !== "/oauth2/authorize") throw 400;
@@ -222,7 +233,7 @@ load().catch(code => {
     if (!csrf) {
         $("#welcome").hidden = false;
         $("#identity-note").hidden = false;
-        $("#gate").hidden = $("#owner-testing").hidden || code !== 401;
+        $("#gate").hidden = accessMode !== "owner_only" || code !== 401;
         $("#login").disabled = code !== 401;
         if (code === 401) return;
     }
@@ -261,8 +272,9 @@ function setupHerald() {
             if (s.review) line(s.review.approvable ? "Missing from candidate" : "Ineligible · reject only",s.review.missing.join(", "));
             line("Recent automatic removals",s.removals.length ? s.removals.map(r=>
                 r.username+" · "+r.property_name+" · "+date(r.occurred*1000)).join("\n") : "None");
-            toggle.disabled=false;
-            toggle.textContent=s.enabled ? "Disable synchronization" : "Enable synchronization";
+            toggle.disabled=!s.enabled && !s.scheduler_enabled;
+            toggle.textContent=s.enabled ? "Disable synchronization"
+                : s.scheduler_enabled ? "Enable synchronization" : "Synchronization unavailable until approved";
             approve.hidden=reject.hidden=!s.review || !s.enabled;
             approve.disabled=!s.review?.approvable;
         } catch (error) {
@@ -316,7 +328,9 @@ function setupCollectors() {
                 " · Scheduler read: "+(result.read_enabled?"Enabled":"Disabled")+
                 " · Scheduled processing: "+(result.scheduler_enabled?"Enabled":"Disabled")+
                 (result.latest ? " · Latest: "+result.latest.collector_name+" · "+age(result.latest.collected)+
-                    (result.latest.eligible?" · Eligible":" · Ineligible") : " · No staged capture");
+                    " · "+result.latest.count+" members · "+result.latest.online_count+" online"+
+                    (result.latest.eligible?" · Eligible":" · Ineligible")+
+                    " · Capture ID: "+result.latest.capture_id : " · No staged capture");
             list.replaceChildren();
             if (!result.collectors.length) list.textContent="No collectors registered.";
             for (const c of result.collectors) {

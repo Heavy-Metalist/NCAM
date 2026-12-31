@@ -30,7 +30,7 @@ OPTIONAL = set(HERALD.values()) | {GATE}
 SOURCE89 = "08069cac4c4e2683ecbde20ddbcdaac296e02fd1"
 WORKER89 = "7e406ab8-d605-46cf-9a50-b5c162356797"
 WINDOWS = {"test": 600, "terrain": 1800, "capture": 600}
-ACTIONS = ("realign89", "capture", "recover70", "recover", "install", "test", "terrain", "close", "configure", "launch")
+ACTIONS = ("owner", "realign89", "capture", "recover70", "recover", "install", "test", "terrain", "close", "configure", "launch")
 TERRAIN = "NCPE_TERRAIN_ENABLED"
 LABEL = "NCAM policy v1 "
 
@@ -104,7 +104,8 @@ def changes(current, names, action, enable=(), disable=(), replace=(), remove=()
         if current["mode"] == "owner_only" and not staging(current):
             target["flags"][TERRAIN] = "false"
     else:
-        require(current["mode"] == "closed")
+        require(current["mode"] == "closed" or
+                (current["mode"]=="private" and action in ("install","launch")))
         if GATE in names and action not in WINDOWS:
             # Only the closed ten-migration predecessor may carry its dormant
             # encrypted gate through install. Never inherit it into a window.
@@ -113,7 +114,7 @@ def changes(current, names, action, enable=(), disable=(), replace=(), remove=()
                     set(names) == {GATE, "DISCORD_CLIENT_SECRET", "OWNER_DISCORD_ID",
                                    "IDENTITY_HMAC_SECRET", "PRIVACY_CONTACT_EMAIL"} and
                     not current["collector"] and all(v == "false" for v in current["flags"].values()))
-        if action in ("realign89","capture") or paired:
+        if action in ("realign89","capture","owner") or paired:
             require(staging(current) and GATE not in names, "expected closed terrain and ingestion only")
             if action=="realign89":
                 require(current["version"]==WORKER89 and current["revision"]==89 and
@@ -122,7 +123,9 @@ def changes(current, names, action, enable=(), disable=(), replace=(), remove=()
                 put.update(HERALD.values())
             else:
                 require(set(names)==set(SECRETS17+list(HERALD.values())), "expected both Herald bindings")
-        if action in WINDOWS:
+        if action == "owner":
+            target["mode"] = "private"
+        elif action in WINDOWS:
             require(action=="capture" or all(v == "false" for v in current["flags"].values()))
             target["mode"] = "owner_only"
             put.add(GATE)
@@ -206,7 +209,7 @@ class Operator(r.Cloud):
         self.next_id = None
         self.ledger(pending)
         require(self.target(self.p["version"]) == self.p["deployment"])
-        if action in ("realign89","capture"):
+        if action in ("realign89","capture","owner"):
             require(row["phase"]=="normal","expected normal maintenance")
             self.staging_idle()
         if action=="realign89":
@@ -219,6 +222,13 @@ class Operator(r.Cloud):
         elif action == "recover":
             self.recovery = self.change["incident"] = self.check_recovery()
             self.health(ACTIVE)
+        elif action == "owner":
+            # New source SHA is intentionally different from the serving build.
+            # Only upload from this clean, CI-approved archive; never inherit a
+            # shadow version's potentially different secrets.
+            require(self.version("latest")["id"]==active,"latest is not the active version")
+            self.empty_auth()
+            self.health(active)
         elif action != "install":
             self.source()
             self.health(self.p["version"])
@@ -256,7 +266,7 @@ class Operator(r.Cloud):
     def rollout_guard(self):
         if "shadow" in self.change:
             require(self.shadow89()==self.change["shadow"],"secret-update version changed")
-        if self.change["action"]=="capture":
+        if self.change["action"] in ("capture","owner"):
             self.staging_idle()
         if "receipt" in self.change:
             require(self.receipt()==self.change["receipt"],"Herald receipt changed")
@@ -330,16 +340,19 @@ class Operator(r.Cloud):
         return self.upload_closed(abandoned)
 
     def upload_closed(self, abandoned):
+        return self.upload_reviewed(abandoned)
+
+    def upload_reviewed(self, previous):
         self.check_ingress()
         args = ["versions","upload","--keep-vars","--message",LABEL+self.sha]
         for name, value in public_vars(self.desired).items():
             args.extend(["--var",name+":"+value])
         output = self.wrangler(*args)
         ids = re.findall(r"Worker Version ID: ([0-9a-f-]{36})",output)
-        require(len(ids)==1, "cannot identify fresh closed upload")
-        version = identifier(ids[0],"closed upload")
-        require(version not in (self.p["version"], abandoned), "closed upload must be fresh")
-        self.checkpoint(closed_upload=version)
+        require(len(ids)==1, "cannot identify fresh reviewed upload")
+        version = identifier(ids[0],"reviewed upload")
+        require(version not in (self.p["version"], previous), "reviewed upload must be fresh")
+        self.checkpoint(**{("private_upload" if self.desired["mode"]=="private" else "closed_upload"):version})
         data = self.created_version(version)
         inventory = secret_names(self.binding_sets(data)[0])
         # A fresh upload may already omit the gate inherited by older releases.
@@ -464,7 +477,13 @@ class Operator(r.Cloud):
             return str(uuid.UUID(version))
         names = sorted((set(self.expected) | set(self.change["replace"])) - set(self.change["remove"]))
         self.rollout_guard()
-        if self.change["action"]=="realign89":
+        if self.change["action"]=="owner":
+            self.route_fence()
+            require(self.version("latest")["id"]==self.p["version"],
+                    "latest changed before private upload")
+            version, inventory = self.upload_reviewed(self.p["version"])
+            require(inventory==names,"private upload binding inventory changed")
+        elif self.change["action"]=="realign89":
             self.route_fence()
             upload, _ = self.upload_closed(self.change["shadow"])
             require(self.target(WORKER89)==self.p["deployment"],"routing changed during closed upload")
@@ -569,14 +588,25 @@ class Operator(r.Cloud):
                 print(reason, file=sys.stderr, flush=True)
                 # Successful anonymous responses, redirects, rate limits and
                 # unexpected denials are hard failures, even near expiry.
-                if not owner or not transient:
+                if not (owner or mode=="private") or not transient:
                     raise r.Invariant(reason)
-                remaining = self.owner_remaining(reason)
+                if owner:
+                    remaining = self.owner_remaining(reason)
+                else:
+                    require(self.query("""SELECT 1 FROM maintenance_status
+                        WHERE phase='normal' AND job='' AND release=? AND revision=?""",
+                        self.confirmed_version,self.confirmed_revision), reason + " private release changed")
                 delay = next(delays,None)
                 require(delay is not None, reason + " transient retry budget exhausted")
-                require(remaining > delay, reason + " insufficient authorized time to retry")
+                if owner:
+                    require(remaining > delay, reason + " insufficient authorized time to retry")
                 time.sleep(delay)
-                self.owner_remaining(reason)
+                if owner:
+                    self.owner_remaining(reason)
+                else:
+                    require(self.query("""SELECT 1 FROM maintenance_status
+                        WHERE phase='normal' AND job='' AND release=? AND revision=?""",
+                        self.confirmed_version,self.confirmed_revision), reason + " private release changed")
         if owner:
             self.owner_remaining("after probes")
 
@@ -591,6 +621,8 @@ class Operator(r.Cloud):
         deployed = self.target(version)
         self.health(version)
         self.verify_denials()
+        if self.p["mode"] == "private":
+            require(not self.query("SELECT 1 FROM owner_window") and GATE not in self.expected)
         if self.p["mode"] == "closed":
             self.empty_auth()
             require(not self.query("SELECT 1 FROM owner_window"))
@@ -942,7 +974,9 @@ def approve(plan):
         require(input("Confirm exclusive verification only. Type VERIFY CLOSED followed by the serving UUID: ") ==
                 "VERIFY CLOSED "+WORKER17, "verification approval mismatch")
     else:
-        print("Immediate revocation" if action=="close" else "Claim warning and fence before changes")
+        print("Immediate revocation" if action=="close" else
+              "Exclusive fence; already closed, no warning delay" if action=="owner" else
+              "Claim warning and fence before changes")
     if action=="realign89":
         require(input("Verify both manual Herald updates only. Type REALIGN CLOSED followed by latest UUID: ") ==
                 "REALIGN CLOSED "+plan["change"]["shadow"], "realignment approval mismatch")
@@ -958,6 +992,9 @@ def approve(plan):
     if action == "launch" and plan["change"]["target"]["flags"]["HERALD_SCHEDULER_ENABLED"]=="true":
         require(input("Independent reconciliation gate approval (type RECONCILE): ")=="RECONCILE",
                 "reconciliation approval missing")
+    if action == "owner":
+        print("Persistent private Owner access via Discord only. No test secret, no temporary window, no public registration.")
+        print("Existing terrain and ingestion stay enabled; Herald reconciliation remains disabled.")
     if action in WINDOWS:
         print("Includes immediate closure, gate removal and restoration of prior flags on exit or timeout.")
     if action == "launch":
@@ -967,7 +1004,7 @@ def approve(plan):
                 "APPROVED PUBLIC LAUNCH "+plan["sha"])
     elif action in WINDOWS:
         require(input("Confirm owner privacy review, callback and recovery readiness (type READY): ") == "READY")
-    if any(v=="true" for k,v in plan["change"]["target"]["flags"].items() if k.startswith("HERALD")) and action!="close":
+    if any(v=="true" for k,v in plan["change"]["target"]["flags"].items() if k.startswith("HERALD")) and action not in ("close","owner"):
         require(input("Collector release, permissions and retention separately approved (type HERALD): ") == "HERALD")
     fingerprint = r.digest(encoded.encode())
     print("Plan SHA-256", fingerprint)
@@ -1106,7 +1143,7 @@ def main():
             api.sha = sha
             change = api.discover(args.action, enable=args.enable, disable=args.disable,
                                   replace=args.replace, remove=args.remove)
-            if args.action in ("install","recover","recover70","realign89"):
+            if args.action in ("owner","install","recover","recover70","realign89"):
                 api.wrangler("--version")
         plan = dict(sha=sha, ci=run_id, change=change)
         if not args.execute:

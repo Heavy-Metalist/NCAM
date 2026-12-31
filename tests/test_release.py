@@ -74,6 +74,18 @@ class ReleaseTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             release.run(db, self.records.append, db.advance)
 
+    def test_ci_accepts_automatic_main_validation_not_pull_request(self):
+        sha="a"*40
+        run=dict(id=42,head_sha=sha,head_branch="main",event="push",conclusion="success",
+                 head_repository={"full_name":release.REPO})
+        jobs=[dict(name=j,head_sha=sha,conclusion="success") for j in release.JOBS]
+        with patch.object(release,"github",side_effect=[
+            {"object":{"sha":sha}},{"workflow_runs":[dict(run,event="pull_request"),run]},{"jobs":jobs}]):
+            self.assertEqual(release.ci(sha),42)
+        with patch.object(release,"github",side_effect=[
+            {"object":{"sha":sha}},{"workflow_runs":[dict(run,event="pull_request")]}]),self.assertRaises(ValueError):
+            release.ci(sha)
+
     def test_controlled_reopen(self):
         for mode in ("public", "closed", "owner_only"):
             db = self.fixture(mode)

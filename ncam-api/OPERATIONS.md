@@ -335,6 +335,9 @@ emergency fallback is external isolation and controlled forward recovery.
 
 | Transition | Required sequence |
 | --- | --- |
+| closed → private | Reviewed combined code upload and persistent Owner-only Discord access. Requires normal closed staged baseline; no warning delay. |
+| private → public | Separate public and reconciliation approval, a genuine eligible Herald capture, maintenance fence and fresh release. |
+| private → closed | Immediate exclusive revocation and normal verified closure. |
 | closed → owner_only | Complete closed checks and invalidation. Open `owner_only` and perform the supervised checks below. |
 | owner_only → closed | Close immediately, drain and invalidate. Keep closed. |
 | owner_only → public | Close, drain and invalidate. Complete public launch prerequisites. Open `public` only with separate public approval. |

@@ -88,10 +88,16 @@ def github(path):
 
 def ci(sha):
     require(github("/git/ref/heads/main")["object"]["sha"] == sha)
-    runs = github("/actions/workflows/validate.yml/runs?branch=main&event=workflow_dispatch&head_sha=" + sha)
-    run = runs["workflow_runs"][0]
-    require(run["head_sha"] == sha and run["conclusion"] == "success" and
-            run["head_repository"]["full_name"].lower() == REPO.lower())
+    # Validate the exact merged SHA automatically on push; manual dispatch
+    # remains a supported fallback. PR/merge-group runs cannot authorize release.
+    runs = github("/actions/workflows/validate.yml/runs?branch=main&head_sha=" + sha)
+    eligible = [run for run in runs["workflow_runs"] if run.get("event") in ("push","workflow_dispatch")
+                and run.get("head_branch")=="main" and run["head_sha"]==sha]
+    require(eligible, "no validation run for merged main")
+    run = eligible[0]
+    require(run["conclusion"] == "success" and
+            run["head_repository"]["full_name"].lower() == REPO.lower(),
+            "merged main validation has not succeeded")
     jobs = github(f"/actions/runs/{int(run['id'])}/jobs")["jobs"]
     require({j["name"] for j in jobs if j["conclusion"] == "success" and j["head_sha"] == sha} == JOBS)
     return run["id"]
@@ -107,7 +113,7 @@ def validate(p):
     for key in ("database", "version", "deployment"):
         require(str(uuid.UUID(p[key])) == p[key])
     require(type(p["revision"]) is int and p["revision"] > 0)
-    require(p["mode"] in ("closed", "owner_only", "public"))
+    require(p["mode"] in ("closed", "owner_only", "private", "public"))
     require(set(p["flags"]) == FLAGS and set(p["flags"].values()) <= {"true", "false"})
     require(p["collector"] in ("", "1.2.0"))
     if any(v == "true" for k, v in p["flags"].items() if k.startswith("HERALD")):
@@ -372,7 +378,7 @@ class Cloud:
         self.health(version)
         code, headers, _ = request(HOST + "/api/session")
         # Owner windows are inactive until the final verified epoch change.
-        mode = "closed" if self.p["mode"] == "owner_only" else self.p["mode"]
+        mode = "closed" if self.p["mode"] in ("owner_only","private") else self.p["mode"]
         require(headers["X-NCAM-Access-Mode"] == mode)
         require(code == (503 if mode == "closed" else 401))
         for path in ["/market/", "/plots/", "/api/admin/users", "/api/maintenance"]:
@@ -410,7 +416,7 @@ def run(api, save, sleep=time.sleep):
         transition = getattr(api, "transition", False)
         if transition and api.closing:
             # Explicit immediate revocation. Never use this for enabling access.
-            require(api.desired["mode"] == "closed" and (api.failed_close or p["mode"] in ("owner_only", "public")))
+            require(api.desired["mode"] == "closed" and (api.failed_close or p["mode"] in ("owner_only", "private", "public")))
             if transition and api.change["action"]=="recover70":
                 incident = api.check_recovery()
                 rev = cas("""UPDATE maintenance SET phase='active',job=?,revision=revision+1
@@ -431,6 +437,13 @@ def run(api, save, sleep=time.sleep):
                 rev = cas("""UPDATE maintenance SET phase='active',deadline=NULL,job=?,revision=revision+1
                     WHERE revision=? AND job='' AND release=? AND phase IN ('normal','scheduled')
                     AND EXISTS(SELECT 1 FROM maintenance_status)""", job, p["revision"], version)
+        elif transition and api.change["action"]=="owner":
+            # The serving site is already closed: nobody needs a warning.
+            # Still take the same exclusive maintenance fence before uploading.
+            require(p["mode"]=="closed" and api.desired["mode"]=="private")
+            rev = cas("""UPDATE maintenance SET phase='active',deadline=NULL,job=?,revision=revision+1
+                WHERE revision=? AND job='' AND release=? AND phase='normal'
+                AND NOT EXISTS(SELECT 1 FROM owner_window)""", job,p["revision"],version)
         elif deploy:
             rev = cas("""UPDATE maintenance SET job=?,revision=revision+1,
                 phase=CASE WHEN phase='normal' THEN 'scheduled' ELSE phase END,
@@ -530,7 +543,7 @@ def main():
     require(digest(raw) == args.plan_sha256)
     plan = json.loads(raw)
     validate(plan)
-    require(plan["mode"] != "owner_only")  # use bounded policy workflow
+    require(plan["mode"] not in ("owner_only","private"))  # use reviewed policy workflow
     require(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT).decode().strip() == sha)
     require(not subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT))
     run_id = ci(sha)

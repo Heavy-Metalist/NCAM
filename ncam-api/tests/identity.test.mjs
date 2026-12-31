@@ -504,6 +504,53 @@ function release(mode) {
     if(mode==="owner_only") sql.prepare("INSERT OR REPLACE INTO owner_window VALUES(1,?,600,unixepoch()+600)").run(env.NCAM_VERSION.id);
 }
 
+test("persistent private Owner login stages Herald without a gate or owner window",async()=>{
+    const ordinary=await login(alice);
+    release("private");
+    delete env.OWNER_TEST_SECRET;
+    Object.assign(env,{HERALD_INGEST_ENABLED:"true", HERALD_READ_ENABLED:"false",
+        HERALD_SCHEDULER_ENABLED:"false", HERALD_APPROVED_COLLECTOR_VERSION:"1.2.0"});
+    assert.equal((await call(me)).headers.get("X-NCAM-Access-Mode"),"private");
+    assert.equal((await call(gate,{}, {secret:"unused"})).status,403);
+    const denied=await begin();
+    assert.equal(cookie(await call(denied.path,denied)),undefined);
+    assert.equal((await call(me,ordinary)).status,401);
+    // Even a forged current-scope digest for another identity cannot establish access.
+    sql.prepare("UPDATE sessions SET digest=? WHERE identity_key=?")
+        .run(await digest(ordinary.cookie.split("=")[1])+":private:"+env.NCAM_VERSION.id,keyFor(alice));
+    assert.equal((await call(me,ordinary)).status,401);
+    const admin=await login(owner);
+    assert.equal(admin.owner,true);
+    assert.equal((await call("/api/register",admin,{username:"Imposter"})).status,403);
+    assert.equal((await call("/api/modules/ncpa",admin)).status,200);
+    assert.equal(sql.prepare("SELECT count(*) n FROM owner_window").get().n,0);
+    const {captureFixture,collectorRequest}=await import("./collector-fixture.mjs");
+    const path="/api/admin/herald/collectors";
+    const registered=await (await call(path,admin,{action:"register",name:"Test workstation"})).json();
+    const capture=captureFixture(["Test_Master","Test_Member"]);
+    assert.equal((await worker.fetch(collectorRequest(registered.created_credential.credential,capture),env)).status,201);
+    const latest=(await (await call(path,admin)).json()).latest;
+    assert.equal(latest.count,2);
+    assert.equal(latest.online_count,1);
+    assert.equal(latest.capture_id,capture.collector_verification.capture_id);
+    assert.equal(latest.eligible,true);
+    const sync=await (await call("/api/admin/herald",admin)).json();
+    assert.equal(sync.scheduler_enabled,false);
+    assert.equal((await call("/api/admin/herald",admin,{action:"enable",revision:sync.revision})).status,409);
+    assert.equal((await call("/api/logout",admin,{})).status,200);
+    assert.equal((await call(me)).status,401); // still private, not closed after sign-out
+    const again=await login(owner);
+    const pending=await begin();
+    sql.exec("UPDATE maintenance SET phase='failed'");
+    assert.equal((await call(me,again)).status,503);
+    assert.equal(cookie(await call(pending.path,pending)),undefined);
+    assert.equal((await call(auth,{},{})).status,503);
+    release("private");
+    sql.exec("UPDATE maintenance SET phase='normal'");
+    assert.equal((await call(me,again)).status,401);
+    assert.equal((await login(owner)).owner,true);
+});
+
 test("missing, ambiguous, conflicting and legacy configuration can only close access",async () => {
     const version = env.NCAM_VERSION;
     for (const settings of [
