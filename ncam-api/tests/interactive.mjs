@@ -106,8 +106,10 @@ try {
             await evaluate("window.confirm=()=>true");
             await wait("document.querySelector('#maintenance button')?.disabled===false");
             await click("#maintenance button");
+            await click(".ncam-decision button:last-child");
             await wait("document.querySelector('#maintenance-warning')?.offsetWidth>0");
             await click("#maintenance button");
+            await click(".ncam-decision button:last-child");
             await wait("document.querySelector('#maintenance-warning')?.hidden");
         }
         await click(name === "Owner" ? "#rail a[href*=market]" : "#modules [data-module=ncme]");
@@ -346,7 +348,7 @@ try {
                 await click("[data-demo=absent]");
                 await wait("document.querySelector('#sync-state').textContent.includes('Pending assignments1')");
                 await click("[data-demo=absent]");
-                await wait("document.querySelector('#sync-state').textContent.includes('Test_River')");
+                await wait("document.querySelector('#sync-state').textContent.includes('Ownership reviews1')");
                 await click("[data-demo=loss]");
                 await wait("!document.querySelector('#sync-reject').hidden");
                 await click("#sync-reject");
@@ -368,7 +370,7 @@ try {
                 await scenario("repeat","already_processed");
                 console.log("PASS collector management, multiple staged captures and slot idempotency");
             } else {
-                await wait("document.querySelector('#assigned').textContent==='Test_Oak'");
+                await wait("document.querySelector('#assigned').textContent==='Test_Oak, Test_River'");
             }
         }
         if (name !== "Owner") await click("#member-account > button");

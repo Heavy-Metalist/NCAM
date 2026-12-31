@@ -434,3 +434,27 @@ terminal exit means closure. Keep independent emergency ingress isolation access
   approve the plan digest. Public mode has **no automatic expiry**. Verify real
   registration, pending denial and permission grants with approved test accounts
   and close immediately on mismatch. No direct owner-only to public transition.
+
+## QoL update on an already public installation
+
+Use the preparation above after independent review and both green checks on
+the merged main SHA. Review the expanded NCPE roster visibility and decision
+retention with the Owner. Check backup recovery and freeze concurrent edits
+to configuration. Do **not** run install, owner testing or launch again.
+From the repository root, review the plan before separately authorizing execution.
+
+```powershell
+.\ncam-api\policy.ps1 update
+.\ncam-api\policy.ps1 update --execute
+```
+
+Require normal, public, no window or gate, exact active/latest serving pin,
+private EU R2, unchanged flags and secret inventory. The only pending migration
+must be 0012_ownership_review.sql (none on a later code-only update). Check its
+digest. Approve only the reviewed plan, including UPDATE followed by the full
+commit and HERALD when requested. Preserve the journal and recovery point.
+The five-minute warning precedes exclusive lock, migration and reviewed upload.
+Verify the serving version, health, D1 pin, normal phase, public mode and
+unchanged flags after conditional reopening. Stop on failure or ambiguity.
+Inspect the journal, ledger and routing before planning recovery. Never replay a
+write blindly or run the old reconciler against the new review schema.

@@ -144,7 +144,7 @@ Future work outside this migration:
    Validate future territory policies server-side before accepting changes.
 2. Apply [0004](migrations/0004_residents.sql) after 0003 before running the new API. Existing manual markers remain unchanged. Owners and Editors can open Manage residents on private parcels. Use individual Minecraft usernames, independent of NCAM accounts and property names. Identity matches exactly ignoring ASCII case. Removing the last resident manually leaves orange Vacant private land. Resolve all assignments before reclassification or deletion.
 3. Viewers can inspect residents and open Ownership history. The guarded event insert also changes membership, occupancy and revision via triggers in one statement. Read historical events after deletion with the original ID at `GET /api/ncpa/history/{id}` using the same authenticated module request headers. Append `/{next}` for older pages. Determine retention before real use.
-4. [Herald reconciliation](HERALD.md) is off by default. Only the final confirmed automatic departure locks an orange private property. Inspect it as Owner or Editor and explicitly reclaim it before reassignment. Reopen the map after synchronization to refresh labels. Stale edits are rejected.
+4. [Herald reconciliation](HERALD.md) is off by default. After 0012 the visible map refreshes every minute. Two confirmed absences flag the orange property with a blue ! for an Owner or Editor to review. Restore keeps the resident protected until a verified return. Remove ends only that assignment. The last manual removal frees the plot. Historical holds still require reclamation. Select new residents from the accepted unassigned list. Matching ignores ASCII case only. Existing multi-property assignments survive and prevent new assignments until all have ended. If earlier roster spelling was superseded, its lowercase key is used until a fresh acceptance. Stale edits are rejected.
 
 ## Local review
 
@@ -165,7 +165,7 @@ Private uses the assigned Minecraft names on separate lines.
 Beyond six names the label shows a count of the remainder. Select the property
 for label priority and read the complete list in the inspector. Property names
 remain independent of occupants. Manual final removal immediately shows **Open**.
-After the final Herald removal, the map retains the stored name until an Owner
+For a legacy hold after a final Herald removal, the map retains the stored name until an Owner
 or Editor clicks **Reclaim property**. This acts immediately without a confirmation
 dialog. The orange label then changes to **Open**. Assigning a resident restores
 the red fill and resident labels. The inspector continues to show the stored name.

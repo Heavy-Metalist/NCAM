@@ -109,3 +109,10 @@ dialog small { display:block }
 #terrain-manager .terrain-inputs input { width:100% }
 #terrain-manager #terrain-close,#terrain-manage,#terrain-region-add { width:100%; margin-top:8px }
 #terrain-status { color:var(--gold); min-height:2em }
+#population {margin:10px 0;overflow-wrap:anywhere}
+#population summary {color:#d9b76e;cursor:pointer}
+#reviews button {width:100%;margin:3px 0;white-space:normal}
+#review-pins button {position:absolute;z-index:2;transform:translate(-50%,-50%);background:#1262ac;color:white;font-weight:bold;border:2px solid #bddcff;border-radius:50%;width:26px;height:26px;padding:0}
+#review-box {position:absolute;z-index:6;background:#19222e;padding:12px;max-height:90%;overflow:auto;width:min(280px,95%);border:1px solid #648cb7;overflow-wrap:anywhere}
+#review-box button {margin:4px}
+#review-box strong {display:block;color:#d9b76e}

@@ -1,5 +1,5 @@
 import {check, exact, now} from "./security.mjs";
-import {fresh,version,syncEnabled} from "./collectors.mjs";
+import {fresh,version,syncEnabled,processStaged} from "./collectors.mjs";
 const read=db=>db.prepare("SELECT * FROM herald WHERE id=1").first();
 function missing(previous,names) {
     const current=new Set(names);
@@ -9,7 +9,13 @@ function missing(previous,names) {
 export async function dashboard(env,session,body) {
     const db=env.DB;
     check(session.owner,403);
-    if (body) {
+    let outcome;
+    if (body?.action==="sync") {
+        exact(body,"action","revision");
+        check(env.NCAM_ACCESS_MODE==="public" && Number.isSafeInteger(body.revision),403);
+        const response=await processStaged(env,null,null,now(),{revision:body.revision,key:session.key});
+        outcome=(await response.json()).status;
+    } else if (body) {
         exact(body,"action","revision");
         const {action,revision}=body;
         check(["enable","disable","approve","reject"].includes(action) && Number.isSafeInteger(revision));
@@ -51,8 +57,8 @@ export async function dashboard(env,session,body) {
             AND h.collected=(SELECT max(collected) FROM herald_captures)
             AND h.version=? AND c.status='active' AND c.revision=h.credential_revision`)
             .bind(s.seen,version(env)).first();
-    return Response.json({enabled:!!s.enabled,scheduler_enabled:syncEnabled(env),revision:s.revision,attempt:s.attempt,success:s.success,
-        collected:s.collected,count:names.length,pending:pending.n,failures:s.failures,failure:s.failure,
+    return Response.json({outcome,enabled:!!s.enabled,scheduler_enabled:syncEnabled(env),revision:s.revision,attempt:s.attempt,success:s.success,
+        collected:s.collected,count:names.length,reviews:(await db.prepare("SELECT count(*) n FROM ncpa_review WHERE protected=0").first()).n,pending:pending.n,failures:s.failures,failure:s.failure,
         removals:results,review:candidate ? {time:s.seen,count:candidate.length,
             missing:missing(names,candidate),fresh:fresh(s.seen,now()),approvable:!!eligible} : null});
 }

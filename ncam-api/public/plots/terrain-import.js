@@ -1,3 +1,4 @@
+import {decide,toast} from "/workspace.js";
 import {filenameCoordinates,rectangle,tilePlan,tileCount,MAX_SOURCE,MAX_TILE} from "./terrain-layout.js";
 import {validatePNG,unzipPNG} from "./terrain-format.js";
 const $=s=>document.querySelector(s), endpoint="/api/ncpa/terrain/admin";
@@ -36,9 +37,10 @@ export function setupTerrainManager(csrf,refresh) {
         const button=(label,action,id,target,disabled=false)=>{
             const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.action=action;b.dataset.version=id;b.dataset.blocked=String(disabled);b.disabled=disabled;
             b.onclick=()=>task(async()=>{
-                if(action==="activate"&&!confirm("Activate this complete regional import? Existing properties and working regions will not change."))return;
-                if(action==="rollback"&&!confirm("Switch the active terrain version? Properties and authorized regions are unaffected."))return;
+                if(action==="abandon"&&!await decide("Abandon this staged upload?","Abandon"))return;
+
                 await request(endpoint,{action,id,revision:info.revision});await refresh();await reload();
+                toast("Terrain updated");
                 setStatus(action==="abandon"?"Staged upload abandoned.":"Active terrain updated.");
             });target.append(b);
         };
@@ -59,7 +61,7 @@ export function setupTerrainManager(csrf,refresh) {
     }
     async function task(fn) {
         if(locked)return;locked=true;controls();
-        try{await fn();}catch(e){setStatus(e.message||"Terrain operation unavailable.");}
+        try{await fn();}catch(e){toast("Terrain operation failed","error");setStatus(e.message||"Terrain operation unavailable.");}
         finally{locked=false;controls();}
     }
     function preview() {
@@ -116,7 +118,7 @@ export function setupTerrainManager(csrf,refresh) {
     upload.onclick=()=>task(async()=>{
         if(!prepared||!bitmap)return;
         const r={x:Number(x.value),z:Number(z.value),width:bitmap.width,height:bitmap.height};
-        if(!rectangle(r)||!confirm("Stage this exact region? No active terrain changes until explicit activation."))return;
+        if(!rectangle(r))throw Error("Check the region coordinates.");
         const stage=await request(endpoint,{action:"start",revision:info.revision,...r});
         const tile=document.createElement("canvas"),ctx=tile.getContext("2d");
         let done=0;
@@ -131,6 +133,7 @@ export function setupTerrainManager(csrf,refresh) {
             }
             stagedFile=file.files[0];
             savedCoords=values([x,z]);
+            toast("Upload complete. Select Activate to publish.");
             setStatus("Upload complete. Select Activate to publish the staged region.");
         }finally{tile.width=tile.height=1;await reload();}
     });
@@ -139,7 +142,7 @@ export function setupTerrainManager(csrf,refresh) {
             const value=$("#working-"+k).value;if(value==="")throw Error("Fill all working-region fields.");r[k]=Number(value);
         }
         if(!rectangle(r,65536)||!Object.values(r).every(n=>n%16===0))throw Error("Use positive, chunk-aligned dimensions and chunk-aligned coordinates.");
-        if(!confirm("Authorize property editing in this additional working region? This does not publish terrain."))return;
+        if(!await decide("Authorize property editing in this additional working region? This does not publish terrain."))return;
         await request(endpoint,{action:"expand",revision:info.working_revision,...r});await refresh();await reload();
         savedRegion=values(working);
         setStatus("Working region added. Existing authorizations were preserved.");

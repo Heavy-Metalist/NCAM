@@ -7,7 +7,7 @@ import {readFileSync} from "node:fs";
 import worker from "../worker.mjs";
 import {callback, origin, digest, random, now, cleanup, Failure} from "../security.mjs";
 import {authorize} from "../accounts.mjs";
-import {database} from "./db.mjs";
+import {database,seedRoster} from "./db.mjs";
 import {receive as historicalReceiver,dashboard as historicalDashboard} from "./legacy-herald-reference.mjs";
 
 const owner = "100000000000000001";
@@ -1027,7 +1027,7 @@ test("municipal edits require live Editor access, CSRF, valid bounds and atomic 
     assert.equal((await call(path,admin,draft)).status,409);
     const replies = await Promise.all([call(path,editor,update),call(path,admin,update)]);
     assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
-    assert.deepEqual(await read(),{id,name:update.name,kind:"government",occupied:0,reclamation_required:0,residents:[],chunks:draft.chunks,revision:2});
+    assert.deepEqual(await read(),{id,reviews:[],name:update.name,kind:"government",occupied:0,reclamation_required:0,residents:[],chunks:draft.chunks,revision:2});
     const remove = {action:"delete",id,revision:2};
     assert.equal((await call(path,editor,{...remove,revision:1})).status,409);
     await set("Viewer");
@@ -1055,6 +1055,7 @@ test("Private creation and conversion require residents, preserve names and reje
     const edit={...draft,action:"update",revision:1,id};
     for(const patch of [{},{occupied:true},{occupied:false}])
         assert.equal((await call(path,admin,{...edit,...patch})).status,409);
+    seedRoster(sql,["Oak","Test_River"]);
     const convert={action:"update",id,revision:1,kind:"private",chunks:draft.chunks,occupied:true,residents:["Oak","Test_River"]};
     for(const residents of [[],["a"],["Oak","oak"]])
         assert.equal((await call(path,admin,{...convert,residents})).status,400);
@@ -1062,7 +1063,7 @@ test("Private creation and conversion require residents, preserve names and reje
     assert.equal((await read()).kind,"public");
     assert.equal((await call(path,admin,convert)).status,200);
     assert.equal((await call(path,admin,{...convert,residents:["Unexpected"]})).status,409);
-    assert.deepEqual(await read(),{id,name:draft.name,kind:"private",occupied:1,reclamation_required:0,
+    assert.deepEqual(await read(),{id,reviews:[],name:draft.name,kind:"private",occupied:1,reclamation_required:0,
         residents:convert.residents,chunks:draft.chunks,revision:4});
     assert.equal(sql.prepare("SELECT last_number FROM ncpa_residence_sequence").get().last_number,0);
     assert.equal(sql.prepare("SELECT count(*) n FROM ncpa_history").get().n,2);
@@ -1107,6 +1108,7 @@ test("Resident changes are authorized, atomic and retained after parcel deletion
     const id=legacyParcel(draft);
     const timeline="/api/ncpa/history/"+id;
     const read=async ()=>(await (await call(path,admin)).json())[0];
+    seedRoster(sql,["MiX_User","Birch"]);
     const add={action:"assign",username:"MiX_User",revision:1,id};
     assert.equal((await call(timeline)).status,401);
     await set("Viewer");
@@ -1158,6 +1160,7 @@ test("Archive discovery, literal search, cursor pages and module authorization",
     const grant=async level=>mutate(admin,"permission",await first(admin),{module:"ncpa",level});
     await grant("Viewer");
     const viewer=await login();
+    seedRoster(sql,["River_01"]);
     const ids=[];
     for (let i=0;i<13;i++) {
         const draft={action:"create",name:"House "+i,kind:"private",chunks:[[-150,890]]};
@@ -1198,6 +1201,7 @@ test("Archive discovery, literal search, cursor pages and module authorization",
 
 test("Archive migration recovers the latest recorded name and keeps timeline cursor pages",async()=>{
     // Reproduce a pre-0005 database in the disposable in-memory fixture.
+    seedRoster(sql,["Blue_Fox"]);
     sql.exec("DROP TRIGGER ncpa_archive_deleted; DROP TABLE ncpa_archive;");
     const admin=await login(owner), path="/api/ncpa/properties";
     const draft={action:"create",name:"Original",kind:"private",chunks:[[-150,890]]};
@@ -1224,6 +1228,7 @@ test("Archive migration recovers the latest recorded name and keeps timeline cur
 
 test("Numbered residences atomically include every assignment and never recycle names",async()=>{
     const path="/api/ncpa/properties", admin=await login(owner);
+    seedRoster(sql,["Oak_1","Birch","Pine","Maple"]);
     const create={action:"create",kind:"private",occupied:true,residents:["Oak_1","Birch"],chunks:[[-150,890]]};
     const read=async()=> (await call(path,admin)).json();
     for (const patch of [{name:"Residence #99"},{residents:[]},{residents:["Abc","ABC"]},
@@ -1236,7 +1241,7 @@ test("Numbered residences atomically include every assignment and never recycle 
     for(const table of ["ncpa_properties","ncpa_chunks","ncpa_history","ncpa_residents"])
         assert.equal(sql.prepare("SELECT count(*) AS n FROM "+table).get().n,0);
     sql.exec("DROP TRIGGER reject_second");
-    const replies=await Promise.all([create,{...create,chunks:[[-151,890]]}].map(d=>call(path,admin,d)));
+    const replies=await Promise.all([create,{...create,residents:["Maple"],chunks:[[-151,890]]}].map(d=>call(path,admin,d)));
     assert.deepEqual(replies.map(r=>r.status),[200,200]);
     const rows=await read();
     assert.deepEqual(rows.map(p=>p.name).sort(),["Residence #1","Residence #2"]);
@@ -1268,6 +1273,7 @@ test("Only a current Editor or Owner can create a household",async()=>{
     const admin=await login(owner),path="/api/ncpa/properties";
     await mutate(admin,"approve",await first(admin));
     const set=async level=>mutate(admin,"permission",await first(admin),{module:"ncpa",level});
+    seedRoster(sql,["Oak_1"]);
     const draft={action:"create",kind:"private",occupied:true,residents:["Oak_1"],chunks:[[-150,890]]};
     await set("Viewer");
     assert.equal((await call(path,await login(),draft)).status,403);
@@ -1321,8 +1327,14 @@ async function heraldFixture() {
     const add=async(x,residents)=>(await (await call(parcels,admin,{
         action:"create",kind:"private",occupied:true,residents,chunks:[[x,890]]
     })).json()).id;
+    seedRoster(sql,full);
+    // Deliberately simulate a grandfathered multi-parcel assignment.
+    const guard=sql.prepare("SELECT sql FROM sqlite_master WHERE name='resident_available'").get().sql;
+    sql.exec("DROP TRIGGER resident_available");
     const id=await add(-150,["River_01","Oak"]);
     const single=await add(-151,["River_01"]);
+    sql.exec(guard);
+    sql.exec("UPDATE herald SET collected=NULL,roster='[]'");
     const read=async key=>(await (await call(parcels,admin)).json()).find(p=>p.id===key);
     const start=(now()+2)*1000;
     const push=(i,names,extra)=>sendRoster(names,start+i*1000,extra);
@@ -1391,25 +1403,19 @@ test("Baseline, reappearance, duplicate collection, shared occupancy, hold and m
     await accept(3,absent);
     await accept(4,absent);
     const shared=await read(id), vacant=await read(single);
-    assert.deepEqual(shared.residents,["Oak"]);
-    assert.equal(shared.occupied,1);
-    assert.equal(shared.reclamation_required,0);
-    assert.equal(vacant.occupied,0);
-    assert.equal(vacant.reclamation_required,1);
-    assert.equal(vacant.kind,"private");
+    assert.deepEqual(shared.reviews,["River_01"]);
+    assert.equal(shared.residents.length,2);
+    assert.deepEqual(vacant.reviews,["River_01"]);
+    assert.equal(vacant.occupied,1);
     assert.equal(vacant.name,"Residence #2");
     assert.deepEqual(vacant.chunks,[[-151,890]]);
-    const {events}=await (await call("/api/ncpa/history/"+single,admin)).json();
-    assert.equal(events[0].actor,"System");
-    assert.equal(events[0].source,"herald");
-    assert.equal(events[0].username,"River_01");
-    const claim={id:single,action:"reclaim",revision:vacant.revision};
-    const assign={...claim,action:"assign",username:"New_Name"};
-    assert.equal((await call(parcels,admin,assign)).status,409);
-    assert.equal((await call(parcels,admin,{...claim,revision:1})).status,409);
-    assert.equal((await call(parcels,admin,claim)).status,200);
-    assert.equal((await call(parcels,admin,{...assign,revision:claim.revision+1})).status,200);
-    assert.equal((await statusOf(admin)).removals.length,2);
+    const resolve={id:single,username:"river_01",action:"dismiss",revision:vacant.revision};
+    assert.equal((await call(parcels,admin,{...resolve,action:"remove"})).status,409);
+    const race=await Promise.all([call(parcels,admin,resolve),call(parcels,admin,{...resolve,action:"restore"})]);
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+    assert.equal((await read(single)).reviews.length,0);
+    assert.equal(sql.prepare("SELECT count(*) n FROM ncpa_decisions").get().n,1);
+    assert.equal((await statusOf(admin)).removals.length,0);
 });
 
 test("Exactly ten percent missing despite equal headcount needs revision-bound review",async()=>{
@@ -1430,7 +1436,7 @@ test("Exactly ten percent missing despite equal headcount needs revision-bound r
     await accept(2,changed);
     assert.equal((await read(id)).residents.length,2);
     await accept(3,changed);
-    assert.equal((await read(id)).reclamation_required,1);
+    assert.equal((await read(id)).reviews.length,2);
 });
 
 test("Reassignment clears prior absence and a failed reconciliation rolls back every parcel",async()=>{
@@ -1440,18 +1446,18 @@ test("Reassignment clears prior absence and a failed reconciliation rolls back e
     await accept(1,absent);
     const remove={action:"remove",id,username:"river_01",revision:3};
     assert.equal((await call(parcels,admin,remove)).status,200);
-    assert.equal((await call(parcels,admin,{...remove,action:"assign",revision:4})).status,200);
-    sql.exec("CREATE TRIGGER broken AFTER INSERT ON ncpa_history WHEN NEW.source='herald' BEGIN SELECT RAISE(ABORT,'rollback'); END");
+    assert.equal((await call(parcels,admin,{...remove,action:"assign",revision:4})).status,409);
+    sql.exec("CREATE TRIGGER broken AFTER INSERT ON ncpa_review BEGIN SELECT RAISE(ABORT,'rollback'); END");
     assert.equal((await push(2,absent)).status,503);
     assert.equal((await statusOf(admin)).collected,start+1000);
     assert.equal((await read(single)).occupied,1);
     assert.equal((await statusOf(admin)).removals.length,0);
     sql.exec("DROP TRIGGER broken");
     await accept(2,absent);
-    assert.equal((await read(id)).residents.length,2);
-    assert.equal((await read(single)).reclamation_required,1);
+    assert.equal((await read(id)).residents.length,1);
+    assert.equal((await read(single)).reviews.length,1);
     await accept(3,absent);
-    assert.deepEqual((await read(id)).residents,["Oak"]);
+    assert.deepEqual((await read(id)).reviews,[]);
 });
 
 test("Herald serializes a concurrent rename with confirmation and rejects stale edits",async()=>{
@@ -1463,7 +1469,7 @@ test("Herald serializes a concurrent rename with confirmation and rejects stale 
     const [,result]=await Promise.all([accept(2,absent),call(parcels,admin,edit)]);
     assert.ok([200,409].includes(result.status));
     const property=await read(id);
-    assert.deepEqual(property.residents,["Oak"]);
+    assert.deepEqual(property.reviews,["River_01"]);
     assert.equal(property.name,result.ok?"West House":"Residence #1");
     assert.equal(property.revision,result.ok?5:4);
     assert.equal((await call(parcels,admin,edit)).status,409);
@@ -1524,4 +1530,23 @@ test("owner window expires remotely, including existing sessions, callbacks and 
     await assert.rejects(stale.DB.prepare("UPDATE herald SET enabled=1").run(),/maintenance/);
     sql.exec("DELETE FROM owner_window");
     assert.equal((await call(me,admin)).headers.get("X-NCAM-Access-Mode"),"closed");
+});
+
+test("mobile OAuth uses silent prompt and only an explicit fresh retry after interaction",async()=>{
+    const mobile={"User-Agent":"Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"};
+    const r=await call(auth,{}, {},mobile);
+    const url=new URL((await r.json()).authorize);
+    assert.equal(url.searchParams.get("prompt"),"none");
+    const path="/auth/discord/callback?error=interaction_required&state="+url.searchParams.get("state");
+    const flow={cookie:cookie(r,"__Host-ncam-flow")};
+    assert.match(r.headers.get("set-cookie"),/Secure; HttpOnly; SameSite=Lax/);
+    assert.equal((await call(path)).headers.get("location"),origin+"/#signin-browser");
+    assert.equal((await call(path,flow)).headers.get("location"),origin+"/#signin-interaction");
+    assert.equal((await call(path,flow)).headers.get("location"),origin+"/#signin-failed");
+    const retry=await call(auth,{}, {interactive:true},mobile);
+    const next=new URL((await retry.json()).authorize);
+    assert.equal(next.searchParams.has("prompt"),false);
+    assert.notEqual(next.searchParams.get("state"),url.searchParams.get("state"));
+    assert.equal((await call(auth,{}, {},{...mobile,Origin:"null"})).status,403);
+    assert.equal(requests.length,0);
 });

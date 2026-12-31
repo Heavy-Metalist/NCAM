@@ -137,12 +137,14 @@ async function route(request, env, url, access) {
     const body = post ? await jsonBody(request,path === propertyPath ? propertyLimit : 1024) : null;
     if (path === gate) return unlock(env,access,body);
     if (path === signIn) {
-        exact(body);
+        const interactive=body?.interactive===true;
+        if (interactive) exact(body,"interactive");
+        else exact(body);
         const grant = access.mode === "owner_only" ? await spend(request,env.DB,access) : null;
         await identity.verify(env.DB,true);
-        return start(env,access,grant);
+        return start(env,access,grant,interactive);
     }
-    const session = await authenticate(request,env.DB,identity,access,logout,!notice && ((!market && !plots) || path === "/market/" || path === "/plots/"));
+    const session = await authenticate(request,env.DB,identity,access,logout,request.headers.get("X-NCAM-Background")!=="1" && !notice && ((!market && !plots) || path === "/market/" || path === "/plots/"));
     if (notice || control) {
         check(!control || (session.owner && env.NCAM_RECOVERY_LOCK===undefined),403);
         return maintenanceStatus(env,session,body);
@@ -176,7 +178,7 @@ async function route(request, env, url, access) {
         check(authorize(user,module,post && !parcels ? body.module : module.id,required),403);
         if (archiveRead) return archive(env.DB,body);
         if (timeline) return history(env.DB,timeline[1],timeline[2]);
-        if (parcels) return properties(env.DB,session,body);
+        if (parcels) return properties(env.DB,session,body,request.headers.get("X-NCAM-Population")==="1");
         if (plots || trading) return env.ASSETS.fetch(new Request(origin+path));
         if (market) return marketResponse(env,path,path === "/market/" ? summary(user,session.csrf) : null);
         // Capability check only. No domain data or editor mutations.

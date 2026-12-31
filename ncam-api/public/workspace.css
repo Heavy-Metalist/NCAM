@@ -123,3 +123,9 @@ body.workspace.compact { --rail:64px }
 #maintenance-lock::backdrop { background:#111720dc }
 #maintenance-lock h2 { font-size:18px; color:#d9b76e }
 #maintenance-lock a { color:#d9b76e }
+.ncam-toast,.ncam-decision {background:#19222e;color:#e5e7eb;border:1px solid #536274;padding:16px;max-width:min(26rem,85vw);overflow-wrap:anywhere}
+.ncam-toast {position:fixed;inset:auto 16px 16px auto;z-index:10000;pointer-events:none;border-left:4px solid #d9b76e}
+.ncam-toast.error {border-left-color:#e88484}
+.ncam-toast.warning {border-left-color:#e87924}
+.ncam-decision::backdrop {background:#080d16bb}
+.ncam-decision button {margin:4px;padding:8px 14px}

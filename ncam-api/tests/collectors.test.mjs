@@ -1,7 +1,7 @@
 import test,{beforeEach,afterEach} from "node:test";
 import assert from "node:assert/strict";
 import {randomBytes} from "node:crypto";
-import {database} from "./db.mjs";
+import {database,seedRoster} from "./db.mjs";
 import {identityContext} from "../identity.mjs";
 import {digest,random,now,origin,sessionCookie} from "../security.mjs";
 import worker from "../worker.mjs";
@@ -258,7 +258,11 @@ test("staged scheduler preserves baseline, two observations, anomaly and manual 
         const r=await browser(parcels,admin,{action:"create",kind:"private",occupied:true,residents,chunks:[[x,890]]});
         assert.equal(r.status,200); return (await r.json()).id;
     };
+    seedRoster(sql,full);
+    const guard=sql.prepare("SELECT sql FROM sqlite_master WHERE name='resident_available'").get().sql;
+    sql.exec("DROP TRIGGER resident_available");
     const shared=await create(-150,["Test_River","Test_Oak"]),single=await create(-151,["Test_River"]);
+    sql.exec(guard);
     await enableSync();
     await advance(2000);
     assert.equal((await (await processCapture(await stage(a))).json()).status,"accepted");
@@ -283,19 +287,32 @@ test("staged scheduler preserves baseline, two observations, anomaly and manual 
     const second=await stage(b,capture(absent));
     assert.equal((await (await processCapture(second)).json()).status,"accepted");
     const all=await (await browser(parcels)).json();
-    assert.deepEqual(all.find(p=>p.id===shared).residents,["Test_Oak"]);
-    const vacant=all.find(p=>p.id===single);
-    assert.equal(vacant.reclamation_required,1);
+    const first=all.find(p=>p.id===shared), last=all.find(p=>p.id===single);
+    assert.deepEqual(first.residents,["Test_Oak","Test_River"]);
+    assert.deepEqual(first.reviews,["Test_River"]);
+    const resolve=(p,action,user=admin)=>browser(parcels,user,{id:p.id,action,revision:p.revision,username:"test_RIVER"});
+    assert.equal((await resolve(last,"dismiss",member)).status,403);
+    assert.equal((await resolve(last,"dismiss")).status,200);
+    assert.equal((await resolve(last,"restore")).status,409);
+    assert.equal((await resolve(first,"restore")).status,200);
+    const vacant=(await (await browser(parcels)).json()).find(p=>p.id===single);
+    assert.equal(vacant.reclamation_required,0);
     assert.equal(vacant.occupied,0);
     const events=(await (await browser("/api/ncpa/history/"+single)).json()).events;
-    assert.equal(events[0].source,"herald");
-    assert.equal((await browser(parcels,admin,{id:single,action:"assign",revision:vacant.revision,username:"New_Name"})).status,409);
-    assert.equal((await browser(parcels,admin,{id:single,action:"reclaim",revision:vacant.revision})).status,200);
+    assert.equal(events[0].source,"manual");
+    assert.equal(events[0].event,"remove");
+    for (let i=0;i<2;i++) {
+        await advance();
+        await processCapture(await stage(b,capture(absent)));
+    }
+    assert.equal(count("herald_pending"),0);
+    assert.equal(sql.prepare("SELECT protected FROM ncpa_review").get().protected,1);
 });
 
 test("slot transaction rolls back reservation and property updates on reconciliation error",async()=>{
     const a=await register("A");
     await enableSync();
+    seedRoster(sql,full);
     const r=await browser("/api/ncpa/properties",admin,{action:"create",kind:"private",occupied:true,residents:["Test_River"],chunks:[[-150,890]]});
     assert.equal(r.status,200);
     await advance(2000);
@@ -305,7 +322,7 @@ test("slot transaction rolls back reservation and property updates on reconcilia
     assert.equal(count("herald_pending"),1);
     await advance();
     const id=await stage(a,capture(absent));
-    sql.exec("CREATE TRIGGER broken AFTER INSERT ON ncpa_history WHEN NEW.source='herald' BEGIN SELECT RAISE(ABORT,'rollback'); END");
+    sql.exec("CREATE TRIGGER broken AFTER INSERT ON ncpa_review BEGIN SELECT RAISE(ABORT,'rollback'); END");
     assert.equal((await processCapture(id)).status,503);
     assert.equal(count("herald_slots"),2);
     assert.equal(count("herald_pending"),1);
@@ -335,10 +352,12 @@ test("reappearance, reassignment, old collections and first baseline cannot remo
     const a=await register("A");
     await enableSync();
     const parcels="/api/ncpa/properties";
+    seedRoster(sql,full);
     const result=await browser(parcels,admin,{action:"create",kind:"private",occupied:true,residents:["Test_River","Test_Oak"],chunks:[[-150,890]]});
     assert.equal(result.status,200);
     const {id}=await result.json();
     const read=async()=> (await (await browser(parcels)).json()).find(p=>p.id===id);
+    sql.exec("UPDATE herald SET collected=NULL,roster='[]'");
     // Initial absence never starts a departure, even though the roster is valid.
     await advance(2000);
     await processCapture(await stage(a,capture(absent)));
@@ -354,6 +373,8 @@ test("reappearance, reassignment, old collections and first baseline cannot remo
     assert.equal(count("herald_pending"),1);
     const p=await read();
     assert.equal((await browser(parcels,admin,{action:"remove",id,username:"Test_River",revision:p.revision})).status,200);
+    await advance();
+    await processCapture(await stage(a,capture(full)));
     assert.equal((await browser(parcels,admin,{action:"assign",id,username:"Test_River",revision:p.revision+1})).status,200);
     assert.equal(count("herald_pending"),0);
     // This capture was made before the new assignment; it cannot start absence.
@@ -367,7 +388,7 @@ test("reappearance, reassignment, old collections and first baseline cannot remo
     assert.equal(count("herald_pending"),1);
     await advance();
     await processCapture(await stage(a,capture(absent)));
-    assert.deepEqual((await read()).residents,["Test_Oak"]);
+    assert.deepEqual((await read()).reviews,["Test_River"]);
 });
 
 test("snapshot is bound to original nanosecond timestamp and superseded material is cleared",async()=>{
@@ -382,4 +403,37 @@ test("snapshot is bound to original nanosecond timestamp and superseded material
     await stage(a);
     const old=sql.prepare("SELECT roster,collected_at,member_count,online_count FROM herald_captures WHERE capture_id=?").get(id);
     assert.deepEqual({...old},{roster:null,collected_at:null,member_count:null,online_count:null});
+});
+
+test("owner manual reconciliation uses one eligible observation, leaving Athens slots free",async()=>{
+    const a=await register("Manual");
+    await enableSync();
+    const id=await stage(a);
+    const path="/api/admin/herald", body={action:"sync",revision:state().revision};
+    assert.equal((await browser(path,member,body)).status,403);
+    assert.equal((await browser(path,admin,body,{"X-NCAM-CSRF":"bad"})).status,403);
+    assert.equal((await (await browser(path,admin,body)).json()).outcome,"accepted");
+    assert.equal((await browser(path,admin,body)).status,409);
+    assert.equal((await processCapture(id)).status,409);
+    await advance(2000);
+    assert.equal((await processCapture(await stage(a))).status,200);
+    assert.equal(count("herald_slots"),2);
+    const roster=await (await browser("/api/ncpa/properties",admin,undefined,{"X-NCAM-Population":"1"})).json();
+    assert.ok(roster.population.names.includes("Test_River"));
+    assert.deepEqual(roster.population.names,full.slice().sort((x,y)=>x.toLowerCase().localeCompare(y.toLowerCase())));
+});
+
+test("global assignment race, exact ordered username, roster case and release",async()=>{
+    const a=await register("Roster");
+    await enableSync();
+    await processCapture(await stage(a));
+    const path="/api/ncpa/properties";
+    const create=(x,name)=>browser(path,admin,{action:"create",kind:"private",occupied:true,residents:[name],chunks:[[x,890]]});
+    for (const n of ["TestRiver","River_Test","test_river2"]) assert.equal((await create(-150,n)).status,409);
+    const responses=await Promise.all([create(-150,"tEST_RiVER"),create(-151,"Test_River")]);
+    assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+    const [parcel]=await (await browser(path)).json();
+    assert.deepEqual(parcel.residents,["Test_River"]);
+    assert.equal((await browser(path,admin,{action:"remove",id:parcel.id,revision:parcel.revision,username:"test_river"})).status,200);
+    assert.equal((await create(-152,"test_River")).status,200);
 });

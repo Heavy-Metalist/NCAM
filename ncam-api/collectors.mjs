@@ -264,11 +264,19 @@ export async function schedulerAuth(request,env,time) {
 
 // This function is also used by the local-only scenario adapter with synthetic
 // slot labels. The actual HTTP route validates the server's currently due slot.
-export async function processStaged(env,captureId,slot,time=now()) {
+export async function processStaged(env,captureId,slot,time=now(),manual=null) {
     check(syncEnabled(env),403);
     const db=env.DB;
     const state=await db.prepare("SELECT * FROM herald WHERE id=1").first();
     check(state.enabled,403);
+    if (manual) {
+        check(manual.revision===state.revision && !state.quarantine,409);
+        const latest=await latestEligible(db,version(env),time);
+        check(latest,409);
+        captureId=latest.capture_id;
+        // A disjoint receipt namespace shares capture uniqueness, not scheduled times.
+        slot="manual:"+captureId;
+    }
     const previous=await db.prepare("SELECT capture_id,decision FROM herald_slots WHERE slot=?").bind(slot).first();
     if (previous) {
         check(previous.capture_id===captureId,409);
@@ -291,8 +299,9 @@ export async function processStaged(env,captureId,slot,time=now()) {
           AND h.collected BETWEEN ? AND ? AND h.collected>coalesce(s.seen,-1)
           AND c.status='active' AND c.revision=h.credential_revision
           AND s.enabled=1 AND s.revision=?
+          AND (? IS NULL OR EXISTS(SELECT 1 FROM sessions WHERE digest=? AND idle>? AND expires>?))
         ON CONFLICT DO NOTHING`)
-        .bind(slot,time,decision,captureId,version(env),(time-86400)*1000,(time+300)*1000,state.revision).run();
+        .bind(slot,time,decision,captureId,version(env),(time-86400)*1000,(time+300)*1000,state.revision,manual?.key??null,manual?.key??null,time,time).run();
     if (result.meta.changes!==1) {
         const existing=await db.prepare("SELECT capture_id,decision FROM herald_slots WHERE slot=?").bind(slot).first();
         if (existing?.capture_id===captureId) return Response.json({status:"already_processed",decision:existing.decision});

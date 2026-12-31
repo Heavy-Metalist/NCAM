@@ -29,6 +29,8 @@ export function database(filename=":memory:") {
     }
     if (!sql.prepare("SELECT 1 FROM sqlite_schema WHERE name='owner_window'").get())
         sql.exec(readFileSync(new URL("../migrations/0011_owner_window.sql",import.meta.url),"utf8"));
+    if (!sql.prepare("SELECT 1 FROM sqlite_schema WHERE name='ncpa_review'").get())
+        sql.exec(readFileSync(new URL("../migrations/0012_ownership_review.sql",import.meta.url),"utf8"));
     return {
         sql,
         prepare(query) {
@@ -56,4 +58,11 @@ export function database(filename=":memory:") {
             }
         }
     };
+}
+
+// Synthetic accepted roster. Production can only publish through reconciliation.
+export function seedRoster(sql,names) {
+    sql.prepare("UPDATE herald SET roster=?,collected=1 WHERE id=1 AND collected IS NULL")
+        .run(JSON.stringify(names.map(n=>n.toLowerCase())));
+    for (const n of names) sql.prepare("INSERT OR REPLACE INTO herald_spelling VALUES(lower(?),?)").run(n,n);
 }

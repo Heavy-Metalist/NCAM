@@ -399,12 +399,55 @@ export function monitorMaintenance(user) {
             if(action)setTimeout(()=>poll(),1500);
         }finally{pending=false;draw();}
     }
-    if(control)control.onclick=()=>{
+    if(control)control.onclick=async()=>{
         if(state?.phase==="scheduled")return poll("cancel");
-        if(confirm("Pause application writes in five minutes? Reopening requires the operator verification utility."))poll("schedule");
+        if(await decide("Pause application writes in five minutes? Reopening requires the operator verification utility."))poll("schedule");
     };
     document.addEventListener("visibilitychange",()=>{if(!document.hidden)poll();});
     setInterval(()=>{if(!document.hidden)poll();},15000);
     setInterval(draw,1000);
     poll();
+}
+
+// Poll only visible workspaces. An explicit refresh or mutation owns its UI.
+export function watchWorkspace(refresh, allowDialog=false) {
+    let running=false;
+    const poll=async()=>{
+        if (document.hidden || running || (!allowDialog && document.querySelector("dialog[open]"))) return;
+        running=true;
+        try { await refresh(); }
+        catch { /* Retain the last good view, retry on the next visible tick. */ }
+        finally { running=false; }
+    };
+    document.addEventListener("visibilitychange",poll);
+    setInterval(poll,60000);
+}
+
+export function toast(message,tone="success") {
+    document.querySelector(".ncam-toast")?.remove();
+    const item=document.createElement("div");
+    item.className="ncam-toast "+tone;
+    item.setAttribute("role",tone==="error"?"alert":"status");
+    item.textContent=message;
+    (document.querySelector("dialog[open]") || document.body).append(item);
+    setTimeout(()=>item.remove(),4500);
+}
+
+export function decide(message,label="Confirm") {
+    return new Promise(resolve=>{
+        const dialog=document.createElement("dialog");
+        dialog.className="ncam-decision";
+        dialog.setAttribute("aria-label",message);
+        const description=document.createElement("p");
+        description.textContent=message;
+        const cancel=document.createElement("button"), accept=document.createElement("button");
+        cancel.textContent="Cancel";
+        accept.textContent=label;
+        cancel.onclick=()=>dialog.close();
+        accept.onclick=()=>dialog.close("yes");
+        dialog.onclose=()=>{ dialog.remove(); resolve(dialog.returnValue==="yes"); };
+        dialog.append(description,cancel,accept);
+        document.body.append(dialog);
+        dialog.showModal();
+    });
 }

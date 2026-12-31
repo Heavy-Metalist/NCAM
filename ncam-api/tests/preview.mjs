@@ -46,8 +46,11 @@ const env = {
     OWNER_DISCORD_ID:fakeId(0), IDENTITY_HMAC_SECRET:readFileSync(identityFile,"utf8"),
     PRIVACY_CONTACT_EMAIL:"preview@example.invalid", ASSETS:{fetch:asset}
 };
+import {seedRoster} from "./db.mjs";
 const initial=env.DB.sql.prepare("SELECT phase,release FROM maintenance_status").get();
 env.NCAM_VERSION.id=initial.release;
+if(initial.phase==="normal" && !env.DB.sql.prepare("SELECT collected FROM herald").get().collected)
+    seedRoster(env.DB.sql,[...Array.from({length:20},(_,i)=>"Local_"+i),"Test_Oak","Test_River"]);
 const identity = await identityContext(env.IDENTITY_HMAC_SECRET,env.OWNER_DISCORD_ID);
 await identity.verify(env.DB,initial.phase==="normal");
 if (initial.phase==="normal" && terrain && env.DB.sql.prepare("SELECT active FROM ncpa_terrain_state").get().active==="empty") await seedTerrain(env,terrain,-2624,14048);

@@ -110,6 +110,17 @@ class Provider:
 
 class PolicyTest(unittest.TestCase):
     def setUp(self):
+        # Historical incident journals and migration rehearsals use the
+        # exact release set available at that time, including the 0010 upgrade.
+        if self._testMethodName.startswith(("test_verify17","test_recover70","test_incident_",
+                "test_existing_ten_migration","test_five_secret_closed")):
+            init=release.Cloud.__init__
+            fixture_init=Fixture.__init__
+            def legacy(instance,*args):
+                init(instance,*args)
+                instance.files=instance.files[:11]
+            self.enterContext(patch.object(release.Cloud,"__init__",legacy))
+            self.enterContext(patch.object(Fixture,"__init__",lambda db,migration_count=None: fixture_init(db,migration_count=migration_count or 11)))
         self.provider = p = Provider()
         self.addCleanup(p.db.sql.close)
         self.enterContext(patch.object(release,"request",side_effect=lambda *a,**kw:self.provider.request(*a,**kw)))
@@ -643,6 +654,32 @@ class PolicyTest(unittest.TestCase):
             self.assertNotIn(policy.GATE, policy.secret_names(p.active["bindings"]))
             self.assertNotIn(TOKEN, json.dumps(p.records))
             self.assertFalse(any(v=="true" for v in close.p["flags"].values()))
+
+    def test_public_update_migrates_under_fence_and_preserves_flags(self):
+        self.provider=p=Provider(migration_count=11)
+        self.addCleanup(p.db.sql.close)
+        with self.assertRaises(ValueError):
+            p.operator("update")
+        next(x for x in p.active["bindings"] if x["name"]=="NCAM_ACCESS_MODE")["text"]="public"
+        api=p.operator("update")
+        self.assertEqual([x["name"] for x in api.p["pending"]],["0012_ownership_review.sql"])
+        self.assertEqual(api.desired["flags"],api.p["flags"])
+        def wrangler(*args):
+            self.assertEqual(p.db.state()["phase"],"active")
+            if args[0]=="d1":
+                p.db.sql.executescript(api.files[-1].read_text(encoding="utf8"))
+                p.db.query("INSERT INTO d1_migrations(name) VALUES(?)",api.files[-1].name)
+                return ""
+            self.assertEqual(args[:2],("versions","upload"))
+            self.assertIn("NCAM_ACCESS_MODE:public",args)
+            p.latest=dict(p.active,id=str(uuid.uuid4()),annotations={"workers/message":policy.LABEL+p.sha})
+            return "Worker Version ID: "+p.latest["id"]
+        api.wrangler=wrangler
+        policy.operate(api,p.records.append)
+        self.assertIn("five-minute warning",[x["stage"] for x in p.records])
+        self.assertEqual(p.db.state()["phase"],"normal")
+        self.assertEqual(p.db.state()["release"],p.active["id"])
+        self.assertEqual(api.p["mode"],"public")
 
     def test_interrupted_owner_test(self):
         p=self.provider
