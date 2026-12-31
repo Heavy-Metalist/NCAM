@@ -129,6 +129,8 @@ def changes(current, names, action, enable=(), disable=(), replace=(), remove=()
             if action == "terrain":
                 target["flags"][TERRAIN] = "true"
         elif action == "launch":
+            if staging(current):
+                require(paired, "staged Herald public launch requires both service gates")
             target["mode"] = "public"
             if paired:
                 target["flags"].update(dict.fromkeys(HERALD,"true"))
@@ -953,9 +955,9 @@ def approve(plan):
     if action == "recover":
         require(input("Confirm prior operator stopped. Type RECOVER CLOSED followed by the abandoned UUID: ") ==
                 "RECOVER CLOSED "+plan["change"]["incident"]["abandoned"],"incident authorization mismatch")
-        if plan["change"]["target"]["flags"]["HERALD_SCHEDULER_ENABLED"]=="true":
-            require(input("Independent reconciliation gate approval (type RECONCILE): ")=="RECONCILE",
-                    "reconciliation approval missing")
+    if action == "launch" and plan["change"]["target"]["flags"]["HERALD_SCHEDULER_ENABLED"]=="true":
+        require(input("Independent reconciliation gate approval (type RECONCILE): ")=="RECONCILE",
+                "reconciliation approval missing")
     if action in WINDOWS:
         print("Includes immediate closure, gate removal and restoration of prior flags on exit or timeout.")
     if action == "launch":
