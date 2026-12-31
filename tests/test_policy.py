@@ -837,6 +837,8 @@ class PolicyTest(unittest.TestCase):
         self.assertNotIn(policy.GATE, policy.secret_names(p.active["bindings"]))
         with self.assertRaises(ValueError):
             p.operator("launch",enable=["HERALD_READ_ENABLED"])
+        with self.assertRaisesRegex(ValueError,"both service gates"):
+            p.operator("launch")
         launch=p.operator("launch",enable=list(policy.HERALD))
         self.assertTrue(policy.staging(launch.p))
         self.assertEqual(launch.change["receipt"]["member_count"],1)
@@ -845,6 +847,10 @@ class PolicyTest(unittest.TestCase):
         for answers in (["ACCEPT fixture"],[accept,"NO"],[accept,"RECONCILE","NO"]):
             with patch("builtins.input",side_effect=answers), self.assertRaises(ValueError):
                 policy.approve(plan)
+        digest=release.digest(json.dumps(plan,sort_keys=True,indent=2).encode())
+        approval=[accept,"RECONCILE","APPROVED PUBLIC LAUNCH "+p.sha,"HERALD",digest]
+        with patch("builtins.input",side_effect=approval):
+            self.assertEqual(policy.approve(plan),digest)
         policy.execute(launch,p.records.append)
         self.assertEqual(launch.p["mode"],"public")
         self.assertEqual(set(launch.p["flags"].values()),{"true"})
