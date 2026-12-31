@@ -2,7 +2,7 @@ import {ticket} from "./gate.mjs";
 import {origin, callback, flow, sessionCookie, stateCookie, absolute, idle, random, valid,
     digest, readCookie, cookie, check, jsonBody, now} from "./security.mjs";
 
-export async function start(env, access, grant) {
+export async function start(env, access, grant, interactive=false) {
     const state = random();
     const verifier = random();
     const challenge = await digest(verifier);
@@ -11,6 +11,7 @@ export async function start(env, access, grant) {
             grant?.expires ?? now() + flow).run();
     const url = new URL("https://discord.com/oauth2/authorize");
     url.search = new URLSearchParams({
+        ...(!interactive ? {prompt:"none"} : {}),
         client_id: env.DISCORD_CLIENT_ID, response_type:"code", scope:"identify",
         redirect_uri:callback, state, code_challenge:challenge, code_challenge_method:"S256"
     });
@@ -46,9 +47,9 @@ async function identify(env, code, verifier, derive) {
     return derive(profile.id);
 }
 
-export function finish(success = false) {
+export function finish(success = false, reason="failed") {
     return new Response(null, {status:303, headers:{
-        Location:origin + (success ? "/" : "/#signin-failed"),
+        Location:origin + (success ? "/" : "/#signin-"+reason),
         "Set-Cookie":cookie(stateCookie, "", 0)
     }});
 }
@@ -58,6 +59,7 @@ export async function exchange(request, env, url, identity, access) {
     const verifier = readCookie(request, stateCookie);
     const state = params.get("state");
     const code = params.get("code");
+    if (!verifier && access.mode==="public") return finish(false,"browser");
     check(verifier && valid(state) && params.getAll("state").length === 1);
     const challenge = await digest(verifier);
     // Consume a browser-matched attempt once, even if its version has retired.
@@ -65,7 +67,10 @@ export async function exchange(request, env, url, identity, access) {
         WHERE digest=? AND substr(binding,1,43)=? AND expires>? RETURNING binding`)
         .bind(await digest(state), challenge, now()).first();
     const suffix = access.mode === "owner_only" ? ":" + await ticket(request) : "";
-    check(consumed?.binding === challenge + ":" + access.scope + suffix && !params.has("error") && params.getAll("code").length === 1
+    check(consumed?.binding === challenge + ":" + access.scope + suffix);
+    if (params.has("error") && !params.has("code") && params.getAll("error").length===1)
+        return finish(false,"interaction");
+    check(!params.has("error") && params.getAll("code").length === 1
         && /^[A-Za-z0-9._~-]{1,512}$/.test(code));
     const identityKey = await identify(env, code, verifier, identity.derive);
     // Do this before generating a token or passing the derived key to D1.

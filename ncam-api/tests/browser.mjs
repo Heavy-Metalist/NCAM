@@ -4,6 +4,7 @@ import {members} from "./members.mjs";
 import {buildMarket} from "../build-market.mjs";
 import {identityContext} from "../identity.mjs";
 // Run from tests/browser_ci.py. Only the test adapter maps loopback to the Worker's origin.
+import {seedRoster} from "./db.mjs";
 import assert from "node:assert/strict";
 import {createHash,randomBytes} from "node:crypto";
 import {readFileSync,writeFileSync} from "node:fs";
@@ -110,8 +111,9 @@ try {
         // Keep its synthetic accounts and protected asset request budget independent.
         if (width === 360) {
             env.DB.sql.close();
-            env.DB = database();env.TERRAIN=memoryBucket();await seedTerrain(env,terrainFixture(),-2624,14048);
+            env.DB = database();seedRoster(env.DB.sql,["River_01","Oak","Birch","New_Oak","East_02"]);env.TERRAIN=memoryBucket();await seedTerrain(env,terrainFixture(),-2624,14048);
         }
+        if(width===1280)seedRoster(env.DB.sql,["River_01","Oak","Birch","New_Oak","East_02"]);
         const {targetId} = await send("Target.createTarget",{url:"about:blank"});
         const {sessionId} = await send("Target.attachToTarget",{targetId,flatten:true});
         const command = (method,params) => send(method,params,sessionId);
@@ -222,11 +224,12 @@ try {
             await waitFor("!document.querySelector('#admin').inert && document.querySelector('select').value === '"+level+"'");
         }
         // Confirm only actions against the synthetic pending member.
-        await evaluate("window.confirm = message => message.includes('Birchwood')");
+        await evaluate("window.confirm = () => {throw Error('native dialog')}");
         await evaluate("document.querySelector('#search').value='Birch'; document.querySelector('#filters button').click()");
         await waitFor("document.querySelector('#users strong')?.textContent === 'Birchwood'");
         for (const [action,approved,pending] of [["Approve",5,1],["Revoke",4,2],["Reject",4,1]]) {
             await evaluate("document.querySelector('."+action+"').click()");
+            if (action!=="Approve") await evaluate("document.querySelector('.ncam-decision button:last-child').click()");
             await waitFor("document.querySelector('#approved').textContent === '"+approved+"' && document.querySelector('#pending').textContent === '"+pending+"' && document.querySelector('#registered').textContent === '"+(approved+pending)+"'");
         }
         env.DB.sql.prepare("INSERT INTO users VALUES(?,?,?,'Pending',?,?)")
@@ -423,6 +426,15 @@ try {
         assert.ok(await evaluate("document.querySelector('#result').textContent.startsWith('3 chunks')"));
         const tap = selector => evaluate("document.querySelector('"+selector+"').click()");
         const result = () => evaluate("document.querySelector('#result').textContent");
+        await tap("#inspect");
+        await key("Enter");
+        assert.ok(!(await result()).startsWith("3 chunks"));
+        await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+        await waitFor("document.querySelector('#eligible').options.length===5");
+        await tap("#draft");
+        assert.ok((await result()).startsWith("3 chunks"));
+        await tap("#undo");
+        assert.ok((await result()).startsWith("4 chunks"));
         await tap("#cancel");
         const right = (type,x,shift=false) => command("Input.dispatchMouseEvent",{
             type,x:canvasLeft+x,y:270,button:"right",buttons:type==="mouseReleased" ? 0 : 2,
@@ -506,6 +518,7 @@ try {
         await tap("#confirm");
         await waitFor("document.querySelector('#assigned').textContent==='River_01'");
         assert.ok((await result()).startsWith(longName+"\nPrivate"));
+        assert.ok(await evaluate("!Array.from(document.querySelector('#eligible').options).some(o=>o.value==='River_01')"));
         await tap("#manage");
         await evaluate("document.querySelector('#resident').value='Oak'");
         await tap("#assignment button");
@@ -574,6 +587,16 @@ try {
         await tap("#timeline");
         await waitFor("document.querySelector('#entries').children.length===2 && document.querySelector('#entries').textContent.includes('Residence #1')");
         await tap("#done");
+        env.DB.sql.exec("INSERT INTO ncpa_review(property_id,username_key,confirmed) SELECT id,'birch',1 FROM ncpa_properties WHERE name='Harbour House'");
+        await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+        await waitFor("document.querySelector('#review-pins button')?.offsetWidth>0");
+        await tap("#review-pins button");
+        await waitFor("document.querySelector('#review-box').innerText.includes('Birch')");
+        await tap("#review-box button:nth-of-type(2)");
+        await waitFor("!document.querySelector('#review-pins button') && document.querySelector('#review-box').hidden");
+        assert.equal(env.DB.sql.prepare("SELECT protected FROM ncpa_review WHERE username_key='birch'").get().protected,1);
+        // Separate the legacy-hold scenario from the compressed editing session's source quota.
+        assert.equal(await signIn(ordinary),"/");
         // Reopen on a confirmed final departure. Reclaim itself must stay in-page.
         env.DB.sql.exec(`INSERT INTO ncpa_history(property_id,world,property_name,username,event,occurred,actor_ref,source)
             SELECT p.id,p.world,p.name,r.username,'remove',1,'system','herald'

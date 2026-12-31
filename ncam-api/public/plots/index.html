@@ -16,6 +16,8 @@
     <div class="layout">
       <section aria-label="Municipal map">
         <canvas tabindex="0" aria-label="Map. Arrow keys move one chunk, plus and minus zoom, Enter selects the centre."></canvas>
+        <div id="review-pins"></div>
+        <div id="review-box" hidden></div>
         <div class="zoom">
           <button id="tools" aria-haspopup="menu" aria-expanded="false">Tools</button>
           <button id="plus" aria-label="Zoom in">+</button>
@@ -40,6 +42,14 @@
             <button id="manage" hidden>Manage residents</button>
             <button id="timeline">Ownership history</button>
           </div>
+          <details id="population" hidden>
+            <summary>Guild &amp; ownership</summary>
+            <p id="counts"></p>
+            <strong>Unassigned members</strong>
+            <p id="unassigned"></p>
+            <strong>Ownership review</strong>
+            <div id="reviews"></div>
+          </details>
           <div id="actions" hidden>
             <div class="modes"><button id="add" aria-pressed="false">Paint</button><button id="subtract" aria-pressed="false">Erase</button></div>
             <div class="modes"><button id="undo">Undo</button><button id="redo">Redo</button></div>
@@ -104,7 +114,7 @@
       <form id="assignment" hidden>
         <label for="resident">Minecraft username</label>
         <div class="entry">
-          <input id="resident" required minlength="3" maxlength="16" pattern="[A-Za-z0-9_]{3,16}" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <input list="eligible" id="resident" required minlength="3" maxlength="16" pattern="[A-Za-z0-9_]{3,16}" autocomplete="off" autocapitalize="none" spellcheck="false">
           <button class="primary">Add</button>
         </div>
         <small>3–16 letters, numbers or underscores. No NCAM account needed.</small>
@@ -139,5 +149,6 @@
       <button id="terrain-close">Close</button>
     </dialog>
   </main>
+    <datalist id="eligible"></datalist>
 </body>
 </html>

@@ -1,4 +1,5 @@
 import test,{beforeEach,afterEach} from "node:test";
+import {seedRoster} from "./db.mjs";
 import assert from "node:assert/strict";
 import {randomBytes} from "node:crypto";
 import {crc32,deflateRawSync} from "node:zlib";
@@ -124,6 +125,7 @@ test("interrupted tile reservation, invalid/oversized PNG, mismatched digest, id
     assert.equal((await browser(url,owner,png(t))).status,409);
 });
 test("overlap, distant region, rollback and property history remain absolute",async()=>{
+    seedRoster(sql,["Test_River"]);
     const created=await browser("/api/ncpa/properties",editor,{action:"create",kind:"private",occupied:true,residents:["Test_River"],chunks:[[-164,878],[-163,878]]});
     assert.equal(created.status,200);
     const snapshot=JSON.stringify({p:props(),c:sql.prepare("SELECT * FROM ncpa_chunks").all(),

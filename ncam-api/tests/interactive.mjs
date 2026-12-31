@@ -88,6 +88,12 @@ try {
         await wait("!document.querySelector('dialog').open && document.querySelector('#result').textContent.startsWith('Residence #1') && document.querySelector('#assigned').textContent==='Test_Oak, Test_River'");
         console.log("PASS preview four-chunk residence, native classification switch and Save");
     }
+    async function inspectReview(viewer) {
+        await click("#review-pins button");
+        await wait("document.querySelector('#review-box').innerText.includes('Test_River')");
+        assert.equal(await evaluate("document.querySelectorAll('#review-box button').length"),viewer?1:3);
+        await click("#review-box button");
+    }
     await command("Page.enable");
     await command("Emulation.setDeviceMetricsOverride",{width:1280,height:840,deviceScaleFactor:1,mobile:false});
     await command("Page.navigate",{url});
@@ -106,6 +112,7 @@ try {
             await evaluate("window.confirm=()=>true");
             await wait("document.querySelector('#maintenance button')?.disabled===false");
             await click("#maintenance button");
+            await click(".ncam-decision button:last-child");
             await wait("document.querySelector('#maintenance-warning')?.offsetWidth>0");
             await click("#maintenance button");
             await wait("document.querySelector('#maintenance-warning')?.hidden");
@@ -137,6 +144,7 @@ try {
         if (name==="Owner" || name==="CopperFox") {
             await click("#rail a[href*=plots]");
             await wait("document.querySelector('#draft')?.hidden===false");
+            await wait("!document.querySelector('#population').hidden && document.querySelector('#unassigned').textContent.includes('Local_0') && document.querySelector('#eligible').options.length>0");
             if (name!=="Owner") assert.ok(await evaluate("document.querySelector('#terrain-manage').hidden"));
             if (name==="Owner") {
                 await createResidence();
@@ -323,7 +331,8 @@ try {
                 assert.ok(await evaluate("!document.querySelector('#result').textContent.includes('Residence #1')"));
                 console.log("PASS both NCPE camera presets survive refresh");
             }
-            await click("canvas");
+            if (name==="Owner") await click("canvas");
+            else await inspectReview(false);
             await wait("document.querySelector('#result').textContent.includes('Residence #1')");
             console.log("PASS preview NCPA saved property",name);
             if (name==="Owner") {
@@ -346,7 +355,7 @@ try {
                 await click("[data-demo=absent]");
                 await wait("document.querySelector('#sync-state').textContent.includes('Pending assignments1')");
                 await click("[data-demo=absent]");
-                await wait("document.querySelector('#sync-state').textContent.includes('Test_River')");
+                await wait("document.querySelector('#sync-state').textContent.includes('Ownership reviews1')");
                 await click("[data-demo=loss]");
                 await wait("!document.querySelector('#sync-reject').hidden");
                 await click("#sync-reject");
@@ -368,7 +377,7 @@ try {
                 await scenario("repeat","already_processed");
                 console.log("PASS collector management, multiple staged captures and slot idempotency");
             } else {
-                await wait("document.querySelector('#assigned').textContent==='Test_Oak'");
+                await wait("document.querySelector('#assigned').textContent==='Test_Oak, Test_River'");
             }
         }
         if (name !== "Owner") await click("#member-account > button");
@@ -381,7 +390,10 @@ try {
     await click("#modules [data-module=ncpa]");
     await wait("document.querySelector('#role')?.textContent==='Viewer'");
     await wait("document.querySelector('#help').textContent.includes('Tools')");
-    await click("canvas");
+    await inspectReview(true);
+    assert.ok(await evaluate(`document.querySelector('#population').hidden &&
+        !document.querySelector('#unassigned').textContent && !document.querySelector('#eligible').options.length &&
+        document.querySelector('#manage').hidden && document.querySelector('#assignment').hidden`));
     await wait("document.querySelector('#result').textContent.includes('Residence #1')");
     await click("#tools");
     assert.ok(await evaluate("document.querySelector('#draft').hidden && document.querySelector('#terrain-manage').hidden && document.querySelector('#menu').innerText.includes('Property details') && !document.querySelector('#menu').innerText.includes('Manage residents')"));

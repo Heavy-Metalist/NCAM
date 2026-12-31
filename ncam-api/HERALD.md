@@ -216,8 +216,13 @@ Only inspect/retry transient failures with bounded backoff.
 
 The original 10% missing-members anomaly rule (even with replacements), first
 baseline, separate accepted absences, reappearance, assignment-before-capture
-second, manual reassign, System/Herald history and final-private-resident
-manual reclamation rules remain. Review requires an active unchanged current
+second, manual reassignment and historical System/Herald records remain.
+With migration 0012 two confirmed absences create a review per assignment.
+Existing reclamation holds remain. An Owner or NCPE Editor can restore
+(protect until accepted return) or remove (manual history and audit).
+In public mode the Owner can use Synchronize now on a fresh eligible staged
+capture with processing enabled. Its separate manual receipt does not occupy
+either Athens schedule slot. A capture counts at most once across both paths. Review requires an active unchanged current
 collector, still-fresh latest staged candidate, current owner revision and
 enabled reconciliation. Rejected/quarantined candidates are not counted as
 new observations on retry. Approvals do not consume another slot; they accept

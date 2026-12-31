@@ -1,12 +1,13 @@
-import {monitorMaintenance,acronym,workspace,routes,memberCards} from "/workspace.js";
+import {toast,decide,watchWorkspace,monitorMaintenance,acronym,workspace,routes,memberCards} from "/workspace.js";
 const $ = selector => document.querySelector(selector);
 const notice = $('[role="status"]');
 let csrf;
 let page = 1;
 let accessMode = "closed";
 
-async function request(path, body) {
+async function request(path, body, background=false) {
     const headers = {"Content-Type":"application/json","X-NCAM-Request":"1"};
+    if (background) headers["X-NCAM-Background"]="1";
     if (csrf) headers["X-NCAM-CSRF"] = csrf;
     const response = await fetch(path, {
         method:body ? "POST" : "GET", headers, mode:"same-origin", redirect:"error",
@@ -30,11 +31,11 @@ function run(task) {
         try {
             await task();
         } catch (code) {
-            if (code === 401) return location.replace("/");
+            if (code === 401) { history.replaceState(null,"","/#signin-expired"); location.reload(); return; }
             notice.textContent = ({
                 409:"Registration unavailable or record changed. Refresh and try again.",
                 429:"Too many requests. Try again in a minute.",
-                403:"Access denied. Refresh your session."
+                403:"Request blocked. Reopen NCAM in the same browser and sign in again. Allow first-party cookies."
             })[code] || "Service unavailable. Please try again later.";
         }
     };
@@ -72,6 +73,7 @@ function memberCard(user,modules) {
         $("#admin").inert = true;
         try {
             await request("/api/admin/" + action, {id:user.id, revision:user.revision, ...changes});
+            toast("Member updated · "+user.username);
             await directory(modules);
         } finally {
             $("#admin").inert = false;
@@ -104,7 +106,7 @@ function memberCard(user,modules) {
     const options = user.status === "Pending" ? ["Approve","Reject"] : ["Revoke","Delete"];
     for (const action of options) {
         const control = button(action,async () => {
-            if (confirm(action + " " + user.username + "?")) await update(action.toLowerCase());
+            if (action==="Approve" || await decide(action + " " + user.username + "?",action)) await update(action.toLowerCase());
         });
         control.className = action;
         actions.append(control);
@@ -113,14 +115,14 @@ function memberCard(user,modules) {
     return card;
 }
 
-async function directory(modules) {
+async function directory(modules,background=false) {
     clearTimeout(timer);
     const id = ++sequence;
     const search = $("#search").value.trim();
     const users = $("#users");
-    users.inert = true;
-    $("#prev").disabled = $("#next").disabled = true;
-    $("#page").textContent = "Loading…";
+    if (!background) users.inert = true;
+    if (!background) $("#prev").disabled = $("#next").disabled = true;
+    if (!background) $("#page").textContent = "Loading…";
     if (/[^a-zA-Z0-9_]/.test(search)) {
         users.replaceChildren();
         $("#page").textContent = "Use letters, numbers or underscores.";
@@ -128,17 +130,17 @@ async function directory(modules) {
     }
     let data;
     try {
-        data = await request("/api/admin/users",{page:String(page),search,status:filter});
+        data = await request("/api/admin/users",{page:String(page),search,status:filter},background);
     } catch (error) {
-        if (sequence !== id) return;
+        if (sequence !== id || background) return;
         users.replaceChildren();
         $("#page").textContent = "Directory unavailable. Retry with a filter.";
         throw error;
     }
-    if (sequence !== id) return;
+    if (sequence !== id || (background && users.contains(document.activeElement))) return;
     if (!data.users.length && page > 1) {
         page = Math.max(1,Math.ceil(data.matched/20));
-        return directory(modules);
+        return directory(modules,background);
     }
     for (const key of ["registered","approved","pending"]) $("#"+key).textContent = data[key];
     $("#page").textContent = data.matched
@@ -150,6 +152,7 @@ async function directory(modules) {
     users.inert = false;
 }
 
+let interactive=false;
 $("#login").onclick = run(async () => {
     if (!$("#gate").hidden) {
         const input = $("#test-secret");
@@ -163,7 +166,7 @@ $("#login").onclick = run(async () => {
             return;
         }
     }
-    const url = new URL((await request("/auth/discord/start", {})).authorize);
+    const url = new URL((await request("/auth/discord/start", interactive?{interactive:true}:{})).authorize);
     if (url.origin !== "https://discord.com" || url.pathname !== "/oauth2/authorize") throw 400;
     location.assign(url.href);
 });
@@ -176,9 +179,17 @@ $("#logout").onclick = run(async () => {
     location.replace("/");
 });
 async function load() {
-    const failed = location.hash === "#signin-failed";
-    if (failed) history.replaceState(null,"","/");
-    notice.textContent = failed ? "Discord sign-in failed. Please try again." : "";
+    const feedback={
+        "#signin-failed":"Discord sign-in failed. The link may have expired. Start again in the same browser.",
+        "#signin-expired":"Session expired or revoked. Sign in again.",
+        "#signin-browser":"Sign-in cookie missing. Allow first-party cookies and open NCAM and Discord in the same browser.",
+        "#signin-interaction":"Discord needs your attention or sign-in was cancelled. Select Connect again to continue with Discord."
+    }[location.hash];
+    if (typeof feedback==="string") {
+        interactive=location.hash==="#signin-interaction";
+        history.replaceState(null,"","/");
+        notice.textContent=feedback;
+    }
     const user = await request("/api/session");
     csrf = user.csrf;
     $("#account").hidden = false;
@@ -205,6 +216,10 @@ async function load() {
         document.body.classList.add("console");
         $("#admin").hidden = false;
         setupHerald();
+        watchWorkspace(()=>{
+            if (!$("#admin").inert && !$("#users").inert && !$("#users").contains(document.activeElement))
+                return directory(user.modules,true);
+        });
         $("#search").oninput = () => {
             clearTimeout(timer);
             sequence++;
@@ -252,25 +267,28 @@ function setupHerald() {
         output.append(row);
     };
     let current,loading=false;
-    const update=action=>run(async()=>{
+    const update=(action,background=false)=>run(async()=>{
         if (loading) return;
         loading=true;
-        panel.inert=true;
+        if (!background) panel.inert=true;
         try {
-            current=await request("/api/admin/herald",action ? {action,revision:current.revision} : undefined);
+            current=await request("/api/admin/herald",action ? {action,revision:current.revision} : undefined,background);
             const s=current;
+            $("#sync-now").disabled=!s.enabled || !s.scheduler_enabled || !!s.review || accessMode!=="public";
+            if (action) toast(s.outcome ? "Herald · "+s.outcome : "Herald updated",s.outcome==="quarantined"?"warning":"success");
             output.replaceChildren();
             line("Synchronization",s.enabled ? "Enabled" : "Disabled");
-            line("Last scheduled processing",date(s.attempt*1000));
+            line("Last processing",date(s.attempt*1000));
             line("Last success",date(s.success*1000));
             const age=Math.floor((Date.now()-s.collected)/60000);
             line("Collection",s.collected ? date(s.collected)+" · "+Math.max(0,age)+" min ago" : "No baseline");
             line("Accepted members",s.count);
             line("Pending assignments",s.pending);
+            line("Ownership reviews",s.reviews);
             line("Validation failures",s.failures+(s.failure ? " · "+s.failure : ""));
             line("Quarantine",s.review ? date(s.review.time)+" · "+s.review.count+" members" : "None");
             if (s.review) line(s.review.approvable ? "Missing from candidate" : "Ineligible · reject only",s.review.missing.join(", "));
-            line("Recent automatic removals",s.removals.length ? s.removals.map(r=>
+            line("Historical automatic removals",s.removals.length ? s.removals.map(r=>
                 r.username+" · "+r.property_name+" · "+date(r.occurred*1000)).join("\n") : "None");
             toggle.disabled=!s.enabled && !s.scheduler_enabled;
             toggle.textContent=s.enabled ? "Disable synchronization"
@@ -278,6 +296,12 @@ function setupHerald() {
             approve.hidden=reject.hidden=!s.review || !s.enabled;
             approve.disabled=!s.review?.approvable;
         } catch (error) {
+            if (background) return;
+            if (action==="sync" && error===409) {
+                toast("No new eligible capture or status changed. Refresh and check the latest collection.","warning");
+                return;
+            }
+            $("#sync-now").disabled=true;
             output.textContent="Status unavailable or changed. Refresh before deciding.";
             toggle.disabled=approve.hidden=reject.hidden=true;
             throw error;
@@ -287,11 +311,18 @@ function setupHerald() {
         }
     });
     const collectors=setupCollectors();
+    $("#sync-now").onclick=update("sync");
+    watchWorkspace(async()=>{
+        if (panel.open && !loading && !panel.querySelector("input:focus,select:focus,textarea:focus")) {
+            await update(null,true)();
+            await collectors(true);
+        }
+    });
     panel.ontoggle=()=>{ if (panel.open) { update()(); collectors(); } };
     $("#sync-refresh").onclick=update();
     toggle.onclick=()=>update(current.enabled ? "disable" : "enable")();
-    approve.onclick=()=>{
-        if (confirm("Accept this roster? A second confirmed absence can remove an assignment."))
+    approve.onclick=async()=>{
+        if (await decide("Accept this roster? Confirmed absences will open ownership reviews.","Accept"))
             update("approve")();
     };
     reject.onclick=update("reject");
@@ -316,14 +347,17 @@ function setupCollectors() {
         try { await navigator.clipboard.writeText(secret.value); copyStatus.textContent="Copied. Keep it private."; }
         catch { secret.select(); copyStatus.textContent="Copy the selected credential manually."; }
     };
-    const update=body=>run(async()=>{
+    const update=(body,background=false)=>run(async()=>{
         if (busy) return;
         busy=true;
-        close();
-        register.disabled=refresh.disabled=true;
-        list.inert=true;
+        if (!background) close();
+        if (!background) {
+            register.disabled=refresh.disabled=true;
+            list.inert=true;
+        }
         try {
-            const result=await request("/api/admin/herald/collectors",body);
+            const result=await request("/api/admin/herald/collectors",body,background);
+            if (background && list.contains(document.activeElement)) return;
             state.textContent="Ingestion: "+(result.ingestion_enabled?"Enabled":"Disabled")+
                 " · Scheduler read: "+(result.read_enabled?"Enabled":"Disabled")+
                 " · Scheduled processing: "+(result.scheduler_enabled?"Enabled":"Disabled")+
@@ -348,9 +382,9 @@ function setupCollectors() {
                 if (c.status!=="revoked") for (const action of ["rotate",c.status==="active"?"disable":"enable","revoke"]) {
                     const control=document.createElement("button");
                     control.textContent=action[0].toUpperCase()+action.slice(1);
-                    control.onclick=()=>{
+                    control.onclick=async()=>{
                         if (["rotate","revoke"].includes(action) &&
-                            !confirm(action==="revoke"?"Permanently revoke this collector credential?":"Rotate this credential? The old credential stops working.")) return;
+                            !await decide(action==="revoke"?"Permanently revoke this collector credential?":"Rotate this credential? The old credential stops working.")) return;
                         update({action,id:c.id,revision:c.revision})();
                     };
                     actions.append(control);
@@ -365,6 +399,7 @@ function setupCollectors() {
                 secret.select();
             }
         } catch (error) {
+            if (background) return;
             state.textContent="Collector status unavailable. Refresh before deciding.";
             list.replaceChildren();
             throw error;
@@ -379,5 +414,5 @@ function setupCollectors() {
         update({action:"register",name:name.value.trim()})();
     };
     refresh.onclick=update();
-    return update();
+    return (background=false)=>update(undefined,background)();
 }

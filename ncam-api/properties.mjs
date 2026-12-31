@@ -37,7 +37,7 @@ export async function history(db,id,before) {
 
 async function validate(db,body) {
     const {action,id,revision,name,kind,chunks} = body;
-    if (action==="assign" || action==="remove") {
+    if (["assign","remove","restore","dismiss"].includes(action)) {
         exact(body,"action","id","revision","username");
         check(valid(id) && Number.isSafeInteger(revision) && revision>0);
         check(validResident(body.username));
@@ -79,16 +79,43 @@ async function validate(db,body) {
     exact(body,...keys);
 }
 
-export async function properties(db,session,body) {
+export async function properties(db,session,body,includePopulation=false) {
     const {world} = terrain;
     if (!body) {
-        const {results} = await db.prepare(`SELECT id,name,kind,occupied,revision,chunks,reclamation_required,
-            (SELECT json_group_array(username ORDER BY username_key) FROM ncpa_residents
-                WHERE property_id=p.id) AS residents
-            FROM ncpa_properties p WHERE world=? ORDER BY id`).bind(world).all();
-        return Response.json(results.map(row => ({...row,chunks:JSON.parse(row.chunks),residents:JSON.parse(row.residents)})));
+        const parcels = db.prepare(`SELECT id,name,kind,occupied,revision,chunks,reclamation_required,
+            (SELECT json_group_array(coalesce(s.username,r.username) ORDER BY r.username_key)
+                FROM ncpa_review v JOIN ncpa_residents r USING(property_id,username_key)
+                LEFT JOIN herald_spelling s ON s.username_key=r.username_key
+                WHERE v.property_id=p.id AND protected=0) reviews,
+            (SELECT json_group_array(coalesce(s.username,r.username) ORDER BY r.username_key)
+                FROM ncpa_residents r LEFT JOIN herald_spelling s ON s.username_key=r.username_key
+                WHERE r.property_id=p.id) AS residents
+            FROM ncpa_properties p WHERE world=? ORDER BY id`).bind(world);
+        const queries=[parcels];
+        if (includePopulation) queries.push(db.prepare(`SELECT collected IS NOT NULL AS ready,
+            (SELECT json_group_array(username ORDER BY username_key) FROM guild_members) AS roster
+            FROM herald WHERE id=1`));
+        const [{results},population]=await db.batch(queries);
+        const list=results.map(row => ({...row,reviews:JSON.parse(row.reviews),
+            chunks:JSON.parse(row.chunks),residents:JSON.parse(row.residents)}));
+        if (!population) return Response.json(list);
+        const {roster,ready}=population.results[0];
+        return Response.json({list,population:{ready:!!ready,names:JSON.parse(roster)}});
     }
     await validate(db,body);
+    // Resolve only exact normalized matches. The INSERT trigger rechecks
+    // eligibility and cross-property uniqueness even after concurrent edits.
+    if (body.action==="assign" || body.residents) {
+        const {results}=await db.prepare("SELECT username_key,username FROM guild_members").all();
+        const roster=new Map(results.map(m=>[m.username_key,m.username]));
+        const resolve=name=>{
+            const canonical=roster.get(name.toLowerCase());
+            check(canonical,409);
+            return canonical;
+        };
+        if (body.residents) body.residents=body.residents.map(resolve);
+        else body.username=resolve(body.username);
+    }
     // Recheck at write time as well as in the Worker. Concurrent logout,
     // revocation or reassignment must not leave a writable stale session.
     const live = `EXISTS (SELECT 1 FROM sessions s WHERE s.digest=? AND s.idle>? AND s.expires>?
@@ -102,7 +129,16 @@ export async function properties(db,session,body) {
     // Preserve the saved state on legacy private edits that omit the flag.
     const occupied = kind !== "private" ? 0 : body.occupied === undefined ? null : Number(body.occupied);
     let statement,assignments;
-    if (action==="reclaim") {
+    if (action==="restore" || action==="dismiss") {
+        statement=db.prepare(`INSERT INTO ncpa_decisions(property_id,username,action,occurred,actor_ref,confirmed)
+            SELECT p.id,r.username,?,?,CASE WHEN ?=1 THEN 'owner' ELSE
+              (SELECT u.id FROM sessions s JOIN users u ON u.identity_key=s.identity_key WHERE s.digest=?) END,v.confirmed
+            FROM ncpa_review v JOIN ncpa_residents r USING(property_id,username_key)
+            JOIN ncpa_properties p ON p.id=v.property_id
+            WHERE v.protected=0 AND v.username_key=lower(?) AND p.id=? AND p.world=? AND p.revision=?
+              AND p.kind='private' AND p.reclamation_required=0 AND ${live}`)
+            .bind(action,time,Number(session.owner),session.key,body.username,id,world,revision,...guard);
+    } else if (action==="reclaim") {
         statement=db.prepare(`UPDATE ncpa_properties SET reclamation_required=0,revision=revision+1
             WHERE id=? AND world=? AND revision=? AND kind='private' AND occupied=0 AND reclamation_required=1
             AND NOT EXISTS(SELECT 1 FROM ncpa_residents WHERE property_id=ncpa_properties.id)
@@ -119,7 +155,9 @@ export async function properties(db,session,body) {
             FROM ncpa_properties p LEFT JOIN ncpa_residents r
                 ON r.property_id=p.id AND r.username_key=lower(?)
             WHERE p.id=? AND p.world=? AND p.revision=? AND p.kind='private'
-              AND p.reclamation_required=0 AND (r.username IS NULL)=? AND ${live}`)
+              AND p.reclamation_required=0 AND NOT EXISTS(SELECT 1 FROM ncpa_review WHERE property_id=p.id AND protected=0
+                AND (r.username IS NULL OR username_key=r.username_key))
+              AND (r.username IS NULL)=? AND ${live}`)
             .bind(body.username,action,time,Number(session.owner),session.key,body.username,
                 id,world,revision,Number(action==="assign"),...guard);
     } else if (body.residents) {
@@ -163,7 +201,7 @@ export async function properties(db,session,body) {
         const result = assignments ? (await db.batch([statement,assignments]))[0] : await statement.run();
         check(result.meta.changes>0,409);
     } catch (error) {
-        if (String(error.message).includes("UNIQUE constraint failed: ncpa_chunks")) check(false,409);
+        if (/resident unavailable|UNIQUE constraint failed: ncpa_chunks/.test(String(error.message))) check(false,409);
         throw error;
     }
     return Response.json({id});

@@ -477,6 +477,8 @@ def run(api, save, sleep=time.sleep):
                 WHERE phase='active' AND job=? AND revision=?""", job, rev)
             api.empty_auth()
         if deploy:
+            if transition and api.change["action"]=="update":
+                api.rollout_guard()
             mark("migration review")
             api.ledger(p["pending"])
             if p["pending"]:

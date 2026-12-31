@@ -46,8 +46,11 @@ const env = {
     OWNER_DISCORD_ID:fakeId(0), IDENTITY_HMAC_SECRET:readFileSync(identityFile,"utf8"),
     PRIVACY_CONTACT_EMAIL:"preview@example.invalid", ASSETS:{fetch:asset}
 };
+import {seedRoster} from "./db.mjs";
 const initial=env.DB.sql.prepare("SELECT phase,release FROM maintenance_status").get();
 env.NCAM_VERSION.id=initial.release;
+if(initial.phase==="normal" && !env.DB.sql.prepare("SELECT collected FROM herald").get().collected)
+    seedRoster(env.DB.sql,[...Array.from({length:20},(_,i)=>"Local_"+i),"Test_Oak","Test_River"]);
 const identity = await identityContext(env.IDENTITY_HMAC_SECRET,env.OWNER_DISCORD_ID);
 await identity.verify(env.DB,initial.phase==="normal");
 if (initial.phase==="normal" && terrain && env.DB.sql.prepare("SELECT active FROM ncpa_terrain_state").get().active==="empty") await seedTerrain(env,terrain,-2624,14048);
@@ -178,7 +181,7 @@ const server = createServer(async (req,res) => {
             (post && (req.headers.origin !== site.origin || req.headers["x-ncam-request"] !== "1")))
             return reject(403);
         const headers = new Headers();
-        for (const name of ["content-type","x-ncam-request","x-ncam-csrf"])
+        for (const name of ["x-ncam-population","x-ncam-background","content-type","x-ncam-request","x-ncam-csrf"])
             if (req.headers[name]) headers.set(name,req.headers[name]);
         if (post) headers.set("Origin",origin);
         const token = readCookie({headers:new Headers({cookie:req.headers.cookie || ""})},localCookie);

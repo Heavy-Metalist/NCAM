@@ -118,7 +118,7 @@ Plot Editor stores Minecraft resident names independently of platform accounts. 
 ### Optional Herald reconciliation
 
 Guild membership includes people without NCAM accounts. The restricted receiver stores
-the latest accepted lowercase roster, at most one quarantine candidate, the latest
+the latest accepted roster with lowercase keys and available original spelling, at most one quarantine candidate, the latest
 staged username/rank roster with aggregate member/online counts and original
 collection time, synchronization metadata, replay nonces and per-assignment
 pending absences. Individual online booleans are validated but discarded; no
@@ -131,7 +131,12 @@ retain minimal identifiers, timestamps, digest and decision for replay protectio
 with a fail-closed capacity cap. Expired nonces are pruned on authenticated
 submissions. Disabling pauses processing without purging state. The owner can
 review missing names. Authorized NCPE users see assignment changes and durable
-System / Herald history, never the roster.
+System / Herald history. Viewers can inspect assigned residents, review markers
+and property history. Only the Owner and NCPE Editors may request the accepted
+roster, see unassigned usernames, select new residents or decide ownership
+reviews. Only the Owner can start manual Herald synchronization. Decisions retain the
+property, actor reference, username, observation, action and time. Agree
+retention and access with the operator before deploying this expansion.
 Before activation assess notice to guild members, lawful basis, automated decisions,
 correction and appeal procedures, retention during pauses, backup retention and
 provider processing. Keep signed requests, usernames and secret material out of logs.

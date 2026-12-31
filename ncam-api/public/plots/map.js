@@ -1,10 +1,10 @@
-import {workspace} from "/workspace.js";
+import {workspace,toast,watchWorkspace,decide} from "/workspace.js";
 import {terrain as home} from "./terrain.js";
 import {WORLD_LIMIT} from "./terrain-layout.js";
 import {TileRenderer} from "./terrain-render.js";
 import {setupTerrainManager} from "./terrain-import.js";
 import {classification,kinds,validPropertyName,generatedResidence,validResident} from "./land.js";
-import {labels} from "./labels.js";
+import {labels,anchor} from "./labels.js";
 import {stroke,fit,connectedExtent,inside,chunk,locate,outline,size,zoom} from "./geometry.js";
 
 const $ = selector => document.querySelector(selector);
@@ -140,7 +140,7 @@ function draw() {
         border(inspected.edges,"#ffffff",step);
         ctx.setLineDash([]);
     }
-    if ($("#selection").checked && cells.size) {
+    if (drafting && $("#selection").checked && cells.size) {
         ctx.fillStyle = "#ffc44977";
         for (const key of cells) ctx.fillRect(...key.split(",").map(Number),1,1);
         ctx.setLineDash([6/step,3/step]);
@@ -152,6 +152,7 @@ function draw() {
     if (cursor && navigable(cursor)) ctx.strokeRect(...chunk(cursor),1,1);
     ctx.restore();
     if ($("#labels").checked) labels(ctx,records,left,top,step,width,height,inspected);
+    positionReviews(left,top,step);
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -210,6 +211,7 @@ function listResidents() {
         remove.className = "danger";
         remove.textContent = "Remove";
         remove.setAttribute("aria-label","Remove "+name);
+        remove.disabled=inspected.reviews.includes(name);
         remove.onclick = () => changeResident("remove",name);
         row.append(remove);
     }
@@ -218,6 +220,10 @@ function listResidents() {
 
 async function changeResident(action,name) {
     if (busy || !editor || inspected?.kind!=="private") return;
+    if (action==="assign" && !eligible(name)) {
+        $("#notice").textContent="Choose an unassigned guildmember from the accepted roster.";
+        return;
+    }
     if (!validResident(name)) {
         $("#notice").textContent = "Check the Minecraft username.";
         return;
@@ -236,10 +242,12 @@ async function changeResident(action,name) {
         inspected = records.find(p=>p.id===id);
         sync();
         if (!inspected) return directory.close();
+        toast("Residents updated");
         username.value = "";
         listResidents();
         $("#notice").textContent = "";
     } catch (error) {
+        toast("Assignment changed or unavailable","error");
         $("#notice").textContent = "Could not confirm the change. Reload before retrying.";
     } finally {
         busy = false;
@@ -376,6 +384,7 @@ directory.oncancel = event => { if (busy) event.preventDefault(); };
 function sync() {
     $("#inspect").setAttribute("aria-pressed",String(!drafting));
     $("#draft").setAttribute("aria-pressed",String(drafting));
+    $("#draft").textContent=paused?"Resume draft":"Draft shape";
     $("#actions").hidden = !drafting;
     $("#add").setAttribute("aria-pressed",String(brush==="add"));
     $("#subtract").setAttribute("aria-pressed",String(brush==="subtract"));
@@ -411,7 +420,7 @@ function inspect(key) {
     sync();
 }
 function begin(property=null,keys=[]) {
-    if (!editor || drafting || busy) return;
+    if (!editor || drafting || busy || paused) return;
     reset();
     drafting = true;
     editing = property;
@@ -455,19 +464,29 @@ function clear() {
 }
 
 const endpoint = "/api/ncpa/properties";
-async function request(path,body) {
+async function request(path,body,background=false) {
     const headers = {"X-NCAM-Request":"1","Content-Type":"application/json"};
+    if (editor && path===endpoint && !body) headers["X-NCAM-Population"]="1";
+    if (background) headers["X-NCAM-Background"]="1";
     if (body) headers["X-NCAM-CSRF"] = csrf;
     const response = await fetch(path,{method:body ? "POST" : "GET",cache:"no-store",
         mode:"same-origin",redirect:"error",headers,body:body && JSON.stringify(body)});
     if (response.status===401 || response.status===403) location.replace("/");
     if (!response.ok) throw Error(response.status===409
-        ? "Property changed or chunks overlap. Reload before editing again."
+        ? "Property changed, resident unavailable or chunks overlap. Refresh before retrying."
         : response.status===400 ? "Check the name, classification and chunks." : "Property service unavailable.");
     return response.json();
 }
-async function refresh() {
-    const list = await request(endpoint);
+let generation=0, reviewId=null;
+async function refresh(background=false) {
+    const turn=++generation;
+    const data=await request(endpoint,null,background);
+    const list=editor ? data.list : data;
+    if (generation!==turn || (background && (busy || drag || !menu.hidden))) return;
+    if (background && document.querySelector("dialog[open]")) {
+        if (editor) updatePicker(data.population,list);
+        return;
+    }
     occupancy = new Map();
     for (const p of list) {
         p.cells = new Set();
@@ -483,17 +502,30 @@ async function refresh() {
         p.edges = outline(p.cells);
     }
     records = list;
+    if (inspected) inspected=list.find(p=>p.id===inspected.id);
+    const flagged=records.filter(p=>p.reviews.length);
+    if (editor) renderPopulation(data.population,flagged.length);
+    renderReviews(flagged);
+    if (background) {
+        sync();
+        if (editing && list.find(p=>p.id===editing.id)?.revision!==editing.revision)
+            $("#error").textContent="Boundary source changed. Your draft is retained. Cancel and reopen before saving.";
+    }
     redraw();
 }
 
 for (const [kind,[title]] of Object.entries(kinds)) {
     $("#kind").add(new Option(title,kind));
 }
+function eligible(name) {
+    return Array.from($("#eligible").options).some(o=>o.value.toLowerCase()===name.toLowerCase());
+}
 const initialResidents = $("#initial-residents");
 function addResidentField(first=false) {
     const row=document.createElement("div");
     row.className="entry";
     const field=document.createElement("input");
+    field.setAttribute("list","eligible");
     field.autocomplete="off";
     field.autocapitalize="none";
     field.spellcheck=false;
@@ -569,9 +601,9 @@ function form(property=null,action="create",focus="name") {
             Object.assign(body,{kind,chunks});
             if (needsResidents()) {
                 const names=Array.from(initialResidents.querySelectorAll("input"),field=>field.value);
-                if (!names.length || !names.every(validResident) ||
+                if (!names.length || !names.every(n=>validResident(n)&&eligible(n)) ||
                         new Set(names.map(n=>n.toLowerCase())).size!==names.length) {
-                    $("#failure").textContent="Enter distinct Minecraft usernames of 3–16 letters, numbers or underscores.";
+                    $("#failure").textContent="Select distinct unassigned guildmembers from the accepted roster.";
                     return;
                 }
                 body.residents=names;
@@ -582,12 +614,14 @@ function form(property=null,action="create",focus="name") {
         try {
             const {id} = await request(endpoint,body);
             dialog.close();
+            toast(action==="delete"?"Property deleted":"Property saved");
             reset();
             await refresh();
             inspected = records.find(p=>p.id===id);
             if (inspected) selected = inspected.chunks[0];
             sync();
         } catch (error) {
+            toast(error.message,"error");
             if (dialog.open) $("#failure").textContent = error.message;
             else $("#error").textContent = "Saved. Reload the map to retrieve the latest properties.";
         } finally {
@@ -630,14 +664,14 @@ function tools(point,x,y,trigger) {
         if (editor && !property.reclamation_required) {
             item("Rename property",()=>form(property,"update"));
             if (!property.residents.length) item("Change plot type",()=>form(property,"update","kind"));
-            item("Edit boundaries",()=>begin(property));
+            item("Edit boundaries",()=>begin(property),!!paused);
         }
         item("Property details",()=>inspect(key));
         if (editor && !property.reclamation_required && property.kind==="private") item("Manage residents",()=>{ inspect(key); openDirectory(true); });
         item("Ownership history",()=>{ inspect(key); openDirectory(false); });
         if (editor && !property.reclamation_required && !property.residents.length) item("Delete property",()=>form(property,"delete"));
     } else {
-        if (editor && editable(point)) {
+        if (editor && !paused && editable(point)) {
             item("Create property",()=>{begin(null,[key]); form();});
             item("Start selection",()=>begin(null,[key]));
         }
@@ -694,7 +728,7 @@ canvas.onpointerdown = event => {
     const start = offset(event);
     const right = event.button===2;
     drag = {id:event.pointerId,start,view,right,last:locate(view,...start),
-        paint:editor && (right || !!brush),erase:right ? event.shiftKey : brush==="subtract"};
+        paint:editor && !paused && (right || !!brush),erase:right ? event.shiftKey : brush==="subtract"};
 };
 canvas.onpointermove = event => {
     if (!event.isPrimary || !view) return;
@@ -774,8 +808,25 @@ $("#plus").onclick = () => magnify(1.25);
 $("#minus").onclick = () => magnify(0.8);
 $("#home").onclick = ()=>{area=overviewArea;selectRegion.value="home";rememberCamera();centre();};
 $("#clear").onclick = clear;
-$("#inspect").onclick = $("#cancel").onclick = reset;
-$("#draft").onclick = () => begin();
+let paused=null;
+$("#cancel").onclick=reset;
+$("#inspect").onclick=()=>{
+    if (drag || busy) return;
+    if (drafting) paused={brush,editing,keys:[...cells],past:[...past],future:[...future]};
+    reset();
+};
+$("#draft").onclick=()=>{
+    if (!paused) return begin();
+    if (busy || drag) return;
+    reset();
+    drafting=true;
+    ({brush,editing}=paused);
+    replaceCells(paused.keys);
+    past.push(...paused.past);
+    future.push(...paused.future);
+    paused=null;
+    sync();
+};
 $("#save").onclick = () => form(editing,editing ? "update" : "create");
 $("#undo").onclick = () => historyStep(past,future);
 $("#redo").onclick = () => historyStep(future,past);
@@ -795,12 +846,110 @@ async function initialize() {
     workspace(session);
     csrf = session.csrf;
     $("#role").textContent = grant.level;
+    editor = grant.level==="Editor";
     await refresh();
     await refreshTerrain();
     if(session.owner){$("#terrain-manage").hidden=false;setupTerrainManager(csrf,refreshTerrain);}
-    editor = grant.level==="Editor";
+    watchWorkspace(()=>{ if (!busy && !drag && menu.hidden) return refresh(true); },true);
     $("#draft").hidden = !editor;
     sync();
 }
 initialize().catch(()=>{ $("#error").textContent="Unable to load properties. Reload to try again."; });
 window.onpageshow = event => { if (event.persisted) location.reload(); };
+
+const pins=new Map(), reviewBox=$("#review-box");
+function updatePicker(population,recordsForPicker) {
+    const assigned=new Set(recordsForPicker.flatMap(p=>p.residents.map(n=>n.toLowerCase())));
+    const free=population.names.filter(n=>!assigned.has(n.toLowerCase()));
+    $("#eligible").replaceChildren(...free.map(name=>new Option(name,name)));
+    return free;
+}
+
+function renderPopulation(population,reviewCount) {
+    const free=updatePicker(population,records);
+    $("#population").hidden=false;
+    $("#counts").textContent=(population.ready ? population.names.length+" members · "+free.length+" unassigned" : "No accepted roster")+
+        " · "+records.filter(p=>p.kind==="private").length+" private plots · "+reviewCount+" for review";
+    $("#unassigned").textContent=population.ready ? free.join(", ") || "None" : "Unavailable";
+}
+
+function renderReviews(flagged) {
+    $("#reviews").replaceChildren();
+    pins.clear();
+    $("#review-pins").replaceChildren();
+    for (const p of flagged) {
+        const pin=document.createElement("button"), link=document.createElement("button");
+        pin.textContent="!";
+        link.textContent=p.name+" · "+p.reviews.join(", ");
+        pin.setAttribute("aria-label","Review "+link.textContent);
+        const [x,z]=anchor(p,1,1);
+        pins.set(p.id,{pin,x,z,p});
+        link.onclick=()=>{
+            autoFit=false;
+            view={...view,x:x*size,z:z*size};
+            openReview(p);
+        };
+        pin.onclick=()=>openReview(p);
+        if (editor) $("#reviews").append(link);
+        $("#review-pins").append(pin);
+    }
+    if (reviewId && pins.get(reviewId)?.p.revision!==Number(reviewBox.dataset.revision)) {
+        reviewBox.hidden=true;
+        reviewId=null;
+        toast("Review changed. Open the latest property to continue.","warning");
+    }
+}
+function positionReviews(left,top,step) {
+    for (const [id,{pin,x,z}] of pins) {
+        const px=left+x*step,py=top+z*step;
+        pin.hidden=!$("#properties").checked || px<0 || py<0 || px>width || py>height;
+        pin.style.left=px+"px";
+        pin.style.top=py+"px";
+        if (id===reviewId) {
+            reviewBox.hidden=pin.hidden;
+            reviewBox.style.left=Math.max(0,Math.min(width-reviewBox.offsetWidth,px+14))+"px";
+            reviewBox.style.top=Math.max(0,Math.min(height-reviewBox.offsetHeight,py))+"px";
+        }
+    }
+}
+function openReview(p) {
+    if (busy) return;
+    if (!drafting) inspect(p.chunks[0].join());
+    reviewId=p.id;
+    reviewBox.dataset.revision=p.revision;
+    const close=document.createElement("button"), title=document.createElement("strong");
+    title.textContent=p.name;
+    close.textContent="Close";
+    close.onclick=()=>{reviewId=null;reviewBox.hidden=true; pins.get(p.id)?.pin.focus();};
+    reviewBox.replaceChildren(title,close);
+    for (const username of p.reviews) {
+        const message=document.createElement("p");
+        message.textContent=username+" was no longer a confirmed guildmember at the last departure check.";
+        reviewBox.append(message);
+        if (!editor) continue;
+        for (const [action,label] of [["restore","Restore ownership"],["dismiss","Remove owner"]]) {
+            const button=document.createElement("button");
+            button.textContent=label;
+            button.onclick=async()=>{
+                if (busy) return;
+                if (action==="dismiss" && !await decide("Remove "+username+" from "+p.name+"?",label)) return;
+                busy=reviewBox.inert=true;
+                try {
+                    await request(endpoint,{action,id:p.id,revision:p.revision,username});
+                    reviewId=null;
+                    reviewBox.hidden=true;
+                    await refresh();
+                    sync();
+                    toast(action==="restore"?"Ownership restored":"Owner removed");
+                } catch {
+                    toast("Decision unconfirmed. Check the latest ownership before retrying.","error");
+                    await refresh().then(sync).catch(()=>{});
+                } finally {busy=reviewBox.inert=false;}
+            };
+            reviewBox.append(button);
+        }
+    }
+    reviewBox.hidden=false;
+    close.focus({preventScroll:true});
+    redraw();
+}

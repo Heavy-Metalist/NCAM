@@ -8,6 +8,7 @@ export const kinds = Object.freeze({
 });
 
 export function classification(property) {
+    if (property.reviews?.length) return ["Ownership review","#E87924"];
     return property.kind === "private" && !property.occupied
         ? ["Vacant private land","#E87924"] : kinds[property.kind];
 }

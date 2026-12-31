@@ -30,7 +30,7 @@ OPTIONAL = set(HERALD.values()) | {GATE}
 SOURCE89 = "08069cac4c4e2683ecbde20ddbcdaac296e02fd1"
 WORKER89 = "7e406ab8-d605-46cf-9a50-b5c162356797"
 WINDOWS = {"test": 600, "terrain": 1800, "capture": 600}
-ACTIONS = ("owner", "realign89", "capture", "recover70", "recover", "install", "test", "terrain", "close", "configure", "launch")
+ACTIONS = ("update", "owner", "realign89", "capture", "recover70", "recover", "install", "test", "terrain", "close", "configure", "launch")
 TERRAIN = "NCPE_TERRAIN_ENABLED"
 LABEL = "NCAM policy v1 "
 
@@ -86,7 +86,12 @@ def changes(current, names, action, enable=(), disable=(), replace=(), remove=()
     require(not (enable & disable or put & drop) and (enable | disable) <= r.FLAGS)
     require((put | drop) <= set(HERALD.values()) and drop <= set(names))
     target = dict(current, flags=current["flags"].copy(), pending=[])
-    if action == "recover":
+    if action=="update":
+        require(current["mode"]=="public" and current["bucket"]=="ncam-terrain" and
+                current["r2_jurisdiction"]=="eu" and GATE not in names and
+                set(SECRETS17)<=set(names)<=set(SECRETS17+list(HERALD.values())),
+                "update requires existing public access without a gate")
+    elif action == "recover":
         require(current["mode"]=="closed" and current["version"]==ACTIVE and
                 current["deployment"]==DEPLOYMENT and current["revision"]==13 and
                 current["bucket"]=="ncam-terrain" and current["r2_jurisdiction"]=="eu" and
@@ -146,7 +151,7 @@ def changes(current, names, action, enable=(), disable=(), replace=(), remove=()
     available = (set(names) | put) - drop
     for flag, key in HERALD.items():
         require(target["flags"][flag] == "false" or key in available)
-    require(not current["pending"] or action == "install")
+    require(not current["pending"] or action in ("install","update"))
     r.validate(target)
     return dict(action=action, current=current, target=target, secrets_before=sorted(names),
                 replace=sorted(put), remove=sorted(drop), seconds=WINDOWS.get(action, 0))
@@ -191,7 +196,8 @@ class Operator(r.Cloud):
             require(self.query("SELECT 1 FROM owner_window WHERE version=?", row["release"]))
         applied = self.query("SELECT name FROM d1_migrations ORDER BY id")
         pending = [{"name":f.name,"sha256":r.digest(f.read_bytes())} for f in self.files[len(applied):]]
-        require(not pending or [f["name"] for f in pending] == ["0011_owner_window.sql"])
+        require(not pending or [f["name"] for f in pending] ==
+                (["0012_ownership_review.sql"] if action=="update" else ["0011_owner_window.sql"]))
         self.p.update(environment="production", operation="deploy", revision=row["revision"],
                       version=active, deployment=deployment["id"],
                       mode=b["NCAM_ACCESS_MODE"]["text"], flags={k:b[k]["text"] for k in r.FLAGS},
@@ -222,6 +228,10 @@ class Operator(r.Cloud):
         elif action == "recover":
             self.recovery = self.change["incident"] = self.check_recovery()
             self.health(ACTIVE)
+        elif action=="update":
+            require(row["phase"]=="normal" and not self.query("SELECT 1 FROM owner_window"))
+            self.rollout_guard()
+            self.health(active)
         elif action == "owner":
             # New source SHA is intentionally different from the serving build.
             # Only upload from this clean, CI-approved archive; never inherit a
@@ -264,6 +274,9 @@ class Operator(r.Cloud):
         return latest["id"]
 
     def rollout_guard(self):
+        if self.change["action"]=="update":
+            require(self.version("latest")["id"]==self.p["version"] and
+                    not self.query("SELECT 1 FROM owner_window"),"update source or owner window changed")
         if "shadow" in self.change:
             require(self.shadow89()==self.change["shadow"],"secret-update version changed")
         if self.change["action"] in ("capture","owner"):
@@ -352,7 +365,7 @@ class Operator(r.Cloud):
         require(len(ids)==1, "cannot identify fresh reviewed upload")
         version = identifier(ids[0],"reviewed upload")
         require(version not in (self.p["version"], previous), "reviewed upload must be fresh")
-        self.checkpoint(**{("private_upload" if self.desired["mode"]=="private" else "closed_upload"):version})
+        self.checkpoint(**{(self.desired["mode"]+"_upload"):version})
         data = self.created_version(version)
         inventory = secret_names(self.binding_sets(data)[0])
         # A fresh upload may already omit the gate inherited by older releases.
@@ -477,7 +490,7 @@ class Operator(r.Cloud):
             return str(uuid.UUID(version))
         names = sorted((set(self.expected) | set(self.change["replace"])) - set(self.change["remove"]))
         self.rollout_guard()
-        if self.change["action"]=="owner":
+        if self.change["action"] in ("owner","update"):
             self.route_fence()
             require(self.version("latest")["id"]==self.p["version"],
                     "latest changed before private upload")
@@ -500,7 +513,7 @@ class Operator(r.Cloud):
             version = self.stage_patch(self.p["version"],names)
         require(self.target(self.p["version"]) == self.p["deployment"], "active deployment changed during staging")
         require(self.version("latest")["id"] == version, "candidate no longer latest")
-        if "shadow" not in self.change:
+        if "shadow" not in self.change and self.change["action"]!="update":
             self.rollout_guard()
         self.route_fence()
         self.publish(version)
@@ -528,7 +541,7 @@ class Operator(r.Cloud):
         latest = self.version("latest")
         require(latest["id"] == version and latest.get("annotations",{}).get("workers/message") == LABEL + self.sha,
                 "post-deployment latest version or annotation mismatch")
-        if "shadow" not in self.change:
+        if "shadow" not in self.change and self.change["action"]!="update":
             self.rollout_guard()
         if self.change["seconds"]:
             row, = self.query("""INSERT INTO owner_window(singleton,version,seconds)
@@ -997,6 +1010,9 @@ def approve(plan):
         print("Existing terrain and ingestion stay enabled; Herald reconciliation remains disabled.")
     if action in WINDOWS:
         print("Includes immediate closure, gate removal and restoration of prior flags on exit or timeout.")
+    if action=="update":
+        require(input("Approve public policy preservation and listed migrations. Type UPDATE followed by SHA: ") ==
+                "UPDATE "+plan["sha"], "public update approval mismatch")
     if action == "launch":
         print("Separate launch authorization required. Confirm controller, rights, transfers, retention, "
               "privacy notice, live Owner and terrain controls, RBAC, backup and rollback review. Real imagery may follow launch.")
@@ -1143,7 +1159,7 @@ def main():
             api.sha = sha
             change = api.discover(args.action, enable=args.enable, disable=args.disable,
                                   replace=args.replace, remove=args.remove)
-            if args.action in ("owner","install","recover","recover70","realign89"):
+            if args.action in ("update","owner","install","recover","recover70","realign89"):
                 api.wrangler("--version")
         plan = dict(sha=sha, ci=run_id, change=change)
         if not args.execute:
