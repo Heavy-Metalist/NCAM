@@ -181,7 +181,7 @@ const server = createServer(async (req,res) => {
             (post && (req.headers.origin !== site.origin || req.headers["x-ncam-request"] !== "1")))
             return reject(403);
         const headers = new Headers();
-        for (const name of ["content-type","x-ncam-request","x-ncam-csrf"])
+        for (const name of ["x-ncam-population","x-ncam-background","content-type","x-ncam-request","x-ncam-csrf"])
             if (req.headers[name]) headers.set(name,req.headers[name]);
         if (post) headers.set("Origin",origin);
         const token = readCookie({headers:new Headers({cookie:req.headers.cookie || ""})},localCookie);

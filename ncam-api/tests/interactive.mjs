@@ -88,6 +88,12 @@ try {
         await wait("!document.querySelector('dialog').open && document.querySelector('#result').textContent.startsWith('Residence #1') && document.querySelector('#assigned').textContent==='Test_Oak, Test_River'");
         console.log("PASS preview four-chunk residence, native classification switch and Save");
     }
+    async function inspectReview(viewer) {
+        await click("#review-pins button");
+        await wait("document.querySelector('#review-box').innerText.includes('Test_River')");
+        assert.equal(await evaluate("document.querySelectorAll('#review-box button').length"),viewer?1:3);
+        await click("#review-box button");
+    }
     await command("Page.enable");
     await command("Emulation.setDeviceMetricsOverride",{width:1280,height:840,deviceScaleFactor:1,mobile:false});
     await command("Page.navigate",{url});
@@ -109,7 +115,6 @@ try {
             await click(".ncam-decision button:last-child");
             await wait("document.querySelector('#maintenance-warning')?.offsetWidth>0");
             await click("#maintenance button");
-            await click(".ncam-decision button:last-child");
             await wait("document.querySelector('#maintenance-warning')?.hidden");
         }
         await click(name === "Owner" ? "#rail a[href*=market]" : "#modules [data-module=ncme]");
@@ -325,7 +330,8 @@ try {
                 assert.ok(await evaluate("!document.querySelector('#result').textContent.includes('Residence #1')"));
                 console.log("PASS both NCPE camera presets survive refresh");
             }
-            await click("canvas");
+            if (name==="Owner") await click("canvas");
+            else await inspectReview(false);
             await wait("document.querySelector('#result').textContent.includes('Residence #1')");
             console.log("PASS preview NCPA saved property",name);
             if (name==="Owner") {
@@ -383,7 +389,7 @@ try {
     await click("#modules [data-module=ncpa]");
     await wait("document.querySelector('#role')?.textContent==='Viewer'");
     await wait("document.querySelector('#help').textContent.includes('Tools')");
-    await click("canvas");
+    await inspectReview(true);
     await wait("document.querySelector('#result').textContent.includes('Residence #1')");
     await click("#tools");
     assert.ok(await evaluate("document.querySelector('#draft').hidden && document.querySelector('#terrain-manage').hidden && document.querySelector('#menu').innerText.includes('Property details') && !document.querySelector('#menu').innerText.includes('Manage residents')"));

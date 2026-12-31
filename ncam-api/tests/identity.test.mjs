@@ -1390,7 +1390,7 @@ test("Rejected rosters do not advance baseline or observations",async()=>{
     assert.equal(s.pending,0);
 });
 
-test("Baseline, reappearance, duplicate collection, shared occupancy, hold and manual reclamation",async()=>{
+test("Baseline, reappearance, duplicate collection, shared occupancy and competing review decisions",async()=>{
     const {admin,id,single,read,accept}=await heraldFixture();
     const absent=[...guild,"Oak"];
     await accept(0,absent);

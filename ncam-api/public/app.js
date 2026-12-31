@@ -140,7 +140,7 @@ async function directory(modules,background=false) {
     if (sequence !== id || (background && users.contains(document.activeElement))) return;
     if (!data.users.length && page > 1) {
         page = Math.max(1,Math.ceil(data.matched/20));
-        return directory(modules);
+        return directory(modules,background);
     }
     for (const key of ["registered","approved","pending"]) $("#"+key).textContent = data[key];
     $("#page").textContent = data.matched
@@ -297,6 +297,10 @@ function setupHerald() {
             approve.disabled=!s.review?.approvable;
         } catch (error) {
             if (background) return;
+            if (action==="sync" && error===409) {
+                toast("No new eligible capture or status changed. Refresh and check the latest collection.","warning");
+                return;
+            }
             $("#sync-now").disabled=true;
             output.textContent="Status unavailable or changed. Refresh before deciding.";
             toggle.disabled=approve.hidden=reject.hidden=true;
@@ -347,10 +351,13 @@ function setupCollectors() {
         if (busy) return;
         busy=true;
         if (!background) close();
-        register.disabled=refresh.disabled=true;
-        list.inert=true;
+        if (!background) {
+            register.disabled=refresh.disabled=true;
+            list.inert=true;
+        }
         try {
             const result=await request("/api/admin/herald/collectors",body,background);
+            if (background && list.contains(document.activeElement)) return;
             state.textContent="Ingestion: "+(result.ingestion_enabled?"Enabled":"Disabled")+
                 " · Scheduler read: "+(result.read_enabled?"Enabled":"Disabled")+
                 " · Scheduled processing: "+(result.scheduler_enabled?"Enabled":"Disabled")+
@@ -392,6 +399,7 @@ function setupCollectors() {
                 secret.select();
             }
         } catch (error) {
+            if (background) return;
             state.textContent="Collector status unavailable. Refresh before deciding.";
             list.replaceChildren();
             throw error;

@@ -251,7 +251,7 @@ test("Athens slots respect winter/summer and pre-10 previous date",()=>{
     ]) assert.equal(dueSlot(Date.parse(utc)/1000),slot);
 });
 
-test("staged scheduler preserves baseline, two observations, anomaly and manual reclamation",async()=>{
+test("staged scheduler preserves baseline, two observations, anomaly and protected review",async()=>{
     const a=await register("A"),b=await register("B");
     const parcels="/api/ncpa/properties";
     const create=async(x,residents)=>{

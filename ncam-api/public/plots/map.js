@@ -905,6 +905,7 @@ function positionReviews(left,top,step) {
 }
 function openReview(p) {
     if (busy) return;
+    if (!drafting) inspect(p.chunks[0].join());
     reviewId=p.id;
     reviewBox.dataset.revision=p.revision;
     const close=document.createElement("button"), title=document.createElement("strong");
