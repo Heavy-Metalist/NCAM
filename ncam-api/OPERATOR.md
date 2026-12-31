@@ -41,6 +41,87 @@ pinning main. No access window starts. Subsequent policy operations inherit the
 checked version without rebuilding. Repeat install for a new approved main.
 Never bypass a failed verification by changing the maintenance row to normal.
 
+## Revision 89 rollout
+
+Use the preparation steps above on the **reviewed merged main** including this
+operator, with the same SHA throughout. Do **not** run install or replay earlier
+recoveries. Finish any required privacy notice changes before freezing main.
+Each command includes read-only discovery and requires explicit approval before
+any write. Omit `--execute` for inspection only. Keep journals private.
+
+1. **Restore consistency while closed.** Confirm maintenance normal at 89,
+   no job or Owner window, D1 and 100% traffic on
+   `7e406ab8-d605-46cf-9a50-b5c162356797`, annotated for
+   `08069cac4c4e2683ecbde20ddbcdaac296e02fd1`. Independently verify the
+   dashboard audit trail shows only the two expected Herald secret writes
+   and routing restoration. Check the displayed deployment and latest UUID.
+   Redacted binding names cannot establish secret values or code provenance.
+   Stop on drift or if the two matching private values are unavailable.
+   Keep the private sender off (`HERALD_SYNC_ENABLED` absent/false), leave
+   the existing Discord source unchanged and confirm Owner sync is off.
+
+   ```powershell
+   .\ncam-api\policy.ps1 realign89 --execute
+   ```
+
+   Enter the same two independent 64-character lowercase hex values used by
+   the private sender in the masked prompts only. No dashboard edits.
+   Under the normal maintenance fence the operator uploads reviewed closed
+   code without traffic, reapplies both values to that upload and routes only
+   the verified fresh final candidate. Confirm latest, serving and D1 agree,
+   normal closed, no window, EU terrain and ingestion on, read and scheduler
+   off. No migration. On any failure stop, preserve the journal, inspect
+   routing and D1 independently. Never replay a write or force normal.
+
+2. **Accept genuine ingestion.** Confirm collection authorization and
+   [collector review](HERALD.md). Have the approved 1.2.0 client ready
+   on Settlers. Use a fresh independent Owner gate at the masked prompt.
+
+   ```powershell
+   .\ncam-api\policy.ps1 capture --execute
+   ```
+
+   During the supervised ten minutes use the Owner gate and Discord to
+   access Administration → New Constance Herald → Collectors. If necessary
+   issue one collector credential and configure it privately in the client.
+   Leave synchronization off. Manually run `/g info`, inspect a complete
+   NewConstance response and check upload success, collector, freshness,
+   time and member count. Compare the next plan's capture ID, timestamp
+   and both counts with the genuine observation. Never accept a fixture,
+   partial response or unexplained mismatch. Sign out and wait for verified
+   automatic closure (Ctrl+C requests early closure). The previous flags
+   survive, the gate is removed. Use the existing emergency close procedure
+   if interrupted. No repeat login rehearsal or terrain test is required.
+
+3. **Launch only with separate public and reconciliation approvals.** Meet
+   the public checklist below, including tested rollback. Confirm the
+   currently visible layers are approved for authorized members. Prior
+   real Owner acceptance and synthetic terrain control acceptance stand.
+   Real imagery is deferred, not accepted. The eligible latest receipt
+   must remain fresh through verification (24 hours, allow maintenance time).
+   If stale, collect a new genuine observation before proceeding.
+
+   ```powershell
+   .\ncam-api\policy.ps1 launch --enable HERALD_READ_ENABLED --enable HERALD_SCHEDULER_ENABLED --execute
+   ```
+
+   This explicitly authorizes both service gates in one public deployment.
+   It does not enable the Owner database toggle or the private sender.
+   Verify public registration, pending denial, grants and latest eligible
+   collector status. Close on failure. Only after acceptance, enable Owner
+   synchronization then set the private Actions variable
+   `HERALD_SYNC_ENABLED=true`. Inspect the next normal 10:00 or 22:00
+   Europe/Athens outcome and Owner status. Manual sync dispatch is offline
+   only. Never force a slot or approve quarantine to obtain a pass. Leave
+   `HERALD_DISCORD_SOURCE` unchanged. To pause, disable the sender, cancel
+   in-flight jobs and disable Owner synchronization. For emergency access
+   revocation use `close --execute` immediately.
+
+   After launch the Owner can privately upload, inspect and explicitly
+   activate real imagery through NCPE. Check alignment and reload as below,
+   restore the previous layer version on mismatch. No permission expansion,
+   parcel write, policy transition or new acceptance window is needed.
+
 ## Revision 70 failed terrain closure only
 
 Use `recover70` only for the failed automatic terrain closure below. Do not
@@ -217,7 +298,7 @@ the final closed state. Never restart a deployment solely to obtain diagnostics.
 For review retain the fixed route, attempt, expected and actual status or
 failure category. Do not share response bodies, headers or private journals.
 
-## Separate real terrain acceptance
+## Optional pre-launch real terrain acceptance
 
 ```powershell
 .\ncam-api\policy.ps1 terrain --execute
@@ -295,7 +376,8 @@ terminal exit means closure. Keep independent emergency ingress isolation access
 ```
 
 - Before `launch --execute`, require independent launch approval, closed source,
-  successful real owner and terrain acceptance, tested rollback, authorization,
+  real Owner and terrain control acceptance (synthetic imagery suffices),
+  tested rollback, authorization,
   audit and recovery review, confirmed controller, lawful basis, rights and
   complaint contact, transfers, retention, privacy notice and deletion handling.
   See [public checklist](PRIVACY.md#before-public-registration). Leave unaccepted
