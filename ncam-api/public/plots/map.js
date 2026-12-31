@@ -124,7 +124,6 @@ function draw() {
             ctx.globalAlpha = $("#opacity").valueAsNumber/100;
             for (const [x,z] of property.chunks) if(x>=x0&&x<x1&&z>=z0&&z<z1)ctx.fillRect(x,z,1,1);
             ctx.globalAlpha = 1;
-            border(property.edges,color,step);
         }
     }
     if ($("#grid").checked && step>=3) {
@@ -134,6 +133,10 @@ function draw() {
         ctx.lineWidth = 1/step;
         ctx.strokeStyle = "#d3e6ee3f";
         ctx.stroke();
+    }
+    // Stroke each parcel after all fills and the grid, in CSS pixels.
+    if ($("#properties").checked) {
+        for (const property of records) border(property.edges,"#0b1422",step,1.25);
     }
     if (inspected && $("#properties").checked) {
         ctx.setLineDash([3/step,7/step]);
@@ -172,10 +175,10 @@ function pointer(x,y) {
     redraw();
 }
 
-function border(edges,color,step) {
+function border(edges,color,step,width=2) {
     ctx.beginPath();
     for (const [x,z,u,v] of edges) { ctx.moveTo(x,z); ctx.lineTo(u,v); }
-    ctx.lineWidth = 2/step;
+    ctx.lineWidth = width/step;
     ctx.strokeStyle = color;
     ctx.stroke();
 }
@@ -221,7 +224,7 @@ function listResidents() {
 async function changeResident(action,name) {
     if (busy || !editor || inspected?.kind!=="private") return;
     if (action==="assign" && !eligible(name)) {
-        $("#notice").textContent="Choose an unassigned guildmember from the accepted roster.";
+        $("#notice").textContent="Choose a guildmember from the accepted roster.";
         return;
     }
     if (!validResident(name)) {
@@ -244,6 +247,7 @@ async function changeResident(action,name) {
         if (!inspected) return directory.close();
         toast("Residents updated");
         username.value = "";
+        showChoices(username);
         listResidents();
         $("#notice").textContent = "";
     } catch (error) {
@@ -518,7 +522,7 @@ for (const [kind,[title]] of Object.entries(kinds)) {
     $("#kind").add(new Option(title,kind));
 }
 function eligible(name) {
-    return Array.from($("#eligible").options).some(o=>o.value.toLowerCase()===name.toLowerCase());
+    return roster.some(n=>n.toLowerCase()===name.toLowerCase());
 }
 const initialResidents = $("#initial-residents");
 function addResidentField(first=false) {
@@ -603,7 +607,7 @@ function form(property=null,action="create",focus="name") {
                 const names=Array.from(initialResidents.querySelectorAll("input"),field=>field.value);
                 if (!names.length || !names.every(n=>validResident(n)&&eligible(n)) ||
                         new Set(names.map(n=>n.toLowerCase())).size!==names.length) {
-                    $("#failure").textContent="Select distinct unassigned guildmembers from the accepted roster.";
+                    $("#failure").textContent="Select distinct guildmembers from the accepted roster.";
                     return;
                 }
                 body.residents=names;
@@ -858,11 +862,39 @@ initialize().catch(()=>{ $("#error").textContent="Unable to load properties. Rel
 window.onpageshow = event => { if (event.persisted) location.reload(); };
 
 const pins=new Map(), reviewBox=$("#review-box");
-function updatePicker(population,recordsForPicker) {
-    const assigned=new Set(recordsForPicker.flatMap(p=>p.residents.map(n=>n.toLowerCase())));
-    const free=population.names.filter(n=>!assigned.has(n.toLowerCase()));
-    $("#eligible").replaceChildren(...free.map(name=>new Option(name,name)));
-    return free;
+let roster=[], claims=new Map(), residentsById=new Map();
+function showChoices(field) {
+    const query=field?.value.toLowerCase() || "";
+    const excluded=field===username ? (residentsById.get(inspected?.id) ?? new Set()) : new Set(
+        Array.from(initialResidents.querySelectorAll("input")).filter(f=>f!==field).map(f=>f.value.toLowerCase()));
+    const options=[];
+    for (const name of roster) {
+        const key=name.toLowerCase(), count=claims.get(key) || 0;
+        if (excluded.has(key) || (query ? !key.includes(query) : count>0)) continue;
+        const option=new Option(name,name);
+        if (query) option.label=name+" · "+count+(count===1?" claim":" claims");
+        options.push(option);
+    }
+    $("#eligible").replaceChildren(...options);
+}
+for (const event of ["focusin","input"]) document.addEventListener(event,e=>{
+    if (editor && e.target.matches('input[list="eligible"]')) showChoices(e.target);
+});
+
+function updatePicker(population,list) {
+    roster=population.names;
+    claims=new Map();
+    residentsById=new Map();
+    for (const property of list) {
+        if (property.kind!=="private") continue;
+        const keys=new Set(property.residents.map(name=>name.toLowerCase()));
+        residentsById.set(property.id,keys);
+        for (const key of keys) {
+            claims.set(key,(claims.get(key) || 0)+1);
+        }
+    }
+    showChoices(document.activeElement.matches('input[list="eligible"]') ? document.activeElement : null);
+    return roster.filter(n=>!claims.has(n.toLowerCase()));
 }
 
 function renderPopulation(population,reviewCount) {

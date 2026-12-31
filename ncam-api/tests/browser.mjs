@@ -520,6 +520,9 @@ try {
         assert.ok((await result()).startsWith(longName+"\nPrivate"));
         assert.ok(await evaluate("!Array.from(document.querySelector('#eligible').options).some(o=>o.value==='River_01')"));
         await tap("#manage");
+        await evaluate("document.querySelector('#resident').value='i'; document.querySelector('#resident').dispatchEvent(new Event('input',{bubbles:true}))");
+        assert.ok(await evaluate(`!document.querySelector('#eligible option[value="River_01"]') &&
+            document.querySelector('#eligible option[value="Birch"]')?.label==='Birch · 0 claims'`));
         await evaluate("document.querySelector('#resident').value='Oak'");
         await tap("#assignment button");
         await waitFor("document.querySelector('#assigned').textContent.includes('Oak')");

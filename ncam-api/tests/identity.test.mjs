@@ -1328,12 +1328,8 @@ async function heraldFixture() {
         action:"create",kind:"private",occupied:true,residents,chunks:[[x,890]]
     })).json()).id;
     seedRoster(sql,full);
-    // Deliberately simulate a grandfathered multi-parcel assignment.
-    const guard=sql.prepare("SELECT sql FROM sqlite_master WHERE name='resident_available'").get().sql;
-    sql.exec("DROP TRIGGER resident_available");
     const id=await add(-150,["River_01","Oak"]);
     const single=await add(-151,["River_01"]);
-    sql.exec(guard);
     sql.exec("UPDATE herald SET collected=NULL,roster='[]'");
     const read=async key=>(await (await call(parcels,admin)).json()).find(p=>p.id===key);
     const start=(now()+2)*1000;

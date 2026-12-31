@@ -187,3 +187,10 @@ test("home fit follows connected imports, not distant settlements or empty bound
         assert.deepEqual(fit(connectedExtent(terrain,[far]),w,h),base);
     }
 });
+
+test("adjacent same-kind parcels retain their shared perimeter but no internal seam",()=>{
+    const left=outline(new Set(["-2,0","-1,0"])),right=outline(new Set(["0,0"]));
+    assert.equal(left.length,6);
+    assert.ok(!left.some(([x,,u])=>x===-1 && u===-1));
+    for (const edges of [left,right]) assert.ok(edges.some(([x,z,u,v])=>x===0 && u===0 && z===0 && v===1));
+});

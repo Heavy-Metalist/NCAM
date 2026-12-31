@@ -197,7 +197,7 @@ class Operator(r.Cloud):
         applied = self.query("SELECT name FROM d1_migrations ORDER BY id")
         pending = [{"name":f.name,"sha256":r.digest(f.read_bytes())} for f in self.files[len(applied):]]
         require(not pending or [f["name"] for f in pending] ==
-                (["0012_ownership_review.sql"] if action=="update" else ["0011_owner_window.sql"]))
+                (["0013_multiple_claims.sql"] if action=="update" else ["0011_owner_window.sql"]))
         self.p.update(environment="production", operation="deploy", revision=row["revision"],
                       version=active, deployment=deployment["id"],
                       mode=b["NCAM_ACCESS_MODE"]["text"], flags={k:b[k]["text"] for k in r.FLAGS},

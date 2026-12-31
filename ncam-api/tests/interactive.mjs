@@ -312,6 +312,14 @@ try {
                 await rendered("#another",true);
                 await click("#confirm");
                 await wait("document.activeElement.id==='first-resident'");
+                assert.ok(await evaluate(`!document.querySelector('#eligible option[value="Test_River"]') &&
+                    !document.querySelector('#unassigned').textContent.includes('Test_River')`));
+                await command("Input.insertText",{text:"v"});
+                await wait(`document.querySelector('#eligible option[value="Test_River"]')?.label==='Test_River · 1 claim'`);
+                await command("Input.insertText",{text:"Er_"});
+                await wait("document.querySelector('#eligible').options.length===0");
+                await evaluate("document.querySelector('#first-resident').value='sT_Ri'; document.querySelector('#first-resident').dispatchEvent(new Event('input',{bubbles:true}))");
+                assert.ok(await evaluate("document.querySelector('#eligible').options[0]?.value==='Test_River'"));
                 // A silent restoration must not validate the previous mode on Save.
                 await evaluate("document.querySelector('#kind').value='public'");
                 await click("#confirm");

@@ -259,10 +259,7 @@ test("staged scheduler preserves baseline, two observations, anomaly and protect
         assert.equal(r.status,200); return (await r.json()).id;
     };
     seedRoster(sql,full);
-    const guard=sql.prepare("SELECT sql FROM sqlite_master WHERE name='resident_available'").get().sql;
-    sql.exec("DROP TRIGGER resident_available");
     const shared=await create(-150,["Test_River","Test_Oak"]),single=await create(-151,["Test_River"]);
-    sql.exec(guard);
     await enableSync();
     await advance(2000);
     assert.equal((await (await processCapture(await stage(a))).json()).status,"accepted");
@@ -423,7 +420,7 @@ test("owner manual reconciliation uses one eligible observation, leaving Athens 
     assert.deepEqual(roster.population.names,full.slice().sort((x,y)=>x.toLowerCase().localeCompare(y.toLowerCase())));
 });
 
-test("global assignment race, exact ordered username, roster case and release",async()=>{
+test("concurrent claims on different properties, canonical names and per-property uniqueness",async()=>{
     const a=await register("Roster");
     await enableSync();
     await processCapture(await stage(a));
@@ -431,10 +428,14 @@ test("global assignment race, exact ordered username, roster case and release",a
     const create=(x,name)=>browser(path,admin,{action:"create",kind:"private",occupied:true,residents:[name],chunks:[[x,890]]});
     for (const n of ["TestRiver","River_Test","test_river2"]) assert.equal((await create(-150,n)).status,409);
     const responses=await Promise.all([create(-150,"tEST_RiVER"),create(-151,"Test_River")]);
-    assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
-    const [parcel]=await (await browser(path)).json();
-    assert.deepEqual(parcel.residents,["Test_River"]);
-    assert.equal((await browser(path,admin,{action:"remove",id:parcel.id,revision:parcel.revision,username:"test_river"})).status,200);
+    assert.deepEqual(responses.map(r=>r.status),[200,200]);
+    const [parcel,other]=await (await browser(path)).json();
+    for (const p of [parcel,other]) assert.deepEqual(p.residents,["Test_River"]);
+    const resident={id:parcel.id,revision:parcel.revision,username:"test_river"};
+    assert.equal((await browser(path,admin,{action:"assign",...resident})).status,409);
+    assert.equal((await browser(path,admin,{action:"remove",...resident})).status,200);
+    assert.equal(count("ncpa_residents"),1);
+    assert.equal(count("ncpa_history"),3);
     assert.equal((await create(-152,"test_River")).status,200);
 });
 
