@@ -199,10 +199,10 @@ export async function collectorAdmin(env,session,body) {
         }
     }
     const {results}=await db.prepare("SELECT id,name,status,revision,created,changed,last_success,last_collected FROM herald_collectors ORDER BY name COLLATE NOCASE").all();
-    const latest=await db.prepare(`SELECT h.capture_id,h.collected,h.received,h.member_count,h.version,c.id,c.name,c.status,c.revision,h.credential_revision
+    const latest=await db.prepare(`SELECT h.capture_id,h.collected,h.received,h.member_count,h.online_count,h.version,c.id,c.name,c.status,c.revision,h.credential_revision
         FROM herald_captures h JOIN herald_collectors c ON c.id=h.collector_id ORDER BY h.collected DESC LIMIT 1`).first();
     const view=latest ? {capture_id:latest.capture_id,collector_id:latest.id,collector_name:latest.name,collected:latest.collected,
-        received:latest.received,count:latest.member_count,eligible:latest.status==="active" &&
+        received:latest.received,count:latest.member_count,online_count:latest.online_count,eligible:latest.status==="active" &&
             latest.revision===latest.credential_revision && latest.version===version(env) && fresh(latest.collected,time)} : null;
     return Response.json({collectors:results.map(safeCollector),latest:view,
         ingestion_enabled:ingress(env),read_enabled:readEnabled(env),scheduler_enabled:syncEnabled(env),

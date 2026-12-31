@@ -13,8 +13,8 @@ are future, separately authorized operations. No production job runs on push.
    version, and invokes Node directly for authenticated operations. If an
    installed Wrangler reports another version, stop and correct PATH.
    Use a private, encrypted workstation with shell
-   recording and debugging off. Run **NCME pull request validation** manually on
-   merged main. Both jobs must pass for that SHA. Freeze changes to main, Worker
+   recording and debugging off. **NCME pull request validation** runs automatically on each push to
+   main. Both jobs must pass for the merged SHA; manually dispatch only if needed. Freeze changes to main, Worker
    versions, routes, bindings and D1 throughout testing. Keep previews off.
 2. Check EU jurisdiction, private bucket, Worker logging, HMAC recovery and
    [owner privacy decisions](PRIVACY.md#before-supervised-owner-testing).
@@ -35,11 +35,60 @@ are future, separately authorized operations. No production job runs on push.
 ```
 
 On Linux substitute `python3.12 -B ncam-api/policy.py` for the launcher throughout.
-Install only while closed. From the 0001–0010 baseline this adds **0011 only**,
+Install while closed, or update an already-private Owner instance without changing access mode. From the 0001–0010 baseline this adds **0011 only**,
 then publishes the reviewed code with unchanged settings and a version message
 pinning main. No access window starts. Subsequent policy operations inherit the
 checked version without rebuilding. Repeat install for a new approved main.
 Never bypass a failed verification by changing the maintenance row to normal.
+
+## Persistent private Owner access — current rollout
+
+Use this route after the completed closed recovery and Owner/terrain pilot.
+It replaces the repeated temporary capture window for the normal rollout.
+Keep the existing Herald service secrets and approved 1.2.0 collector
+settings; do not rotate secrets or edit Cloudflare bindings manually.
+
+Once the automatic main validation is green, from the clean merged main run once:
+
+```powershell
+.\ncam-api\policy.ps1 owner --execute
+```
+
+This command includes read-only discovery, a single plan authorization, an
+exclusive D1 fence and a reviewed code upload with ownership-only access.
+It requires normal closed maintenance, aligned serving/latest versions,
+no Owner window or auth records, and the staged terrain/ingestion settings
+with both existing Herald bindings. Because access is already closed, it
+does not wait five minutes. It changes no secrets or schema and opens no
+temporary window. Existing production data and EU terrain references are
+preserved. The deployment is never automatically closed at sign-out or
+after ten minutes. The private site fails closed if the D1 version/fence
+does not match. Production authorization remains mandatory.
+
+After the command confirms `private`, visit NCAM and click **Connect with
+Discord** using the configured Owner account. No separate testing password,
+PowerShell window or deployment token is needed for routine login. Other
+Discord accounts cannot establish a session or register. In Administration →
+New Constance Herald → Collectors, register the work or home client once
+if not already enrolled, then enter its issued credential privately in the
+approved Minecraft collector. Run `/g info`, refresh collector status and
+compare the displayed capture ID, member/online counts and timestamp with
+the genuine output. Ingestion and terrain are enabled; read and scheduled
+processing are disabled. The synchronization control remains unavailable
+until the scheduler is approved. Do not enable the private sender yet.
+
+Public registration remains a separate decision. Once a genuine eligible
+capture exists and the public launch/privacy prerequisites are approved, use
+the launch command in step 3 below directly from private mode. There is no
+need to run `capture`, `close`, `install` or rehearse terrain again first.
+Use `close --execute` only if you intentionally want to revoke all access.
+Use `install --execute` for later approved code updates while private.
+Real terrain can still be uploaded via the existing map interface when
+available; no placeholder or repeat terrain acceptance is required.
+
+The following revision-89 runbook is retained for historical recovery;
+do not replay its recovery or temporary capture steps from a normal,
+aligned private release.
 
 ## Revision 89 rollout
 

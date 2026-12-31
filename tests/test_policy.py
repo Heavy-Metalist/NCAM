@@ -64,6 +64,9 @@ class Provider:
         mode = next(i["text"] for i in self.active["bindings"] if i["name"]=="NCAM_ACCESS_MODE")
         if mode=="owner_only" and not self.db.query("SELECT 1 FROM owner_access"):
             mode="closed"
+        if mode=="private" and not self.db.query("""SELECT 1 FROM maintenance_status
+                WHERE release=? AND phase IN ('normal','scheduled')""",self.active["id"]):
+            mode="closed"
         if self.fail == self.db.state()["phase"] and self.active["id"] != self.db.version:
             raise ConnectionError
         return (503 if mode=="closed" or "body" in kw else 401), {"X-NCAM-Access-Mode":mode}, b""
@@ -802,6 +805,48 @@ class PolicyTest(unittest.TestCase):
         query("INSERT INTO herald_collectors VALUES('c','fixture','hash','active','r',1,1,NULL,NULL)")
         query("""INSERT INTO herald_captures VALUES(?,'c','r','1.2.0',unixepoch()*1000,
               strftime('%Y-%m-%dT%H:%M:%SZ','now'),unixepoch(),'fixture',1,0,'[{}]')""",str(uuid.uuid4()))
+
+    def test_private_owner_single_release_then_launch_from_capture(self):
+        p=self.restored89()
+        # The previous realignment has already restored latest == serving and
+        # preserved both existing Herald bindings. New code has a different SHA.
+        p.active=p.latest=dict(p.latest,id=policy.WORKER89,
+            annotations={"workers/message":policy.LABEL+policy.SOURCE89})
+        api=p.operator("owner")
+        self.assertEqual(api.change["target"]["mode"],"private")
+        self.assertEqual(api.change["replace"],[])
+        self.assertEqual(api.change["remove"],[])
+        self.assertEqual(api.change["seconds"],0)
+        plan=dict(sha=p.sha,ci=456,change=api.change)
+        digest=release.digest(json.dumps(plan,sort_keys=True,indent=2).encode())
+        with patch("builtins.input",side_effect=[digest]):
+            self.assertEqual(policy.approve(plan),digest)
+        def wrangler(*args):
+            self.assertEqual(args[:3],("versions","upload","--keep-vars"))
+            self.assertIn("NCAM_ACCESS_MODE:private",args)
+            self.assertNotIn(TOKEN,str(args))
+            items=[dict(x) for x in p.active["bindings"]]
+            next(i for i in items if i["name"]=="NCAM_ACCESS_MODE")["text"]="private"
+            p.latest=dict(id=str(uuid.uuid4()),bindings=items,annotations={"workers/message":policy.LABEL+p.sha})
+            return "Worker Version ID: "+p.latest["id"]
+        api.wrangler=wrangler
+        with patch.object(policy,"supervise",side_effect=AssertionError("no temporary window")):
+            policy.operate(api,p.records.append)
+        self.assertEqual(p.db.state()["phase"],"normal")
+        self.assertEqual(p.db.state()["release"],p.active["id"])
+        self.assertEqual(api.p["mode"],"private")
+        self.assertFalse(p.db.query("SELECT 1 FROM owner_window"))
+        self.assertNotIn("five-minute warning",[x["stage"] for x in p.records])
+        self.assertNotIn(policy.GATE,policy.secret_names(p.active["bindings"]))
+        with self.assertRaisesRegex(ValueError,"eligible"):
+            p.operator("launch",enable=list(policy.HERALD))
+        self.capture_fixture()
+        launch=p.operator("launch",enable=list(policy.HERALD))
+        self.assertEqual(launch.change["current"]["mode"],"private")
+        self.assertEqual(launch.change["receipt"]["member_count"],1)
+        policy.execute(launch,p.records.append)
+        self.assertEqual(launch.p["mode"],"public")
+        self.assertEqual(p.db.query("SELECT enabled FROM herald"),[dict(enabled=0)])
 
     def test_closed_realign_capture_auto_close_and_explicit_launch(self):
         p=self.restored89()

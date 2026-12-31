@@ -20,7 +20,7 @@ directory.
 | OWNER_DISCORD_ID | Existing encrypted secret | Sole owner ID, derived into the same key space as a verified login |
 | IDENTITY_HMAC_SECRET | Existing encrypted secret | Dedicated 32-byte random key encoded as 64 lowercase hex characters |
 | PRIVACY_CONTACT_EMAIL | Encrypted Worker secret | Designated public contact, returned only on explicit request |
-| NCAM_ACCESS_MODE | Text variable | Exact value `closed` (default), `owner_only` or `public` |
+| NCAM_ACCESS_MODE | Text variable | Exact value `closed` (default), `owner_only`, `private` or `public` |
 | NCAM_VERSION | Built-in Worker Version Metadata | Wrangler binds a platform-generated version ID automatically |
 
 The Worker requires the exact origin above and the registered callback
@@ -39,6 +39,7 @@ version. Retired rows may remain until expiry cleanup or operator invalidation.
 | --- | --- | --- |
 | `closed` | Start denied, callbacks fail with a clean redirect, session checks return 503 | Denied, except authenticated logout |
 | `owner_only` | A one-use testing ticket is required before OAuth. Only the verified configured owner can establish a session | Owner administration and supported module capabilities. Registration disabled |
+| `private` | Discord only; only the configured Owner can establish a session. No testing secret or time window | Owner administration and supported module capabilities. Registration disabled |
 | `public` | Verified Discord users can sign in. The owner still bypasses ordinary registration | New registrations are pending. Manual approval and explicit grants still apply |
 
 The landing page, privacy notice, rate-limited contact and health check remain
@@ -59,6 +60,17 @@ The stable HMAC identity and grants survive. No migration is required.
 Use a fresh version with 100% traffic for each transition and for rollback.
 Reactivating an earlier enabled version could make its unexpired credentials
 valid again. Follow the [transition runbook](OPERATIONS.md#access-mode-transitions).
+
+## Persistent private Owner access
+
+Use the reviewed [Owner rollout](OPERATOR.md#persistent-private-owner-access--current-rollout).
+The private release requires a matching D1 maintenance pin and an open
+maintenance phase; a failed/locked or mismatched release closes access.
+The verified configured Owner identity is required at OAuth callback and
+again on every authenticated request. Standard session expiry, CSRF,
+version-scoped credentials and role checks remain. No testing secret is
+required; sign-out ends the session rather than the deployment. Public
+registration and Herald reconciliation remain separate approvals.
 
 ## Private owner test
 
