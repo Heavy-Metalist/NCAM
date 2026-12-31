@@ -806,7 +806,7 @@ class PolicyTest(unittest.TestCase):
     def test_closed_realign_capture_auto_close_and_explicit_launch(self):
         p=self.restored89()
         with self.assertRaisesRegex(ValueError,"latest"):
-            p.operator("launch")
+            p.operator("configure",enable=["HERALD_READ_ENABLED"],replace=["HERALD_READ_SECRET"])
         api=p.operator("realign89")
         api.values["HERALD_SECRET"]=TOKEN[::-1]
         shadow=p.latest["id"]
