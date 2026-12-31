@@ -620,7 +620,8 @@ class PolicyTest(unittest.TestCase):
 
     def test_exact_lease_terrain_and_closure(self):
         p=self.provider
-        for action,seconds in policy.WINDOWS.items():
+        for action in ("test","terrain"):
+            seconds=policy.WINDOWS[action]
             api=p.operator(action)
             self.assertEqual(p.db.state()["phase"],"normal")
             policy.execute(api, p.records.append)
@@ -782,7 +783,105 @@ class PolicyTest(unittest.TestCase):
             policy.execute(api,p.records.append)
         self.assertEqual(p.db.state()["phase"],"normal")
 
+    def restored89(self):
+        p=self.provider
+        p.db.query("UPDATE maintenance SET revision=89,release=?",policy.WORKER89)
+        p.active["id"]=policy.WORKER89
+        p.active["annotations"]["workers/message"]=policy.LABEL+policy.SOURCE89
+        for item in p.active["bindings"]:
+            if item["name"] in (policy.TERRAIN,"HERALD_INGEST_ENABLED"):
+                item["text"]="true"
+        p.active["bindings"].append(dict(name="HERALD_APPROVED_COLLECTOR_VERSION",type="plain_text",text="1.2.0"))
+        p.latest=dict(id=str(uuid.uuid4()),bindings=p.active["bindings"]+[
+            dict(name=k,type="secret_text") for k in policy.HERALD.values()])
+        p.settings_latest=True
+        return p
+
+    def capture_fixture(self):
+        query=self.provider.db.query
+        query("INSERT INTO herald_collectors VALUES('c','fixture','hash','active','r',1,1,NULL,NULL)")
+        query("""INSERT INTO herald_captures VALUES(?,'c','r','1.2.0',unixepoch()*1000,
+              strftime('%Y-%m-%dT%H:%M:%SZ','now'),unixepoch(),'fixture',1,0,'[{}]')""",str(uuid.uuid4()))
+
+    def test_closed_realign_capture_auto_close_and_explicit_launch(self):
+        p=self.restored89()
+        with self.assertRaisesRegex(ValueError,"latest"):
+            p.operator("launch")
+        api=p.operator("realign89")
+        api.values["HERALD_SECRET"]=TOKEN[::-1]
+        shadow=p.latest["id"]
+        upload=str(uuid.uuid4())
+        def wrangler(*args):
+            self.assertEqual(args[:3],("versions","upload","--keep-vars"))
+            self.assertIn("NCAM_ACCESS_MODE:closed",args)
+            self.assertNotIn(TOKEN,str(args))
+            p.latest=dict(p.active,id=upload,annotations={"workers/message":policy.LABEL+p.sha})
+            return "Worker Version ID: "+upload
+        api.wrangler=wrangler
+        policy.execute(api,p.records.append)
+        self.assertNotIn(p.active["id"],(policy.WORKER89,shadow,upload))
+        self.assertEqual(p.db.state()["release"],p.latest["id"])
+        self.assertEqual(p.active,p.latest)
+        self.assertEqual(api.p["mode"],"closed")
+        with self.assertRaises(ValueError):
+            p.operator("launch",enable=list(policy.HERALD))
+        window=p.operator("capture")
+        def observe(*args):
+            self.assertTrue(p.db.query("SELECT 1 FROM owner_access"))
+            self.assertTrue(policy.staging(window.p))
+            self.capture_fixture()
+        with patch.object(policy,"Operator",side_effect=lambda *a:p.operator("close")), \
+                patch.object(policy,"supervise",side_effect=observe):
+            policy.operate(window,p.records.append)
+        self.assertFalse(p.db.query("SELECT 1 FROM owner_window"))
+        self.assertNotIn(policy.GATE, policy.secret_names(p.active["bindings"]))
+        with self.assertRaises(ValueError):
+            p.operator("launch",enable=["HERALD_READ_ENABLED"])
+        launch=p.operator("launch",enable=list(policy.HERALD))
+        self.assertTrue(policy.staging(launch.p))
+        self.assertEqual(launch.change["receipt"]["member_count"],1)
+        plan=dict(sha=p.sha,ci=456,change=launch.change)
+        accept="ACCEPT "+launch.change["receipt"]["capture_id"]
+        for answers in (["ACCEPT fixture"],[accept,"NO"],[accept,"RECONCILE","NO"]):
+            with patch("builtins.input",side_effect=answers), self.assertRaises(ValueError):
+                policy.approve(plan)
+        policy.execute(launch,p.records.append)
+        self.assertEqual(launch.p["mode"],"public")
+        self.assertEqual(set(launch.p["flags"].values()),{"true"})
+        self.assertEqual(p.db.query("SELECT enabled FROM herald"),[dict(enabled=0)])
+        self.assertNotIn(TOKEN,json.dumps(p.records))
+
+    def test_shadow_and_maintenance_drift_stop_before_claim(self):
+        p=self.restored89()
+        api=p.operator("realign89")
+        p.latest["id"]=str(uuid.uuid4())
+        with self.assertRaisesRegex(ValueError,"version changed"):
+            policy.execute(api,p.records.append)
+        self.assertEqual(p.db.state()["revision"],89)
+        p.db.query("UPDATE maintenance SET revision=90")
+        with self.assertRaises(ValueError):
+            p.operator("realign89")
+        p.db.query("UPDATE maintenance SET revision=89")
+        p.latest["bindings"].pop()
+        with self.assertRaises(ValueError):
+            p.operator("realign89")
+
+    def test_capture_eligibility_rechecked_before_enabling(self):
+        p=self.provider
+        self.capture_fixture()
+        opts=dict(enable=["HERALD_SCHEDULER_ENABLED"],replace=["HERALD_SECRET"])
+        api=p.operator("configure",**opts)
+        p.db.query("UPDATE herald_collectors SET revision='rotated'")
+        with self.assertRaisesRegex(ValueError,"eligible"):
+            policy.execute(api,p.records.append)
+        p.db.query("UPDATE herald_collectors SET revision='r'")
+        p.db.query("UPDATE herald_captures SET collected=0")
+        with self.assertRaisesRegex(ValueError,"eligible"):
+            p.operator("configure",**opts)
+        self.assertEqual(p.db.state()["revision"],1)
+
     def test_secret_and_flag_allowlist(self):
+        self.capture_fixture()
         p=self.provider
         for options in (dict(enable=["NCAM_OPEN"]),dict(remove=["IDENTITY_HMAC_SECRET"]),
                         dict(replace=["OWNER_DISCORD_ID"]),dict(enable=["HERALD_READ_ENABLED"]),

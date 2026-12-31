@@ -27,8 +27,10 @@ FAILED_JOB = "e0506068-92b6-4f66-a030-91b1ffe7d998"
 GATE = "OWNER_TEST_SECRET"
 HERALD = {"HERALD_READ_ENABLED": "HERALD_READ_SECRET", "HERALD_SCHEDULER_ENABLED": "HERALD_SECRET"}
 OPTIONAL = set(HERALD.values()) | {GATE}
-WINDOWS = {"test": 600, "terrain": 1800}
-ACTIONS = ("recover70", "recover", "install", "test", "terrain", "close", "configure", "launch")
+SOURCE89 = "08069cac4c4e2683ecbde20ddbcdaac296e02fd1"
+WORKER89 = "7e406ab8-d605-46cf-9a50-b5c162356797"
+WINDOWS = {"test": 600, "terrain": 1800, "capture": 600}
+ACTIONS = ("realign89", "capture", "recover70", "recover", "install", "test", "terrain", "close", "configure", "launch")
 TERRAIN = "NCPE_TERRAIN_ENABLED"
 LABEL = "NCAM policy v1 "
 
@@ -69,11 +71,18 @@ def public_vars(plan):
     return values
 
 
+def staging(plan):
+    return (plan["collector"]=="1.2.0" and plan["bucket"]=="ncam-terrain" and
+            plan["r2_jurisdiction"]=="eu" and plan["flags"]=={
+                TERRAIN:"true","HERALD_INGEST_ENABLED":"true",**dict.fromkeys(HERALD,"false")})
+
+
 def changes(current, names, action, enable=(), disable=(), replace=(), remove=(), *, failed_close=False):
     r.validate(current)
     require(action in ACTIONS)
     enable, disable, put, drop = map(set, (enable, disable, replace, remove))
-    require(action == "configure" or not (enable or disable or put or drop))
+    paired = action=="launch" and enable==set(HERALD) and not (disable or put or drop)
+    require(action == "configure" or paired or not (enable or disable or put or drop))
     require(not (enable & disable or put & drop) and (enable | disable) <= r.FLAGS)
     require((put | drop) <= set(HERALD.values()) and drop <= set(names))
     target = dict(current, flags=current["flags"].copy(), pending=[])
@@ -92,7 +101,7 @@ def changes(current, names, action, enable=(), disable=(), replace=(), remove=()
         if GATE in names:
             drop.add(GATE)
         # A terrain rehearsal starts disabled and always returns to disabled.
-        if current["mode"] == "owner_only":
+        if current["mode"] == "owner_only" and not staging(current):
             target["flags"][TERRAIN] = "false"
     else:
         require(current["mode"] == "closed")
@@ -104,14 +113,25 @@ def changes(current, names, action, enable=(), disable=(), replace=(), remove=()
                     set(names) == {GATE, "DISCORD_CLIENT_SECRET", "OWNER_DISCORD_ID",
                                    "IDENTITY_HMAC_SECRET", "PRIVACY_CONTACT_EMAIL"} and
                     not current["collector"] and all(v == "false" for v in current["flags"].values()))
+        if action in ("realign89","capture") or paired:
+            require(staging(current) and GATE not in names, "expected closed terrain and ingestion only")
+            if action=="realign89":
+                require(current["version"]==WORKER89 and current["revision"]==89 and
+                        set(SECRETS17)<=set(names)<=set(SECRETS17+list(HERALD.values())),
+                        "expected restored revision 89")
+                put.update(HERALD.values())
+            else:
+                require(set(names)==set(SECRETS17+list(HERALD.values())), "expected both Herald bindings")
         if action in WINDOWS:
-            require(all(v == "false" for v in current["flags"].values()))
+            require(action=="capture" or all(v == "false" for v in current["flags"].values()))
             target["mode"] = "owner_only"
             put.add(GATE)
             if action == "terrain":
                 target["flags"][TERRAIN] = "true"
         elif action == "launch":
             target["mode"] = "public"
+            if paired:
+                target["flags"].update(dict.fromkeys(HERALD,"true"))
         elif action == "configure":
             for key in enable | disable:
                 target["flags"][key] = "true" if key in enable else "false"
@@ -184,7 +204,13 @@ class Operator(r.Cloud):
         self.next_id = None
         self.ledger(pending)
         require(self.target(self.p["version"]) == self.p["deployment"])
-        if action == "recover70":
+        if action in ("realign89","capture"):
+            require(row["phase"]=="normal","expected normal maintenance")
+            self.staging_idle()
+        if action=="realign89":
+            self.change["shadow"] = self.shadow89()
+            self.health(WORKER89)
+        elif action == "recover70":
             require(isinstance(self,TerrainClosure) and self.failed_close,"expected failed terrain closure")
             self.recovery = self.change["incident"] = self.check_recovery()
             self.health(WORKER70)
@@ -194,7 +220,44 @@ class Operator(r.Cloud):
         elif action != "install":
             self.source()
             self.health(self.p["version"])
+        if any(self.desired["flags"][k]=="true" and
+               (action=="launch" or self.p["flags"][k]=="false") for k in HERALD):
+            self.change["receipt"] = self.receipt()
         return self.change
+
+    def staging_idle(self):
+        require(not self.query("SELECT 1 FROM owner_window") and
+                self.query("SELECT 1 FROM herald WHERE id=1 AND enabled=0"),
+                "expected no owner window and reconciliation disabled")
+
+    def receipt(self):
+        # Match collectors.mjs latestEligible, never retrieve roster or credentials.
+        self.staging_idle()
+        rows = self.query("""SELECT h.capture_id,h.collected_at,h.member_count,h.online_count
+            FROM herald_captures h JOIN herald_collectors c ON c.id=h.collector_id
+            WHERE h.collected=(SELECT max(collected) FROM herald_captures)
+            AND h.roster IS NOT NULL AND h.version=? AND h.collected BETWEEN
+            (unixepoch()-86400)*1000 AND (unixepoch()+300)*1000
+            AND c.status='active' AND c.revision=h.credential_revision""",self.desired["collector"])
+        require(len(rows)==1,"no current eligible Herald capture, keep services off")
+        return rows[0]
+
+    def shadow89(self):
+        self.staging_idle()
+        self.verify_version(WORKER89,self.p,self.expected,SOURCE89)
+        latest = self.version("latest")
+        require(latest["id"]!=WORKER89,"expected a distinct secret-update version")
+        for items in self.binding_sets(latest):
+            self.check_items(items,self.p,sorted(SECRETS17+list(HERALD.values())))
+        return latest["id"]
+
+    def rollout_guard(self):
+        if "shadow" in self.change:
+            require(self.shadow89()==self.change["shadow"],"secret-update version changed")
+        if self.change["action"]=="capture":
+            self.staging_idle()
+        if "receipt" in self.change:
+            require(self.receipt()==self.change["receipt"],"Herald receipt changed")
 
     def version(self, key):
         data = self.cf(VERSIONS + key)
@@ -262,6 +325,9 @@ class Operator(r.Cloud):
         require(self.version("latest")["id"] == abandoned, "latest changed before recovery upload")
         self.verify_version(self.p["version"],self.p,self.expected,
                             SOURCE70 if self.change["action"]=="recover70" else BASE)
+        return self.upload_closed(abandoned)
+
+    def upload_closed(self, abandoned):
         self.check_ingress()
         args = ["versions","upload","--keep-vars","--message",LABEL+self.sha]
         for name, value in public_vars(self.desired).items():
@@ -275,7 +341,8 @@ class Operator(r.Cloud):
         data = self.created_version(version)
         inventory = secret_names(self.binding_sets(data)[0])
         # A fresh upload may already omit the gate inherited by older releases.
-        require(inventory==self.expected or (self.change["action"]=="recover70" and inventory==SECRETS17),
+        require(inventory==self.expected or (self.change["action"]=="recover70" and inventory==SECRETS17)
+                or (self.change["action"]=="realign89" and inventory==sorted(SECRETS17+list(HERALD.values()))),
                 "unexpected closed upload secret inventory")
         self.validate_metadata(data,self.desired,inventory,self.sha)
         require(self.version("latest")["id"] == version, "closed upload no longer latest")
@@ -394,7 +461,16 @@ class Operator(r.Cloud):
             version, = re.findall(r"Current Version ID: ([0-9a-f-]{36})", out)
             return str(uuid.UUID(version))
         names = sorted((set(self.expected) | set(self.change["replace"])) - set(self.change["remove"]))
-        if self.recovery:
+        self.rollout_guard()
+        if self.change["action"]=="realign89":
+            self.route_fence()
+            upload, _ = self.upload_closed(self.change["shadow"])
+            require(self.target(WORKER89)==self.p["deployment"],"routing changed during closed upload")
+            self.route_fence()
+            require(self.version("latest")["id"]==upload,"closed upload superseded")
+            # Redacted names cannot prove which values were inherited.
+            version = self.stage_patch(upload,names)
+        elif self.recovery:
             version, inventory = self.fresh_closed()
             if inventory != names:
                 version = self.stage_patch(version,names)
@@ -403,6 +479,8 @@ class Operator(r.Cloud):
             version = self.stage_patch(self.p["version"],names)
         require(self.target(self.p["version"]) == self.p["deployment"], "active deployment changed during staging")
         require(self.version("latest")["id"] == version, "candidate no longer latest")
+        if "shadow" not in self.change:
+            self.rollout_guard()
         self.route_fence()
         self.publish(version)
         self.p = self.desired
@@ -418,7 +496,7 @@ class Operator(r.Cloud):
             payload.clear()
         require(isinstance(candidate,dict),"PATCH missing result object")
         version = identifier(candidate.get("id"), "PATCH response")
-        require(version not in (previous, self.p["version"]) and
+        require(version not in (previous, self.p["version"], self.change.get("shadow")) and
                 (not self.recovery or version != self.recovery["abandoned"]), "candidate must be fresh")
         self.checkpoint(candidate_version=version)
         self.validate_metadata(self.created_version(version),self.desired,names,self.sha)
@@ -429,6 +507,8 @@ class Operator(r.Cloud):
         latest = self.version("latest")
         require(latest["id"] == version and latest.get("annotations",{}).get("workers/message") == LABEL + self.sha,
                 "post-deployment latest version or annotation mismatch")
+        if "shadow" not in self.change:
+            self.rollout_guard()
         if self.change["seconds"]:
             row, = self.query("""INSERT INTO owner_window(singleton,version,seconds)
                 SELECT 1,?,? FROM maintenance WHERE phase='verifying' AND job=? AND revision=?
@@ -861,17 +941,26 @@ def approve(plan):
                 "VERIFY CLOSED "+WORKER17, "verification approval mismatch")
     else:
         print("Immediate revocation" if action=="close" else "Claim warning and fence before changes")
+    if action=="realign89":
+        require(input("Verify both manual Herald updates only. Type REALIGN CLOSED followed by latest UUID: ") ==
+                "REALIGN CLOSED "+plan["change"]["shadow"], "realignment approval mismatch")
+    if "receipt" in plan["change"]:
+        require(input("Verify genuine complete Minecraft capture and counts. Type ACCEPT followed by capture UUID: ") ==
+                "ACCEPT "+plan["change"]["receipt"]["capture_id"],"capture approval mismatch")
     if action == "recover70":
         require(input("Confirm prior operator stopped. Type CLOSE TERRAIN followed by the failed job UUID: ") ==
                 "CLOSE TERRAIN "+JOB70,"terrain recovery authorization mismatch")
     if action == "recover":
         require(input("Confirm prior operator stopped. Type RECOVER CLOSED followed by the abandoned UUID: ") ==
                 "RECOVER CLOSED "+plan["change"]["incident"]["abandoned"],"incident authorization mismatch")
+        if plan["change"]["target"]["flags"]["HERALD_SCHEDULER_ENABLED"]=="true":
+            require(input("Independent reconciliation gate approval (type RECONCILE): ")=="RECONCILE",
+                    "reconciliation approval missing")
     if action in WINDOWS:
-        print("Includes immediate closure, gate removal and terrain disable on exit or timeout.")
+        print("Includes immediate closure, gate removal and restoration of prior flags on exit or timeout.")
     if action == "launch":
         print("Separate launch authorization required. Confirm controller, rights, transfers, retention, "
-              "privacy notice, live acceptance, RBAC, backup and rollback review.")
+              "privacy notice, live Owner and terrain controls, RBAC, backup and rollback review. Real imagery may follow launch.")
         require(input("Type APPROVED PUBLIC LAUNCH followed by the full SHA: ") ==
                 "APPROVED PUBLIC LAUNCH "+plan["sha"])
     elif action in WINDOWS:
@@ -900,7 +989,10 @@ def evidence(api):
 def supervise(api, save, before):
     seconds = api.owner_remaining("before supervision")
     print("Owner window ends at", time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(api.owner_expiry)))
-    print("Use the gate and Discord. Verify Owner permissions, then sign out. Ctrl+C here closes early.")
+    if api.change["action"]=="capture":
+        print("Stage and inspect the genuine Minecraft capture. Keep synchronization off. Sign out to close.")
+    else:
+        print("Use the gate and Discord. Verify Owner permissions, then sign out. Ctrl+C here closes early.")
     # Only a convenience. D1 independently rejects expired access on all clients.
     deadline = time.monotonic()+seconds
     observed = set()
@@ -926,6 +1018,7 @@ def supervise(api, save, before):
 
 def execute(api, save):
     try:
+        api.rollout_guard()
         r.run(api, save)
         try:
             version, deployment, revision = api.final()
@@ -1011,7 +1104,7 @@ def main():
             api.sha = sha
             change = api.discover(args.action, enable=args.enable, disable=args.disable,
                                   replace=args.replace, remove=args.remove)
-            if args.action in ("install","recover","recover70"):
+            if args.action in ("install","recover","recover70","realign89"):
                 api.wrangler("--version")
         plan = dict(sha=sha, ci=run_id, change=change)
         if not args.execute:
@@ -1022,7 +1115,8 @@ def main():
         if not verification:
             api.values = {}
             for key in change["replace"]:
-                value = masked("New independent 64 lowercase hex characters for "+key)
+                label = "Approved matching Herald value for " if args.action=="realign89" else "New independent 64 lowercase hex characters for "
+                value = masked(label+key)
                 require(value == masked("Repeat "+key))
                 api.values[key] = value
             patch_body(change,api.values,sha)
