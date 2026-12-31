@@ -144,6 +144,7 @@ try {
         if (name==="Owner" || name==="CopperFox") {
             await click("#rail a[href*=plots]");
             await wait("document.querySelector('#draft')?.hidden===false");
+            await wait("!document.querySelector('#population').hidden && document.querySelector('#unassigned').textContent.includes('Local_0') && document.querySelector('#eligible').options.length>0");
             if (name!=="Owner") assert.ok(await evaluate("document.querySelector('#terrain-manage').hidden"));
             if (name==="Owner") {
                 await createResidence();
@@ -390,6 +391,9 @@ try {
     await wait("document.querySelector('#role')?.textContent==='Viewer'");
     await wait("document.querySelector('#help').textContent.includes('Tools')");
     await inspectReview(true);
+    assert.ok(await evaluate(`document.querySelector('#population').hidden &&
+        !document.querySelector('#unassigned').textContent && !document.querySelector('#eligible').options.length &&
+        document.querySelector('#manage').hidden && document.querySelector('#assignment').hidden`));
     await wait("document.querySelector('#result').textContent.includes('Residence #1')");
     await click("#tools");
     assert.ok(await evaluate("document.querySelector('#draft').hidden && document.querySelector('#terrain-manage').hidden && document.querySelector('#menu').innerText.includes('Property details') && !document.querySelector('#menu').innerText.includes('Manage residents')"));

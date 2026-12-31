@@ -466,7 +466,7 @@ function clear() {
 const endpoint = "/api/ncpa/properties";
 async function request(path,body,background=false) {
     const headers = {"X-NCAM-Request":"1","Content-Type":"application/json"};
-    if (path===endpoint && !body) headers["X-NCAM-Population"]="1";
+    if (editor && path===endpoint && !body) headers["X-NCAM-Population"]="1";
     if (background) headers["X-NCAM-Background"]="1";
     if (body) headers["X-NCAM-CSRF"] = csrf;
     const response = await fetch(path,{method:body ? "POST" : "GET",cache:"no-store",
@@ -480,15 +480,15 @@ async function request(path,body,background=false) {
 let generation=0, reviewId=null;
 async function refresh(background=false) {
     const turn=++generation;
-    const {list,population}=await request(endpoint,null,background);
+    const data=await request(endpoint,null,background);
+    const list=editor ? data.list : data;
     if (generation!==turn || (background && (busy || drag || !menu.hidden))) return;
-    if (background && document.querySelector("dialog[open]")) return renderPopulation(population,list);
-    const spelling=new Map(population.names.map(n=>[n.toLowerCase(),n]));
-    const display=n=>spelling.get(n.toLowerCase())??n;
+    if (background && document.querySelector("dialog[open]")) {
+        if (editor) updatePicker(data.population,list);
+        return;
+    }
     occupancy = new Map();
     for (const p of list) {
-        p.residents=p.residents.map(display);
-        p.reviews=p.reviews.map(display);
         p.cells = new Set();
         let x=0,z=0;
         for (const pair of p.chunks) {
@@ -503,7 +503,9 @@ async function refresh(background=false) {
     }
     records = list;
     if (inspected) inspected=list.find(p=>p.id===inspected.id);
-    renderPopulation(population);
+    const flagged=records.filter(p=>p.reviews.length);
+    if (editor) renderPopulation(data.population,flagged.length);
+    renderReviews(flagged);
     if (background) {
         sync();
         if (editing && list.find(p=>p.id===editing.id)?.revision!==editing.revision)
@@ -844,10 +846,10 @@ async function initialize() {
     workspace(session);
     csrf = session.csrf;
     $("#role").textContent = grant.level;
+    editor = grant.level==="Editor";
     await refresh();
     await refreshTerrain();
     if(session.owner){$("#terrain-manage").hidden=false;setupTerrainManager(csrf,refreshTerrain);}
-    editor = grant.level==="Editor";
     watchWorkspace(()=>{ if (!busy && !drag && menu.hidden) return refresh(true); },true);
     $("#draft").hidden = !editor;
     sync();
@@ -856,15 +858,22 @@ initialize().catch(()=>{ $("#error").textContent="Unable to load properties. Rel
 window.onpageshow = event => { if (event.persisted) location.reload(); };
 
 const pins=new Map(), reviewBox=$("#review-box");
-function renderPopulation(population,recordsForPicker=records) {
+function updatePicker(population,recordsForPicker) {
     const assigned=new Set(recordsForPicker.flatMap(p=>p.residents.map(n=>n.toLowerCase())));
     const free=population.names.filter(n=>!assigned.has(n.toLowerCase()));
     $("#eligible").replaceChildren(...free.map(name=>new Option(name,name)));
-    if (recordsForPicker!==records) return;
-    const flagged=records.filter(p=>p.reviews.length);
+    return free;
+}
+
+function renderPopulation(population,reviewCount) {
+    const free=updatePicker(population,records);
+    $("#population").hidden=false;
     $("#counts").textContent=(population.ready ? population.names.length+" members · "+free.length+" unassigned" : "No accepted roster")+
-        " · "+records.filter(p=>p.kind==="private").length+" private plots · "+flagged.length+" for review";
+        " · "+records.filter(p=>p.kind==="private").length+" private plots · "+reviewCount+" for review";
     $("#unassigned").textContent=population.ready ? free.join(", ") || "None" : "Unavailable";
+}
+
+function renderReviews(flagged) {
     $("#reviews").replaceChildren();
     pins.clear();
     $("#review-pins").replaceChildren();
@@ -881,7 +890,7 @@ function renderPopulation(population,recordsForPicker=records) {
             openReview(p);
         };
         pin.onclick=()=>openReview(p);
-        $("#reviews").append(link);
+        if (editor) $("#reviews").append(link);
         $("#review-pins").append(pin);
     }
     if (reviewId && pins.get(reviewId)?.p.revision!==Number(reviewBox.dataset.revision)) {

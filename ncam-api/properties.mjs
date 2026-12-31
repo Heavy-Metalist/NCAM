@@ -83,10 +83,13 @@ export async function properties(db,session,body,includePopulation=false) {
     const {world} = terrain;
     if (!body) {
         const parcels = db.prepare(`SELECT id,name,kind,occupied,revision,chunks,reclamation_required,
-            (SELECT json_group_array(r.username ORDER BY r.username_key) FROM ncpa_review v
-              JOIN ncpa_residents r USING(property_id,username_key) WHERE v.property_id=p.id AND protected=0) reviews,
-            (SELECT json_group_array(username ORDER BY username_key) FROM ncpa_residents
-                WHERE property_id=p.id) AS residents
+            (SELECT json_group_array(coalesce(s.username,r.username) ORDER BY r.username_key)
+                FROM ncpa_review v JOIN ncpa_residents r USING(property_id,username_key)
+                LEFT JOIN herald_spelling s ON s.username_key=r.username_key
+                WHERE v.property_id=p.id AND protected=0) reviews,
+            (SELECT json_group_array(coalesce(s.username,r.username) ORDER BY r.username_key)
+                FROM ncpa_residents r LEFT JOIN herald_spelling s ON s.username_key=r.username_key
+                WHERE r.property_id=p.id) AS residents
             FROM ncpa_properties p WHERE world=? ORDER BY id`).bind(world);
         const queries=[parcels];
         if (includePopulation) queries.push(db.prepare(`SELECT collected IS NOT NULL AS ready,

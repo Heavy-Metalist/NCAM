@@ -438,7 +438,7 @@ terminal exit means closure. Keep independent emergency ingress isolation access
 ## QoL update on an already public installation
 
 Use the preparation above after independent review and both green checks on
-the merged main SHA. Review the expanded NCPE roster visibility and decision
+the merged main SHA. Review the Owner and NCPE Editor roster permissions and decision
 retention with the Owner. Check backup recovery and freeze concurrent edits
 to configuration. Do **not** run install, owner testing or launch again.
 From the repository root, review the plan before separately authorizing execution.

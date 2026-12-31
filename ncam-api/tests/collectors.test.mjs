@@ -437,3 +437,51 @@ test("global assignment race, exact ordered username, roster case and release",a
     assert.equal((await browser(path,admin,{action:"remove",id:parcel.id,revision:parcel.revision,username:"test_river"})).status,200);
     assert.equal((await create(-152,"test_River")).status,200);
 });
+
+test("NCPE roster and review rights follow the plot grant, manual synchronization stays Owner-only",async()=>{
+    const parcels="/api/ncpa/properties", herald="/api/admin/herald";
+    const population={"X-NCAM-Population":"1","X-NCAM-Background":"1"};
+    const device=await register("Permissions");
+    await enableSync();
+    await stage(device);
+    async function approved(id,level) {
+        const user=random();
+        sql.prepare("INSERT INTO users VALUES(?,?,?,'Approved',?,?)")
+            .run(user,await identity.derive(id),level+"User",random(),now());
+        sql.prepare("INSERT INTO grants VALUES(?,?,?)").run(user,"ncpa",level);
+        return session(id);
+    }
+    const reader=await approved(memberId,"Viewer");
+    const editor=await approved("100000000000000003","Editor");
+    const sync={action:"sync",revision:state().revision};
+    for (const user of [reader,editor]) {
+        assert.equal((await browser(herald,user)).status,403);
+        assert.equal((await browser(herald,user,sync)).status,403);
+    }
+    assert.equal(count("herald_slots"),0);
+    assert.equal((await (await browser(herald,admin,sync)).json()).outcome,"accepted");
+    for (const user of [admin,editor]) {
+        const result=await browser(parcels,user,undefined,population);
+        assert.equal(result.status,200);
+        assert.ok((await result.json()).population.names.includes("Local_0"));
+    }
+    const created=await browser(parcels,editor,{action:"create",kind:"private",occupied:true,
+        residents:["test_river"],chunks:[[-150,890]]});
+    assert.equal(created.status,200);
+    const {id}=await created.json();
+    sql.prepare("INSERT INTO ncpa_review(property_id,username_key,confirmed) VALUES(?,?,?)")
+        .run(id,"test_river",clock);
+    const forbidden=await browser(parcels,reader,undefined,population);
+    assert.equal(forbidden.status,403);
+    assert.doesNotMatch(await forbidden.text(),/Local_0|Test_Oak/i);
+    const list=await (await browser(parcels,reader)).json();
+    assert.ok(Array.isArray(list));
+    assert.doesNotMatch(JSON.stringify(list),/population|Local_0|Test_Oak/i);
+    assert.deepEqual(list[0].residents,["Test_River"]);
+    assert.deepEqual(list[0].reviews,["Test_River"]);
+    assert.equal((await browser("/api/ncpa/history/"+id,reader)).status,200);
+    const decision={id,revision:list[0].revision,username:"Test_River"};
+    for (const action of ["restore","dismiss"])
+        assert.equal((await browser(parcels,reader,{...decision,action})).status,403);
+    assert.equal((await browser(parcels,editor,{...decision,action:"restore"})).status,200);
+});

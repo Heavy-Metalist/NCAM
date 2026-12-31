@@ -131,8 +131,10 @@ retain minimal identifiers, timestamps, digest and decision for replay protectio
 with a fail-closed capacity cap. Expired nonces are pruned on authenticated
 submissions. Disabling pauses processing without purging state. The owner can
 review missing names. Authorized NCPE users see assignment changes and durable
-System / Herald history. NCPE readers can see accepted unassigned usernames
-without activity times and the owners awaiting review. Decisions retain the
+System / Herald history. Viewers can inspect assigned residents, review markers
+and property history. Only the Owner and NCPE Editors may request the accepted
+roster, see unassigned usernames, select new residents or decide ownership
+reviews. Only the Owner can start manual Herald synchronization. Decisions retain the
 property, actor reference, username, observation, action and time. Agree
 retention and access with the operator before deploying this expansion.
 Before activation assess notice to guild members, lawful basis, automated decisions,

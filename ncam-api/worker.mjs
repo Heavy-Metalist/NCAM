@@ -174,11 +174,13 @@ async function route(request, env, url, access) {
         const module = modules.find(m => m.id === scope);
         check(module,404);
         if (post && !parcels) exact(body,"module");
-        const required = post && !archiveRead ? "Editor" : "Viewer";
+        // The accepted roster is privileged even on a read-only request.
+        const population = path === propertyPath && !post && request.headers.get("X-NCAM-Population") === "1";
+        const required = population || (post && !archiveRead) ? "Editor" : "Viewer";
         check(authorize(user,module,post && !parcels ? body.module : module.id,required),403);
         if (archiveRead) return archive(env.DB,body);
         if (timeline) return history(env.DB,timeline[1],timeline[2]);
-        if (parcels) return properties(env.DB,session,body,request.headers.get("X-NCAM-Population")==="1");
+        if (parcels) return properties(env.DB,session,body,population);
         if (plots || trading) return env.ASSETS.fetch(new Request(origin+path));
         if (market) return marketResponse(env,path,path === "/market/" ? summary(user,session.csrf) : null);
         // Capability check only. No domain data or editor mutations.
