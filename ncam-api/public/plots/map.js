@@ -101,6 +101,18 @@ selectRegion.onchange=()=>{
     reset();centre();
 };
 
+// Keep labels clear of the map controls without forcing layout on every pan.
+const controls = [...document.querySelectorAll(".zoom, .north, .coords, .scale")];
+let controlBoxes = [];
+const watchControls = new ResizeObserver(()=>{
+    controlBoxes = controls.map(el=>({
+        x:el.offsetLeft+el.offsetWidth/2, y:el.offsetTop+el.offsetHeight/2,
+        w:el.offsetWidth, h:el.offsetHeight
+    }));
+    redraw();
+});
+for (const el of [canvas,...controls]) watchControls.observe(el);
+
 function draw() {
     frame = null;
     if (!view || !width || !height) return;
@@ -154,8 +166,9 @@ function draw() {
     ctx.strokeStyle = "#fff";
     if (cursor && navigable(cursor)) ctx.strokeRect(...chunk(cursor),1,1);
     ctx.restore();
-    if ($("#labels").checked) labels(ctx,records,left,top,step,width,height,inspected);
-    positionReviews(left,top,step);
+    const reserved = [...controlBoxes,{x:width-14-step/2,y:height-14,w:step,h:6}];
+    positionReviews(left,top,step,reserved);
+    if ($("#labels").checked) labels(ctx,records,left,top,step,width,height,inspected,reserved);
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -964,10 +977,11 @@ function renderReviews(flagged) {
         toast("Review changed. Open the latest property to continue.","warning");
     }
 }
-function positionReviews(left,top,step) {
+function positionReviews(left,top,step,reserved) {
     for (const [id,{pin,x,z}] of pins) {
         const px=left+x*step,py=top+z*step;
         pin.hidden=!$("#properties").checked || px<0 || py<0 || px>width || py>height;
+        if (!pin.hidden) reserved.push({x:px,y:py,w:26,h:26});
         pin.style.left=px+"px";
         pin.style.top=py+"px";
         if (id===reviewId) {
