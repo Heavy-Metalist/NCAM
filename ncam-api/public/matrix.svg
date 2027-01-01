@@ -3,7 +3,7 @@
   <style>
     #login { display:none }
     #login:target { display:inline }
-    #login:target ~ g { display:none }
+    #login:target + #standard { display:none }
     @media (max-width: 32px) {
       #letters, #rim { display: none }
       #case { stroke-width: 8 }
@@ -20,108 +20,31 @@
         <circle cx="30" cy="-53" r="4"/>
       </g>
     </g>
-  </defs>
-  <!-- Detailed welcome artwork, selected through the #login image fragment. -->
-  <defs>
-    <linearGradient id="gold" x2=".85" y2="1">
-      <stop stop-color="#fff1ae"/>
-      <stop offset=".23" stop-color="#bd7925"/>
-      <stop offset=".43" stop-color="#ffe399"/>
-      <stop offset=".58" stop-color="#fff8d6"/>
-      <stop offset=".77" stop-color="#ca8938"/>
-      <stop offset="1" stop-color="#ffe093"/>
-    </linearGradient>
-    <linearGradient id="cut" x2=".25" y2="1">
-      <stop stop-color="#744019"/>
-      <stop offset=".52" stop-color="#b07932"/>
-      <stop offset="1" stop-color="#ffdf91"/>
-    </linearGradient>
-    <radialGradient id="core" cx=".35" cy=".1" r=".92">
-      <stop stop-color="#294976"/>
-      <stop offset=".55" stop-color="#112643"/>
-      <stop offset="1" stop-color="#050f20"/>
-    </radialGradient>
-    <radialGradient id="contact" cx=".32" cy=".25" r=".75">
-      <stop stop-color="#fffbe0"/>
-      <stop offset=".48" stop-color="#f3c469"/>
-      <stop offset="1" stop-color="#874711"/>
-    </radialGradient>
-    <linearGradient id="inscription" x2="0" y2="1">
-      <stop stop-color="#fffcdc"/>
-      <stop offset=".42" stop-color="#f8d991"/>
-      <stop offset=".54" stop-color="#c88a38"/>
-      <stop offset=".82" stop-color="#ffe4a0"/>
-      <stop offset="1" stop-color="#d89c49"/>
-    </linearGradient>
-    <radialGradient id="gleam">
-      <stop stop-color="#ffe7a7" stop-opacity=".48"/>
-      <stop offset="1" stop-color="#f0aa3c" stop-opacity="0"/>
-    </radialGradient>
-    <!-- Small capitals cut as paths to keep the inscription font-independent. -->
-    <g id="monogram" fill-rule="evenodd">
-      <path d="M-31 8v-1l1.5-.5v-13L-31-7v-1h4l9 11v-9.5L-20-7v-1h6v1l-2 .5V8h-1.6l-10-12v10.5l2 .5v1Z"/>
-      <path d="M-.8-7.4v4.6h-1C-3-9-11-8.3-11 0s8.3 8.6 9.5 2.8h1L-1 7c-6 3.5-13 .1-13-7s7-10 13.2-7.4Z"/>
-      <path d="M0 8v-1l1.5-.5L7.6-8.4h1.2l6 15L16 7v1H9V7l2-.5L9.5 3H4.4L3 6.5 5 7v1ZM5 1.4h4L7-4Z"/>
-      <path d="M16 8V7l1.5-.5.6-13L16-7v-1h5l4.3 10.4L29.5-8H34v1l-1.8.5.6 13 1.5.5v1h-7V7l2-.5L29-3.1 24.4 8h-.8L19.5-3l-.4 9.5 2 .5v1Z"/>
+    <g id="terminal" fill="#d9b76e" stroke="none">
+      <path d="M-1.6 0H1.6V10L3.5 12V18H-3.5V12L-1.6 10Z"/>
+      <circle r="3.8"/>
     </g>
-    <g id="lead">
-      <path fill="url(#gold)" d="M-2 0h4v10l1 1v6h-6v-6l1-1z"/>
-      <path stroke="#865122" stroke-width=".65" d="M.6 3v8m-3 1h5"/>
-      <circle r="4" fill="url(#contact)" stroke="#fae2a4" stroke-width=".5"/>
-      <circle r="2.4" fill="#09152b" stroke="url(#cut)"/>
-      <circle r="1.25" fill="url(#contact)"/>
-    </g>
-    <g id="bank" transform="rotate(45)">
-      <use href="#lead" x="-29" y="-53"/>
-      <use href="#lead" x="-10" y="-53"/>
-      <use href="#lead" x="10" y="-53"/>
-      <use href="#lead" x="29" y="-53"/>
-    </g>
-    <g id="trace">
-      <path d="M3-38v6l5 5v8l4 4h7M6-35v4l6 6v5l2 2h9M16-26v4h4M0-28v9l3 3v3h15"/>
-      <circle cx="19" cy="-15" r="1.1"/><circle cx="24" cy="-18" r="1.1"/>
-      <circle cx="20" cy="-22" r="1.1"/><circle cx="8" cy="-25" r="1.3"/>
-    </g>
-    <g id="crest">
-      <use href="#trace"/><use href="#trace" transform="scale(-1 1)"/>
-      <path fill="url(#gold)" stroke="none" d="M0-37l1.4 6L5-29l-3.6 1.4L0-21l-1.4-6.6L-5-29l3.6-2Z"/>
-    </g>
-    <g id="etch">
-      <use href="#crest"/><use href="#crest" transform="rotate(180)"/>
-      <path d="M-41 0h6m70 0h6M-27-11h54m-54 22h54"/>
-    </g>
-    <g id="rim-detail">
-      <path d="M-30-36h60M-26-33.8h52" stroke="url(#cut)" stroke-width=".65"/>
-      <path d="M-21-35l3 3h7l3-3H8l3 3h7l3-3" stroke="#f4d18c" stroke-width=".55"/>
-      <circle cx="-35" cy="-35" r="2.15" fill="url(#contact)" stroke="#693707" stroke-width=".6"/>
-      <path d="M-36-35h2" stroke="#704110" stroke-width=".7"/>
+    <g id="bank">
+      <use href="#terminal" x="-27" y="-54"/>
+      <use href="#terminal" x="-9" y="-54"/>
+      <use href="#terminal" x="9" y="-54"/>
+      <use href="#terminal" x="27" y="-54"/>
     </g>
   </defs>
-  <g id="login" transform="translate(64 63)" stroke="none">
-    <use href="#bank"/><use href="#bank" transform="rotate(90)"/>
-    <use href="#bank" transform="rotate(180)"/><use href="#bank" transform="rotate(270)"/>
-    <g transform="rotate(45)">
-      <rect x="-37" y="-37" width="79" height="79" rx="4" fill="#050b13"/>
-      <rect x="-38" y="-38" width="79" height="79" rx="4" fill="url(#cut)"/>
-      <rect x="-39" y="-39" width="78" height="78" rx="3" fill="url(#gold)" stroke="#ffe2a0" stroke-width=".55"/>
-      <path d="M-38 37l4-4h67l5 5h-74z" fill="#8f5217"/>
-      <path d="M37-38l-4 4v68l5 4v-74z" fill="#c59040"/>
-      <rect x="-36" y="-36" width="72" height="72" rx="2" fill="#101825" stroke="url(#cut)" stroke-width="1.7"/>
-      <use href="#rim-detail"/><use href="#rim-detail" transform="rotate(90)"/>
-      <use href="#rim-detail" transform="rotate(180)"/><use href="#rim-detail" transform="rotate(270)"/>
-      <rect x="-32" y="-32" width="64" height="64" rx="1" fill="#010a15" stroke="url(#gold)" stroke-width="1.8"/>
-    </g>
-    <path d="M0-43L43 0 0 43-43 0Z" fill="url(#core)" stroke="url(#cut)" stroke-width=".6"/>
-    <use href="#etch" y=".65" stroke="#020916" stroke-width="1.6"/>
-    <use href="#etch" stroke="#dfae5a" stroke-width=".75"/>
-    <circle cy="-29" r="8" fill="url(#gleam)"/><circle cy="29" r="8" fill="url(#gleam)"/>
-    <g transform="translate(-1 0) scale(.96 1.05)">
-      <use href="#monogram" y="1.4" fill="#030911" stroke="#020816"/>
-      <use href="#monogram" y=".8" fill="#82501c"/>
-      <use href="#monogram" fill="url(#inscription)" stroke="#ffeab0" stroke-width=".22"/>
-    </g>
+  <!-- The larger login mark shares the original lettering below. -->
+  <g id="login" transform="translate(64 64) rotate(45)">
+    <use href="#bank"/>
+    <use href="#bank" transform="rotate(90)"/>
+    <use href="#bank" transform="rotate(180)"/>
+    <use href="#bank" transform="rotate(270)"/>
+    <path fill="#19222e" stroke-width="4" d="
+      M-34 -40 H-21 L-18 -37 H18 L21 -40 H34
+      L40 -34 V-21 L37 -18 V18 L40 21 V34
+      L34 40 H21 L18 37 H-18 L-21 40 H-34
+      L-40 34 V21 L-37 18 V-18 L-40 -21 V-34 Z"/>
+    <rect x="-31" y="-31" width="62" height="62" rx="1" stroke-width="2"/>
   </g>
-  <g transform="translate(64 64) rotate(45)">
+  <g id="standard" transform="translate(64 64) rotate(45)">
     <use href="#pins"/>
     <use href="#pins" transform="rotate(90)"/>
     <use href="#pins" transform="rotate(180)"/>

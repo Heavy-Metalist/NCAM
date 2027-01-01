@@ -13,7 +13,6 @@ main:has(> #welcome:not([hidden])) > header img {
     width:calc(var(--chip) / 2.5);
     margin-block:calc(var(--chip) * .3);
     transform:scale(2.5);
-    filter:drop-shadow(0 3px 3px #02071180);
 }
 #welcome h1 {
     margin:clamp(18px,3.2svh,30px) auto clamp(22px,4svh,34px);
