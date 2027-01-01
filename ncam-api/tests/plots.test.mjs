@@ -98,6 +98,12 @@ test("label centres use solid interiors at fractional zoom and avoid controls an
             assert.deepEqual(b.text.at(-1),["Government","600 12px system-ui","#9B7BC7"]);
         }
     }
+    const road=plot([[0,0],[1,0],[2,0],[3,0]],"public");
+    road.name="Park";
+    assert.deepEqual(render(road,42.5).text.map(t=>t[0]),["Park"]);
+    assert.deepEqual(render(road,84).text.map(t=>t[0]),["Park","Public land"]);
+    road.name="Supersmelter";
+    assert.equal(render(road,14),undefined);
     const ring=plot(rectangle.concat([[-2,1],[-1,1],[0,1],[1,1]]).filter(([x,z])=>z!==0 || x===-2 || x===1));
     const b=render(ring,90);
     assert.deepEqual([b.cx,b.cy],[300,155]);
@@ -116,8 +122,11 @@ test("label centres use solid interiors at fractional zoom and avoid controls an
     const fitted=render(small,160);
     assert.deepEqual(fitted.text.map(t=>t[0]),["Long_Username_01","Private"]);
     assert.match(fitted.text[0][1],/^600 13px /);
-    assert.equal(render(small,80),undefined);
-    assert.deepEqual(render(small,80,[],true).text.map(t=>t[0]),["Long_Username_01","Private"]);
+    for (const selected of [true,false])
+        assert.deepEqual(render(small,80,[],selected).text,[["Private","600 12px system-ui","#BF6666"]]);
+    small.kind="public";
+    small.name="";
+    assert.deepEqual(render(small,160).text,[["Public land","600 12px system-ui","#70B9DF"]]);
 });
 
 test("property names accept municipal punctuation without markup or controls",()=>{
@@ -127,7 +136,7 @@ test("property names accept municipal punctuation without markup or controls",()
         assert.equal(validPropertyName(name),false);
 });
 
-test("adjacent long labels yield to an inspected multiline box and return after deselection",()=>{
+test("adjacent labels stay inside parcels even when inspected and restore on zoom",()=>{
     const parcel = (name,x,z) => ({name,kind:"private",occupied:1,chunks:[[x,z]],cells:new Set([[x,z].join()]),cx:x+0.5,cz:z+0.5});
     const upper = parcel("Upper_Long_House",2,1);
     const lower = parcel("W".repeat(64),2,2);
@@ -159,14 +168,18 @@ test("adjacent long labels yield to an inspected multiline box and return after 
         labels(ctx,parcels,left,0,step,850,620,selected);
         return boxes.map(b=>b.lines.join(""));
     }
-    assert.deepEqual(render(null),[upper.name+"Private","DepotPrivate"]);
-    assert.deepEqual(render(lower),[lower.name+"Private","DepotPrivate"]);
-    assert.ok(boxes[0].lines.length>2 && boxes[0].y+boxes[0].h<240);
-    assert.deepEqual(render(null),[upper.name+"Private","DepotPrivate"]);
-    assert.ok(render(lower,160,-80).includes(lower.name+"Private"));
-    assert.deepEqual(render(lower,20),[lower.name]);
+    assert.deepEqual(render(null),["Private","DepotPrivate","Private"]);
+    assert.deepEqual(render(lower),["Private","Private","DepotPrivate"]);
+    assert.ok(boxes[0].y>=240 && boxes[0].y+boxes[0].h<=360);
+    assert.deepEqual(render(lower,20),[]);
     assert.deepEqual(render(lower,120,-500),["DepotPrivate"]);
-
+    lower.name="Government Hall";
+    render(lower,100.5);
+    assert.deepEqual(boxes[0].lines,["Government","Hall","Private"]);
+    lower.name="Lighthouse";
+    assert.equal(render(lower,80)[0],"Private");
+    assert.equal(render(lower,160)[0],"LighthousePrivate");
+    lower.name="House";
     const original=lower.name;
     lower.occupied=1;
     lower.residents=["Red_Fox"];
@@ -175,9 +188,9 @@ test("adjacent long labels yield to an inspected multiline box and return after 
     lower.residents.push("MiXeD_Builder_02");
     upper.occupied=1;
     upper.residents=["North_Fox","North_Oak"];
-    render(lower);
+    render(lower,180);
     assert.deepEqual(boxes[0].lines,[...lower.residents,"Private"]);
-    assert.ok(!boxes.some(b=>b.lines.includes("North_Fox")));
+    assert.ok(boxes.some(b=>b.lines.includes("North_Fox")));
     render(upper,180);
     assert.deepEqual(boxes[0].lines,[...upper.residents,"Private"]);
     lower.residents.pop();
@@ -187,7 +200,7 @@ test("adjacent long labels yield to an inspected multiline box and return after 
     assert.equal(render(lower)[0],original+"Private");
     lower.occupied=0;
     lower.reclamation_required=1;
-    assert.equal(render(lower)[0],original+"Vacant private land");
+    assert.equal(render(lower,180)[0],original+"Vacant private land");
     lower.reclamation_required=0;
     render(lower);
     assert.equal(boxes[0].lines[0],"Open");

@@ -8,9 +8,9 @@ is a working extent and makes no claim about municipal jurisdiction.
 | Task | Mouse | Touch or keyboard |
 | --- | --- | --- |
 | Inspect | Left-click | Tap or use arrows and Enter on the map |
-| Move | Left-drag, wheel zoom | Drag in Inspect, use arrows, +/− and reset |
+| Move | Left-drag, wheel zoom | Drag in Inspect, pinch, or use Tools zoom, arrows, +/− and reset |
 | Open actions | Right-click | Tap a chunk then Tools, or Shift+F10 at the centre |
-| Draft | Right-drag across free chunks | Draft shape → Paint, or arrows and Enter to toggle |
+| Draft | Right-drag across free chunks | Edit Claim → Paint, or arrows and Enter to toggle |
 | Erase | Shift + right-drag | Erase, or Enter on a selected cell |
 | History | Undo and Redo | Ctrl+Z and Ctrl+Y |
 | Dismiss | Click outside a menu | Escape closes the menu or cancels a draft |
@@ -18,15 +18,29 @@ is a working extent and makes no claim about municipal jurisdiction.
 Use menu arrows, Home, End and Enter to choose an action. Paint and Erase
 toggle off to resume panning. A continuous stroke is one operation, with
 up to 60 draft steps. **Edit boundaries** starts in Paint with the saved shape.
-Inspect or a property search result pauses the draft. Resume restores the geometry,
-selected tool and undo/redo stacks. Cancel or a page reload discards the draft.
+Inspect or a property search result pauses the draft. **Edit Claim** restores
+the geometry and undo/redo stacks and selects Paint. Refresh ticks and the
+fullscreen toggle preserve manual tool choices. In fullscreen, **Inspector**
+opens the tools and directories. Use the same corner icon to exit. Pinching
+cancels the in-progress stroke. Tap the active brush again to pan. Cancel or a page reload discards the draft.
 **Create property** saves the name, classification and absolute chunks.
 Select a saved parcel and open Tools to edit details or boundaries or to
 confirm deletion. Property fills default to 35%. Opacity affects only fills.
-Names wrap within the parcel where possible. Inspect a narrow parcel to
-prioritize its full label above the geometry. Neighbouring labels that would
-overlap are suppressed while inspecting. Zoom out to hide subtitles first.
-Inspection always shows the full name. Unclassified land is the absence of
+Labels stay inside solid parcels and wrap at spaces only. The renderer tries
+the full label, then the name, then the type, and hides only when none fits.
+Inspection always shows the full stored name when present.
+
+Public land can be created or renamed with an empty name. Find unnamed
+parcels by Public land or ID. Results show a chunk coordinate and the map
+shows only the type. Save a name before conversion to Private. Other land
+types still require a name. Migration 0014 replaces only the name column
+because 0002 enforced a one-character minimum. It copies names exactly,
+reinstalls affected triggers in the same migration and guards non-public
+names on insert and update. Rebuilding the table could cascade to children.
+Follow the [fenced update](OPERATOR.md#qol-update-on-an-already-public-installation).
+Do not roll old name validation back over unnamed parcels without review.
+
+ Unclassified land is the absence of
 a property. New plots default to **Private**. Edits retain their current type.
 For private creation or conversion, select residents for an occupied plot
 (#BF6666) or choose **Open — Vacant property** for an empty orange plot

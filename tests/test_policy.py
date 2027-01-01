@@ -655,15 +655,41 @@ class PolicyTest(unittest.TestCase):
             self.assertNotIn(TOKEN, json.dumps(p.records))
             self.assertFalse(any(v=="true" for v in close.p["flags"].values()))
 
+    def test_countdown_approval(self):
+        for inputs in [["skip"],["IMMEDIATE",""],["IMMEDIATE","yes"]]:
+            with patch("builtins.input",side_effect=inputs), self.assertRaises(ValueError):
+                policy.choose_warning()
+        with patch("builtins.input",return_value=""):
+            self.assertEqual(policy.choose_warning(),300)
+        with patch("builtins.input",side_effect=["IMMEDIATE","INTERRUPT USERS"]):
+            self.assertEqual(policy.choose_warning(),0)
+
+    def test_immediate_update(self):
+        self.public_update(0)
+
     def test_public_update_migrates_under_fence_and_preserves_flags(self):
-        self.provider=p=Provider(migration_count=12)
+        self.public_update(300)
+
+    def public_update(self,warning):
+        self.provider=p=Provider(migration_count=13)
         self.addCleanup(p.db.sql.close)
         with self.assertRaises(ValueError):
             p.operator("update")
         next(x for x in p.active["bindings"] if x["name"]=="NCAM_ACCESS_MODE")["text"]="public"
         api=p.operator("update")
-        self.assertEqual([x["name"] for x in api.p["pending"]],["0013_multiple_claims.sql"])
+        p.db.query("""INSERT INTO ncpa_properties(id,world,name,kind,chunks,revision)
+            VALUES('park','Caeldun','Park','public','[[-164,878]]',7)""")
+        self.assertEqual([x["name"] for x in api.p["pending"]],["0014_public_names.sql"])
         self.assertEqual(api.desired["flags"],api.p["flags"])
+        self.assertEqual(api.change["warning_seconds"],300)
+        plan=dict(sha=p.sha,ci=42,change=api.change)
+        def fingerprint():
+            return release.digest(json.dumps(plan,sort_keys=True,indent=2).encode())
+        before=fingerprint()
+        api.change["warning_seconds"]=warning
+        self.assertEqual(before==fingerprint(),warning==300)
+        with patch("builtins.input",side_effect=["UPDATE "+p.sha,fingerprint()]):
+            self.assertEqual(policy.approve(plan),fingerprint())
         def wrangler(*args):
             self.assertEqual(p.db.state()["phase"],"active")
             if args[0]=="d1":
@@ -676,7 +702,11 @@ class PolicyTest(unittest.TestCase):
             return "Worker Version ID: "+p.latest["id"]
         api.wrangler=wrangler
         policy.operate(api,p.records.append)
-        self.assertIn("five-minute warning",[x["stage"] for x in p.records])
+        self.assertEqual(p.db.query("""SELECT id,name,revision,x,z FROM ncpa_properties JOIN ncpa_chunks
+            ON id=property_id"""), [dict(id="park",name="Park",revision=7,x=-164,z=878)])
+        stage="five-minute warning" if warning else "immediate maintenance"
+        self.assertEqual(next(x for x in p.records if x["stage"]==stage)["warning_seconds"],warning)
+        self.assertIn("lock and fence",[x["stage"] for x in p.records])
         self.assertEqual(p.db.state()["phase"],"normal")
         self.assertEqual(p.db.state()["release"],p.active["id"])
         self.assertEqual(api.p["mode"],"public")

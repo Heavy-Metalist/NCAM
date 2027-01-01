@@ -22,6 +22,24 @@ const contact = "/api/privacy/contact";
 const mutations = [gate,signIn,"/api/register","/api/logout","/api/delete"];
 const actions = ["approve","reject","revoke","delete","permission"];
 
+// This bootstrap has no session CSRF token. Keep the non-simple header and
+// require positive browser evidence even if the referrer policy hid Origin.
+function signInPost({headers}) {
+    function deny(code) {
+        throw Object.assign(new Failure(403),{signInCode:code});
+    }
+    if (headers.get("X-NCAM-Request")!=="1") deny("marker");
+    const site=headers.get("Sec-Fetch-Site"), mode=headers.get("Sec-Fetch-Mode");
+    if (site!==null && site!=="same-origin") deny("site");
+    if (mode!==null && !["same-origin","cors"].includes(mode)) deny("mode");
+    if (headers.has("Sec-Fetch-Dest") && headers.get("Sec-Fetch-Dest")!=="empty") deny("destination");
+    const source=headers.get("Origin"), ref=headers.get("Referer");
+    if (ref!==null && !ref.startsWith(origin+"/")) deny("referrer");
+    if (source===origin) return;
+    if (source!==null && source!=="null") deny("origin");
+    if (site!=="same-origin" && !ref) deny(source===null ? "missing-origin" : "opaque-origin");
+}
+
 function sameOriginPost(request) {
     check(request.headers.get("Origin") === origin
         && request.headers.get("X-NCAM-Request") === "1",403);
@@ -121,7 +139,8 @@ async function route(request, env, url, access) {
     check(snowflake(env.DISCORD_CLIENT_ID)
         && typeof env.DISCORD_CLIENT_SECRET === "string" && env.DISCORD_CLIENT_SECRET.trim()
         && env.DB,503);
-    if (post) sameOriginPost(request);
+    if (path===signIn) signInPost(request);
+    else if (post) sameOriginPost(request);
     const identity = await identityContext(env.IDENTITY_HMAC_SECRET,env.OWNER_DISCORD_ID);
     const time = now();
     const policy = path === gate ? ["gate",60,6]
@@ -200,6 +219,12 @@ export default {
             const status = error instanceof Failure ? error.status : 503;
             result = url.origin === origin && url.pathname === callbackPath
                 ? finish() : Response.json({error:"Request unavailable"}, {status});
+            if (url.origin===origin && url.pathname===signIn) {
+                const code=error instanceof Failure && error.signInCode;
+                result.headers.set("X-NCAM-Start",code || ({
+                    400:"payload",403:"access",405:"method",429:"limit",503:"unavailable"
+                })[status] || "rejected");
+            }
         }
         const response = new Response(result.body, result);
         if (url.origin === origin && url.pathname === callbackPath && access.mode === "owner_only")

@@ -445,12 +445,17 @@ def run(api, save, sleep=time.sleep):
                 WHERE revision=? AND job='' AND release=? AND phase='normal'
                 AND NOT EXISTS(SELECT 1 FROM owner_window)""", job,p["revision"],version)
         elif deploy:
+            warning = 300
+            if transition and api.change["action"]=="update":
+                warning = api.change.get("warning_seconds",300)
+                require(type(warning) is int and warning in (0,300))
+                record["warning_seconds"] = warning
             rev = cas("""UPDATE maintenance SET job=?,revision=revision+1,
                 phase=CASE WHEN phase='normal' THEN 'scheduled' ELSE phase END,
-                deadline=CASE WHEN phase='normal' THEN unixepoch()+300 ELSE deadline END
+                deadline=CASE WHEN phase='normal' THEN unixepoch()+? ELSE deadline END
                 WHERE revision=? AND job='' AND release=? AND phase IN ('normal','scheduled')
-                AND EXISTS(SELECT 1 FROM maintenance_status)""", job, p["revision"], version)
-            mark("five-minute warning")
+                AND EXISTS(SELECT 1 FROM maintenance_status)""", job, warning, p["revision"], version)
+            mark("five-minute warning" if warning else "immediate maintenance")
             for _ in range(75):
                 row, = api.query("SELECT phase FROM maintenance_status WHERE job=? AND revision=?", job, rev)
                 if row["phase"] == "active":

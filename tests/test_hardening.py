@@ -68,6 +68,19 @@ class PublicationSecurity(unittest.TestCase):
         with self.assertRaises(ValueError):
             engine.currency_breakdown(MAX_INTEGER)
 
+    def test_relocation_retains_one_public_aggregate_and_worker_sources(self):
+        self.prepare()
+        stage(self.root)
+        prior = (self.site / "data/market.json").read_bytes()
+        stage(self.root, relocate=True)
+        self.assertEqual({p.name for p in self.site.iterdir()}, {"index.html", "data"})
+        self.assertIn('href="https://ncam-api.espyros1997.workers.dev/"', (self.site / "index.html").read_text())
+        self.assertEqual((self.site / "data/market.json").read_bytes(), prior)
+        for file in ("ncam-api/market.mjs", "discord-worker/worker.mjs"):
+            self.assertIn("https://heavy-metalist.github.io/NCAM/data/market.json", (ROOT / file).read_text())
+        stage(self.root)
+        self.assertEqual((self.site / "index.html").read_bytes(), (ROOT / "index.html").read_bytes())
+
     def test_staging_rebuilt_only_from_expected_regular_files(self):
         self.prepare()
         stage(self.root)

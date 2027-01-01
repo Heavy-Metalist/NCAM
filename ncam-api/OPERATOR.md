@@ -450,10 +450,21 @@ From the repository root, review the plan before separately authorizing executio
 
 Require normal, public, no window or gate, exact active/latest serving pin,
 private EU R2, unchanged flags and secret inventory. The only pending migration
-must be 0013_multiple_claims.sql on the 0012 baseline (none on a later code-only update). Check its
-digest. Approve only the reviewed plan, including UPDATE followed by the full
-commit and HERALD when requested. Preserve the journal and recovery point.
-The five-minute warning precedes exclusive lock, migration and reviewed upload.
+must be `0014_public_names.sql` on 0013 (none if already applied). Stop if
+the ledger differs. Check its digest. Never run this migration separately.
+
+Read-only preflight always shows `warning_seconds: 300`. On **update --execute**
+press Enter for the normal five-minute warning. Only if interruption without
+advance warning is separately authorized, type `IMMEDIATE` and then
+`INTERRUPT USERS`. Invalid or missing confirmation cannot approve a skip.
+This choice is available for this patch's own release using the merged checkout.
+Review 300 or 0 in the final plan before typing `UPDATE <full merged SHA>`,
+`HERALD` when requested and the displayed SHA-256 digest. The approved plan
+and digest are recorded in the private journal. Keep it and the recovery point.
+Both choices claim the same exclusive job. Zero sets the warning deadline
+to D1 time now. The operator still verifies active maintenance, fences
+writes, invalidates sessions, saves recovery evidence and checks migration,
+upload, routing and health before conditional reopening.
 Verify the serving version, health, D1 pin, normal phase, public mode and
 unchanged flags after conditional reopening. Stop on failure or ambiguity.
 Inspect the journal, ledger and routing before planning recovery. Never replay a

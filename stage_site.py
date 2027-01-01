@@ -1,4 +1,5 @@
 """Build the Pages artifact from a closed list of regular, public files."""
+import os
 import re
 import shutil
 from pathlib import Path
@@ -90,7 +91,19 @@ def check_tree(site, exact):
             check_directory(site / folder, allowed, exact=exact)
 
 
-def stage(root):
+RELOCATION = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>NCME has moved</title></head>
+<body><main><h1>NCME has moved to NCAM</h1>
+<p><a href="https://ncam-api.espyros1997.workers.dev/">Sign in to NCAM</a> and select Market Exchange.</p>
+</main></body></html>
+"""
+
+
+def stage(root, relocate=False):
     site = root / "_site"
     if site.is_symlink() or site.exists():
         check_tree(site, False)
@@ -103,6 +116,13 @@ def stage(root):
         (site / folder).mkdir()
         for name in allowed:
             shutil.copyfile(root / folder / name, site / folder / name)
+    if relocate:
+        (site / "index.html").write_text(RELOCATION, encoding="utf8")
+        shutil.rmtree(site / "assets")
+        check_directory(site, {"data", "index.html"}, {"data"}, exact=True)
+        check_directory(site / "data", {"market.json"}, exact=True)
+        public_snapshot(site / "data/market.json")
+        return
     for name in ROOT_FILES:
         source = root / name
         require(source.is_file() and not source.is_symlink() and source.stat().st_nlink == 1,
@@ -114,6 +134,6 @@ def stage(root):
 
 if __name__ == "__main__":
     try:
-        stage(Path.cwd())
+        stage(Path.cwd(), relocate=os.environ.get("NCME_RELOCATE") == "true")
     except (InvalidMarket, OSError, TypeError, KeyError, AttributeError, ValueError):
         raise SystemExit("Unsafe or incomplete Pages artifact") from None

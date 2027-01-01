@@ -55,14 +55,49 @@ function centre() {
     view = fit(area,width,height);
     pointer(0,0);
 }
+const root=document.documentElement;
+const expand=$("#expand"), panel=$("#panel");
+function fullMap(active) {
+    root.classList.toggle("map-full",active);
+    root.classList.remove("with-panel");
+    panel.setAttribute("aria-expanded","false");
+    expand.setAttribute("aria-pressed",String(active));
+    expand.title=active ? "Exit fullscreen" : "Enter fullscreen";
+    expand.setAttribute("aria-label",expand.title);
+    closeMenu();
+}
+expand.onclick=async()=>{
+    if (root.classList.contains("map-full")) {
+        if (document.fullscreenElement===root) await document.exitFullscreen();
+        fullMap(false);
+    } else {
+        fullMap(true);
+        // Keep the viewport layout when native fullscreen is unavailable or denied.
+        try { await root.requestFullscreen?.(); } catch { /* CSS fallback */ }
+    }
+};
+document.addEventListener("fullscreenchange",()=>{
+    if (!document.fullscreenElement) fullMap(false);
+});
+panel.onclick=()=>panel.setAttribute("aria-expanded",String(root.classList.toggle("with-panel")));
+document.addEventListener("keydown",event=>{
+    if (event.key==="Escape" && !document.fullscreenElement && root.classList.contains("map-full")
+        && !$("dialog[open]") && menu.hidden && !event.defaultPrevented) {
+        event.preventDefault();
+        fullMap(false);
+    }
+});
+
 new ResizeObserver(() => {
+    cancelGesture();
     width = canvas.clientWidth;
     height = canvas.clientHeight;
     const ratio = Math.min(devicePixelRatio,2);
     canvas.width = width*ratio;
     canvas.height = height*ratio;
     if (!width || !height) return;
-    if (autoFit || !view || view.scale<fit(area,width,height).scale) centre();
+    // A user-positioned camera is independent of panel and fullscreen layout.
+    if (autoFit || !view) centre();
     redraw();
 }).observe(canvas);
 async function refreshTerrain() {
@@ -321,7 +356,7 @@ async function archivePage() {
         for (const {id,name} of items) {
             const button=document.createElement("button");
             button.className="archive-link";
-            button.textContent=name;
+            button.textContent=name || id;
             const key=document.createElement("small");
             key.textContent=id;
             button.append(key);
@@ -329,7 +364,7 @@ async function archivePage() {
             button.onclick=()=>{
                 archiveControls(false,true);
                 $("#directory-title").textContent="Ownership history";
-                $("#parcel").textContent=name+" · "+id;
+                $("#parcel").textContent=name ? name+" · "+id : id;
                 entries.replaceChildren();
                 backToArchive.focus();
                 loadHistory(id);
@@ -365,7 +400,7 @@ function openDirectory(manage) {
     archiveControls(false);
     pageToken++;
     $("#directory-title").textContent = manage ? "Manage residents" : "Ownership history";
-    $("#parcel").textContent = inspected.name;
+    $("#parcel").textContent = inspected.name || classification(inspected)[0];
     $("#notice").textContent = username.value = "";
     $("#assignment").hidden = !manage;
     $("#older").hidden = true;
@@ -401,7 +436,7 @@ directory.oncancel = event => { if (busy) event.preventDefault(); };
 function sync() {
     $("#inspect").setAttribute("aria-pressed",String(!drafting));
     $("#draft").setAttribute("aria-pressed",String(drafting));
-    $("#draft").textContent=paused?"Resume draft":"Draft shape";
+    $("#draft").title=paused ? "Resume Edit Claim with Paint" : "Edit Claim with Paint";
     $("#actions").hidden = !drafting;
     $("#add").setAttribute("aria-pressed",String(brush==="add"));
     $("#subtract").setAttribute("aria-pressed",String(brush==="subtract"));
@@ -411,12 +446,12 @@ function sync() {
     $("#save").disabled = !cells.size;
     $("#save").textContent = editing ? "Save boundaries" : "Create property";
     $("#help").textContent = drafting
-        ? (editing ? editing.name+" · " : "")+(brush ? "Drag to "+(brush==="add" ? "paint" : "erase")+". Tap the tool again to pan."
+        ? (editing?.name ? editing.name+" · " : "")+(brush ? "Drag to "+(brush==="add" ? "paint" : "erase")+". Tap the tool again to pan."
             : "Right-drag to paint. Hold Shift to erase. Use Paint or Erase on touch.")
         : "Click to inspect. Drag to pan. Open Tools or right-click for actions.";
     showResidents();
     $("#result").textContent = drafting ? summary(cells.size) : inspected
-        ? [inspected.name,classification(inspected)[0],summary(inspected.chunks.length)].join("\n")
+        ? [inspected.name,classification(inspected)[0],summary(inspected.chunks.length)].filter(Boolean).join("\n")
         : selected ? "Chunk "+selected.join(", ")+" · 256 blocks²\nUnclassified / wilderness" : "No chunk selected";
     redraw();
 }
@@ -441,7 +476,7 @@ function begin(property=null,keys=[]) {
     reset();
     drafting = true;
     editing = property;
-    if (property) brush="add";
+    brush="add";
     replaceCells(property ? property.cells : keys);
     $("#selection").checked = true;
     sync();
@@ -466,12 +501,12 @@ function paint(from,to,erase) {
     }
     redraw();
 }
-function single(point) {
+function single(point,keyboard=false) {
     if (!navigable(point)) return;
     const key = chunk(point).join();
     if (!drafting) return inspect(key);
     const previous = new Set(cells);
-    paint(point,point,brush==="subtract" || (!brush && cells.has(key)));
+    paint(point,point,brush==="subtract" || ((keyboard || !brush) && cells.has(key)));
     record(previous);
 }
 function clear() {
@@ -584,7 +619,9 @@ function form(property=null,action="create",focus="name") {
         $("#failure").textContent="";
         $("#named").hidden=residence;
         $("#name").disabled=deleting || residence;
-        $("#name").required=!deleting && !residence;
+        const optional=$("#kind").value==="public";
+        $("#name").required=!deleting && !residence && !optional;
+        $("#named label").textContent=optional ? "Property name (optional)" : "Property name";
         $("#household").hidden=!residence;
         if (!residence) open=false;
         vacancy.setAttribute("aria-pressed",String(open));
@@ -607,7 +644,7 @@ function form(property=null,action="create",focus="name") {
     kindSelect.oninput=kindSelect.onchange=syncClassification;
     syncClassification();
     $("#heading").textContent = deleting ? "Delete property?" : property ? "Edit property" : "Create property";
-    $("#summary").textContent = deleting ? property.name+" · "+summary(chunks.length)+"\nThis permanently removes the property and releases its chunks." : summary(chunks.length);
+    $("#summary").textContent = deleting ? (property.name || classification(property)[0])+" · "+summary(chunks.length)+"\nThis permanently removes the property and releases its chunks." : summary(chunks.length);
     $("#confirm").className = deleting ? "danger" : "primary";
     $("#confirm").textContent = deleting ? "Delete property" : "Save";
     // Native validation normally runs before submit. Reconcile restored or
@@ -619,8 +656,12 @@ function form(property=null,action="create",focus="name") {
         if (busy) return;
         syncClassification();
         if (!propertyForm.reportValidity()) return;
+        if (needsResidents() && property?.name==="") {
+            $("#failure").textContent="Save a name for this public property before converting it to Private.";
+            return;
+        }
         const keepNumber = generatedResidence(property?.name) && property.name===$("#name").value;
-        if (!deleting && !needsResidents() && !keepNumber && !validPropertyName($("#name").value)) {
+        if (!deleting && !needsResidents() && !keepNumber && !validPropertyName($("#name").value,$("#kind").value)) {
             $("#failure").textContent = "Use 1–64 characters with a letter or number, no markup or outer spaces.";
             $("#name").focus();
             return;
@@ -675,7 +716,7 @@ function closeMenu() {
     returnTo.focus({preventScroll:true});
 }
 function tools(point,x,y,trigger) {
-    if (busy || !navigable(point)) return;
+    if (busy || (!navigable(point) && trigger===canvas)) return;
     const key = chunk(point).join(), property = occupancy.get(key);
     returnTo = trigger;
     menu.replaceChildren();
@@ -710,6 +751,10 @@ function tools(point,x,y,trigger) {
         }
         item("Inspect coordinates",()=>inspect(key));
     }
+    if (!$("#plus").offsetWidth) {
+        item("Zoom in",()=>magnify(1.25));
+        item("Zoom out",()=>magnify(0.8));
+    }
     menu.hidden = false;
     $("#tools").setAttribute("aria-expanded","true");
     menu.style.left = Math.max(4,Math.min(x,innerWidth-menu.offsetWidth-6))+"px";
@@ -730,7 +775,7 @@ document.addEventListener("pointerdown",event=>{
 });
 window.addEventListener("resize",closeMenu);
 document.addEventListener("keydown",event=>{
-    if (dialog.open || directory.open || $("#terrain-manager").open || event.target===$("#plot-query")) return;
+    if (event.defaultPrevented || dialog.open || directory.open || $("#terrain-manager").open || event.target===$("#plot-query")) return;
     if (event.key==="Escape") {
         if (!menu.hidden) closeMenu();
         else if (drafting) { drag=null; reset(); }
@@ -754,7 +799,35 @@ function offset(event) {
     return [event.clientX-rect.left-width/2,event.clientY-rect.top-height/2];
 }
 canvas.oncontextmenu = event => event.preventDefault();
+// Do not commit any stroke until pointerup. Once multi-touch begins, none
+// of the participating fingers can complete a stroke or tap on release.
+const touches=new Map();
+let pinch;
+function cancelGesture() {
+    pinch=null;
+    touches.clear();
+    if (drag?.before) replaceCells(drag.before);
+    drag=null;
+    redraw();
+}
+function fingers() {
+    const [[a,b],[c,d]]=touches.values();
+    return {x:(a+c)/2,y:(b+d)/2,distance:Math.max(1,Math.hypot(a-c,b-d))};
+}
 canvas.onpointerdown = event => {
+    if (event.pointerType==="touch" && !busy && view) {
+        canvas.setPointerCapture(event.pointerId);
+        touches.set(event.pointerId,offset(event));
+        if (touches.size>=2) {
+            if (drag?.before) replaceCells(drag.before);
+            drag=null;
+            const start=fingers();
+            pinch={...start,anchor:locate(view,start.x,start.y),scale:view.scale};
+            redraw();
+            return;
+        }
+    }
+    if (pinch) return;
     if (!event.isPrimary || ![0,2].includes(event.button) || busy || !view || drag) return;
     canvas.focus({preventScroll:true});
     canvas.setPointerCapture(event.pointerId);
@@ -764,6 +837,17 @@ canvas.onpointerdown = event => {
         paint:editor && !paused && (right || !!brush),erase:right ? event.shiftKey : brush==="subtract"};
 };
 canvas.onpointermove = event => {
+    if (touches.has(event.pointerId)) touches.set(event.pointerId,offset(event));
+    if (pinch) {
+        if (touches.size===2) {
+            const {x,y,distance}=fingers();
+            const scale=Math.max(fit(area,width,height).scale,Math.min(10,pinch.scale*distance/pinch.distance));
+            autoFit=false;
+            view={scale,x:pinch.anchor.x-x/scale,z:pinch.anchor.z-y/scale};
+            pointer(x,y);
+        }
+        return;
+    }
     if (!event.isPrimary || !view) return;
     const [x,y] = offset(event);
     if (drag?.id === event.pointerId) {
@@ -788,6 +872,11 @@ canvas.onpointermove = event => {
     pointer(x,y);
 };
 canvas.onpointerup = event => {
+    touches.delete(event.pointerId);
+    if (pinch) {
+        if (!touches.size) pinch=null;
+        return;
+    }
     if (drag?.id !== event.pointerId) return;
     canvas.onpointermove(event);
     const gesture = drag;
@@ -799,17 +888,15 @@ canvas.onpointerup = event => {
         else if (navigable(cursor)) {
             if (drafting) {
                 const p = occupancy.get(chunk(cursor).join());
-                $("#help").textContent = p ? p.name+" · "+classification(p)[0]+" · "+summary(p.chunks.length) : "Unclassified / wilderness";
+                $("#help").textContent = p ? (p.name ? p.name+" · " : "")+classification(p)[0]+" · "+summary(p.chunks.length) : "Unclassified / wilderness";
             } else single(cursor);
         }
     }
 };
-canvas.onlostpointercapture = event => {
-    if (drag?.id !== event.pointerId) return;
-    if (drag.before) replaceCells(drag.before);
-    drag = null;
-    sync();
+canvas.onpointercancel = canvas.onlostpointercapture = event => {
+    if (touches.has(event.pointerId) || drag?.id===event.pointerId) cancelGesture();
 };
+window.addEventListener("blur",cancelGesture);
 canvas.onwheel = event => {
     event.preventDefault();
     if (view && !drag) magnify(event.deltaY < 0 ? 1.25 : 0.8,...offset(event));
@@ -822,7 +909,7 @@ canvas.onkeydown = event => {
         view.x += delta[0]*size;
         view.z += delta[1]*size;
         pointer(0,0);
-    } else if (event.key === "Enter") { pointer(0,0); single(cursor); }
+    } else if (event.key === "Enter") { pointer(0,0); single(cursor,true); }
     else if (event.key==="ContextMenu" || (event.shiftKey && event.key==="F10")) {
         const rect = canvas.getBoundingClientRect();
         tools(view,rect.left+width/2,rect.top+height/2,canvas);
@@ -846,7 +933,7 @@ $("#cancel").onclick=reset;
 $("#inspect").onclick=pauseDraft;
 function pauseDraft() {
     if (drag || busy) return;
-    if (drafting) paused={brush,editing,keys:[...cells],past:[...past],future:[...future]};
+    if (drafting) paused={editing,keys:[...cells],past:[...past],future:[...future]};
     reset();
 }
 $("#draft").onclick=()=>{
@@ -854,7 +941,8 @@ $("#draft").onclick=()=>{
     if (busy || drag) return;
     reset();
     drafting=true;
-    ({brush,editing}=paused);
+    editing=paused.editing;
+    brush="add";
     replaceCells(paused.keys);
     past.push(...paused.past);
     future.push(...paused.future);
@@ -979,15 +1067,19 @@ function renderReviews(flagged) {
 }
 function positionReviews(left,top,step,reserved) {
     for (const [id,{pin,x,z}] of pins) {
-        const px=left+x*step,py=top+z*step;
+        const px=left+x*step;
+        let py=top+z*step;
         pin.hidden=!$("#properties").checked || px<0 || py<0 || px>width || py>height;
+        // Keep actionable markers clear of the toolbar, even on a narrow phone.
+        const bar=controlBoxes[0];
+        if (bar && px>bar.x-bar.w/2-16) py=Math.max(py,bar.y+bar.h/2+17);
         if (!pin.hidden) reserved.push({x:px,y:py,w:26,h:26});
         pin.style.left=px+"px";
         pin.style.top=py+"px";
         if (id===reviewId) {
             reviewBox.hidden=pin.hidden;
             reviewBox.style.left=Math.max(0,Math.min(width-reviewBox.offsetWidth,px+14))+"px";
-            reviewBox.style.top=Math.max(0,Math.min(height-reviewBox.offsetHeight,py))+"px";
+            reviewBox.style.top=Math.max(56,Math.min(height-reviewBox.offsetHeight,py))+"px";
         }
     }
 }
@@ -1062,7 +1154,7 @@ const nameOrder=new Intl.Collator("en",{numeric:true,sensitivity:"base"});
 const byName=(a,b)=>nameOrder.compare(a.name,b.name);
 let searchPage=0;
 function plotLink(p) {
-    const button=textNode("button",p.name);
+    const button=textNode("button",p.name || classification(p)[0]+" · "+p.chunks[0].join(", "));
     button.append(textNode("small",plotStatus(p)));
     button.onclick=()=>visit(p);
     return button;

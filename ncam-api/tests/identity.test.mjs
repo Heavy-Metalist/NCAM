@@ -48,6 +48,29 @@ function keyFor(id) {
         .update("ncam:discord:v1:" + id).digest("hex");
 }
 
+test("OAuth start requires a custom marker and positive same-origin proof even with reduced headers",async()=>{
+    const send=headers=>worker.fetch(new Request(origin+auth,{method:"POST",
+        headers:{"Content-Type":"application/json","X-NCAM-Request":"1",...headers},body:"{}"}),env);
+    for(const headers of [{Origin:origin},{Referer:origin+"/"},{"Sec-Fetch-Site":"same-origin"},
+        {Origin:"null","Sec-Fetch-Site":"same-origin","Sec-Fetch-Mode":"cors","Sec-Fetch-Dest":"empty"}]) {
+        const res=await send(headers);
+        assert.equal(res.status,200);
+        assert.match(res.headers.get("set-cookie"),/Max-Age=300; Secure; HttpOnly; SameSite=Lax/);
+    }
+    for(const [code,headers] of [["missing-origin",{}],["opaque-origin",{Origin:"null"}],
+        ["marker",{Origin:origin,"X-NCAM-Request":""}],["site",{Origin:origin,"Sec-Fetch-Site":"same-site"}],
+        ["site",{"Sec-Fetch-Site":"cross-site",Origin:"null"}],["mode",{Origin:origin,"Sec-Fetch-Mode":"navigate"}],
+        ["destination",{Origin:origin,"Sec-Fetch-Dest":"iframe"}],["referrer",{Origin:origin,Referer:origin+".evil.invalid/?code=private"}],
+        ["origin",{Origin:"https://bad.invalid",Referer:origin+"/"}]]) {
+        const res=await send(headers);
+        assert.equal(res.status,403);
+        assert.equal(res.headers.get("X-NCAM-Start"),code);
+        assert.equal(res.headers.has("set-cookie"),false);
+        assert.deepEqual(await res.json(),{error:"Request unavailable"});
+    }
+    assert.equal((await call("/api/register",{}, {},{Origin:"null","Sec-Fetch-Site":"same-origin"})).status,403);
+});
+
 function call(path, session = {}, data, headers = {}) {
     const post = data !== undefined;
     const init = {method:post ? "POST" : "GET", headers:{
@@ -1082,6 +1105,24 @@ test("Existing private markers survive edits and holds block manual overrides",a
     sql.prepare("UPDATE ncpa_properties SET occupied=0,reclamation_required=1 WHERE id=?").run(id);
     for(const patch of [{...edit,occupied:true},{...edit,kind:"public"},{action:"delete",id}])
         assert.equal((await call(path,admin,{...patch,revision:2})).status,409);
+});
+
+test("Public names are optional, editable and removable on the same parcel",async()=>{
+    const session=await login(owner), path="/api/ncpa/properties",chunks=[[-150,890]];
+    const send=body=>call(path,session,{kind:"public",chunks,...body});
+    const {id}=await (await send({action:"create"})).json();
+    assert.ok(id);
+    for(const [i,name] of ["","Park",""].entries()) {
+        if(i) assert.equal((await send({action:"update",id,revision:i,name})).status,200);
+        const [p]=await (await call(path,session)).json();
+        assert.equal(p.id,id);
+        assert.equal(p.name,name);
+        assert.deepEqual(p.chunks,chunks);
+        assert.equal(p.revision,i+1);
+    }
+    for(const kind of ["private","industrial","landmark","government","harbor"])
+        assert.equal((await send({action:"update",name:"",kind,id,revision:3})).status,400);
+    assert.throws(()=>sql.prepare("UPDATE ncpa_properties SET kind='industrial' WHERE id=?").run(id));
 });
 
 test("NCPA stores punctuated names literally and rejects markup and controls",async()=>{

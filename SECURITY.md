@@ -29,7 +29,7 @@ transitive actions and permission changes before accepting them.
 ## Release boundaries
 
 Follow the [release sequence](README.md#compatible-release-order). Preserve
-the manual main guard. A skipped cron run does no collection. Validate the
+the main restriction and approval variables. A skipped cron run does no collection. Validate the
 private input (32 MiB maximum) and the published baseline separately. The
 export, staging, browser and Worker share a 4 MiB decoded snapshot ceiling.
 Watch export size and runtime costs as it grows. Before changing the limit,
@@ -48,7 +48,7 @@ Keep scripts local and avoid inline handlers.
 
 ## Failed sync, baseline recovery and rollback
 
-1. Suspend manual runs. Record the last healthy deployment ID, source commit,
+1. Unset `NCME_AUTO_SYNC`, drain active jobs and suspend manual runs. Record the last healthy deployment ID, source commit,
    artifact digest, snapshot UTC time, aggregate counts and Worker version.
    Inspect aggregate diagnostics only. A transient Pages error calls for a
    retry after access returns. Never substitute an empty or guessed baseline.
@@ -75,7 +75,7 @@ Keep scripts local and avoid inline handlers.
    is unhealthy, use the verified bundle recovery path instead.
 5. Check published time, counts, charts, quote sources and private navigation
    against the approved release. Confirm normal validation succeeds before
-   resuming manual operation. Keep scheduled collection disabled.
+   resuming manual operation. Restore scheduling only after approval and verification.
 
 ## Discord and Cloudflare
 
