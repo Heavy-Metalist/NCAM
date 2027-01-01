@@ -68,6 +68,58 @@ test("label rectangles fit entirely within concave, hollow and disconnected terr
 });
 
 
+test("label centres use solid interiors at fractional zoom and avoid controls and review pins",()=>{
+    const plot = (chunks,kind="government")=>({
+        name:"Guild Hall",kind,chunks,cells:new Set(chunks.map(c=>c.join())),
+        cx:chunks.reduce((n,[x])=>n+x+0.5,0)/chunks.length,
+        cz:chunks.reduce((n,[,z])=>n+z+0.5,0)/chunks.length
+    });
+    function render(p,step,reserved=[],selected=false) {
+        let box;
+        const ctx={
+            save(){},restore(){},beginPath(){},fill(){},
+            measureText(s) {
+                const width=s.length*parseFloat(this.font.split(" ")[1])*0.6;
+                return {width,actualBoundingBoxLeft:width/2,actualBoundingBoxRight:width/2,
+                    actualBoundingBoxAscent:6,actualBoundingBoxDescent:4};
+            },
+            roundRect(x,y,w,h){box={cx:x+w/2,cy:y+h/2,w,h,text:[]};},
+            fillText(s,x,y){box.text.push([s,this.font,this.fillStyle]);}
+        };
+        labels(ctx,[p],300,200,step,750,600,selected?p:null,reserved);
+        return box;
+    }
+    const rectangle=[[-2,-1],[-1,-1],[0,-1],[1,-1],[-2,0],[-1,0],[0,0],[1,0]];
+    const irregular=plot([...rectangle,[-2,1],[4,2]].reverse());
+    for (const step of [44.25,85,120]) {
+        for (const p of [plot(rectangle),irregular]) {
+            const b=render(p,step);
+            assert.deepEqual([b.cx,b.cy],[300,200]);
+            assert.deepEqual(b.text.at(-1),["Government","600 12px system-ui","#9B7BC7"]);
+        }
+    }
+    const ring=plot(rectangle.concat([[-2,1],[-1,1],[0,1],[1,1]]).filter(([x,z])=>z!==0 || x===-2 || x===1));
+    const b=render(ring,90);
+    assert.deepEqual([b.cx,b.cy],[300,155]);
+    assert.ok(b.h<90);
+    const pin={x:300,y:200,w:26,h:26};
+    const shifted=render(irregular,85,[pin]);
+    assert.ok(Math.abs(shifted.cy-pin.y)>=shifted.h/2+13 && Math.abs(shifted.cy-pin.y)+shifted.h/2<85);
+
+    const small=plot([[0,0]],"private");
+    const open=render(small,76);
+    assert.deepEqual([open.cx,open.cy],[338,238]);
+    assert.deepEqual(open.text.map(t=>t[0]),["Open"]);
+    assert.ok(open.w<76 && open.h<40);
+    small.occupied=true;
+    small.residents=["Long_Username_01"];
+    const fitted=render(small,160);
+    assert.deepEqual(fitted.text.map(t=>t[0]),["Long_Username_01","Private"]);
+    assert.match(fitted.text[0][1],/^600 13px /);
+    assert.equal(render(small,80),undefined);
+    assert.deepEqual(render(small,80,[],true).text.map(t=>t[0]),["Long_Username_01","Private"]);
+});
+
 test("property names accept municipal punctuation without markup or controls",()=>{
     for (const name of ["_East/West; King's Hall","O’Brien & Co. (1)","A".repeat(64)])
         assert.ok(validPropertyName(name));
