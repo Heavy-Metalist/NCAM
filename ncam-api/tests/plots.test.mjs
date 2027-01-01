@@ -48,7 +48,7 @@ test("Caeldun corners and half-open edges at desktop and mobile fit scales",() =
 
 import {stroke} from "../public/plots/geometry.js";
 import {anchor,labels} from "../public/plots/labels.js";
-import {classification,validPropertyName} from "../public/plots/land.js";
+import {classification,validPropertyName,findPlots,available,plotStatus} from "../public/plots/land.js";
 
 test("strokes cross every intervening cell, including narrow diagonal crossings",()=>{
     const a = {x:-2623,z:14049}, b={x:-1809,z:14049};
@@ -186,4 +186,27 @@ test("home fit follows connected imports, not distant settlements or empty bound
         assert.deepEqual(zoom(base,12,10,0.01,full.scale,full),full);
         assert.deepEqual(fit(connectedExtent(terrain,[far]),w,h),base);
     }
+});
+
+test("adjacent same-kind parcels retain their shared perimeter but no internal seam",()=>{
+    const left=outline(new Set(["-2,0","-1,0"])),right=outline(new Set(["0,0"]));
+    assert.equal(left.length,6);
+    assert.ok(!left.some(([x,,u])=>x===-1 && u===-1));
+    for (const edges of [left,right]) assert.ok(edges.some(([x,z,u,v])=>x===0 && u===0 && z===0 && v===1));
+});
+
+test("property search finds every claim and excludes reviews and holds from available vacancies",()=>{
+    const base={name:"River House",kind:"private",residents:[],occupied:0,reviews:[]};
+    const all=[base,{...base,name:"West",residents:["A_B1"],occupied:1},
+        {...base,name:"East",residents:["A_B1","Oak"],occupied:1,reviews:["Oak"]},
+        {...base,name:"North",reclamation_required:1},{...base,kind:"public",name:"River Park"}];
+    assert.deepEqual(findPlots(all,"_b1"),all.slice(1,3));
+    assert.deepEqual(findPlots(all,"riVER"),[base,all[4]]);
+    assert.deepEqual(findPlots(all,"AB1"),[]);
+    assert.deepEqual(findPlots(all,"",true),[base]);
+    assert.deepEqual(findPlots(all,"HoUs",true),[base]);
+    assert.ok(!available({...base,reviews:["Oak"]}));
+    assert.ok(!available({...base,residents:["Oak"]}));
+    assert.deepEqual(all.map(plotStatus),["Private · Vacant","Private · Occupied",
+        "Private · Occupied · Review pending","Private · Vacant · Reclamation required","Public land · Non-residential"]);
 });

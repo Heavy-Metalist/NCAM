@@ -1,4 +1,4 @@
-import {classification} from "./land.js";
+import {classification,available} from "./land.js";
 
 // Find a fully occupied rectangle nearest the centroid. A bounding box or
 // centroid alone can land in a courtyard or between disconnected islands.
@@ -88,7 +88,7 @@ function candidate(ctx,p,left,top,step,width,height,priority) {
     // complete padded background, including the subtitle, before drawing.
     // Only the map substitutes residents. Cap height for large households.
     const residents = p.kind==="private" && p.occupied ? p.residents : null;
-    const open = p.kind==="private" && !p.occupied && !p.reclamation_required && !p.residents?.length;
+    const open = available(p);
     const names = residents?.length ? residents.slice(0,6) : [open ? "Open" : p.name];
     if (residents?.length>6) names.push("+"+(residents.length-6)+" more");
     const signature = names.join("\n");

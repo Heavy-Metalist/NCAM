@@ -3,7 +3,7 @@ import {terrain as home} from "./terrain.js";
 import {WORLD_LIMIT} from "./terrain-layout.js";
 import {TileRenderer} from "./terrain-render.js";
 import {setupTerrainManager} from "./terrain-import.js";
-import {classification,kinds,validPropertyName,generatedResidence,validResident} from "./land.js";
+import {classification,plotStatus,findPlots,kinds,validPropertyName,generatedResidence,validResident} from "./land.js";
 import {labels,anchor} from "./labels.js";
 import {stroke,fit,connectedExtent,inside,chunk,locate,outline,size,zoom} from "./geometry.js";
 
@@ -124,7 +124,6 @@ function draw() {
             ctx.globalAlpha = $("#opacity").valueAsNumber/100;
             for (const [x,z] of property.chunks) if(x>=x0&&x<x1&&z>=z0&&z<z1)ctx.fillRect(x,z,1,1);
             ctx.globalAlpha = 1;
-            border(property.edges,color,step);
         }
     }
     if ($("#grid").checked && step>=3) {
@@ -134,6 +133,10 @@ function draw() {
         ctx.lineWidth = 1/step;
         ctx.strokeStyle = "#d3e6ee3f";
         ctx.stroke();
+    }
+    // Stroke each parcel after all fills and the grid, in CSS pixels.
+    if ($("#properties").checked) {
+        for (const property of records) border(property.edges,"#0b1422",step,1.25);
     }
     if (inspected && $("#properties").checked) {
         ctx.setLineDash([3/step,7/step]);
@@ -172,10 +175,10 @@ function pointer(x,y) {
     redraw();
 }
 
-function border(edges,color,step) {
+function border(edges,color,step,width=2) {
     ctx.beginPath();
     for (const [x,z,u,v] of edges) { ctx.moveTo(x,z); ctx.lineTo(u,v); }
-    ctx.lineWidth = 2/step;
+    ctx.lineWidth = width/step;
     ctx.strokeStyle = color;
     ctx.stroke();
 }
@@ -221,7 +224,7 @@ function listResidents() {
 async function changeResident(action,name) {
     if (busy || !editor || inspected?.kind!=="private") return;
     if (action==="assign" && !eligible(name)) {
-        $("#notice").textContent="Choose an unassigned guildmember from the accepted roster.";
+        $("#notice").textContent="Choose a guildmember from the accepted roster.";
         return;
     }
     if (!validResident(name)) {
@@ -244,6 +247,7 @@ async function changeResident(action,name) {
         if (!inspected) return directory.close();
         toast("Residents updated");
         username.value = "";
+        showChoices(username);
         listResidents();
         $("#notice").textContent = "";
     } catch (error) {
@@ -424,6 +428,7 @@ function begin(property=null,keys=[]) {
     reset();
     drafting = true;
     editing = property;
+    if (property) brush="add";
     replaceCells(property ? property.cells : keys);
     $("#selection").checked = true;
     sync();
@@ -444,7 +449,7 @@ function historyStep(source,target) {
 function paint(from,to,erase) {
     for (const key of new Set(working.flatMap(r=>[...stroke(from,to,r)]))) {
         if (erase) cells.delete(key);
-        else if (cells.size<4096 && (!occupancy.has(key) || occupancy.get(key)===editing)) cells.add(key);
+        else if (cells.size<4096 && (!occupancy.has(key) || occupancy.get(key).id===editing?.id)) cells.add(key);
     }
     redraw();
 }
@@ -506,6 +511,7 @@ async function refresh(background=false) {
     const flagged=records.filter(p=>p.reviews.length);
     if (editor) renderPopulation(data.population,flagged.length);
     renderReviews(flagged);
+    renderSearch();
     if (background) {
         sync();
         if (editing && list.find(p=>p.id===editing.id)?.revision!==editing.revision)
@@ -518,7 +524,7 @@ for (const [kind,[title]] of Object.entries(kinds)) {
     $("#kind").add(new Option(title,kind));
 }
 function eligible(name) {
-    return Array.from($("#eligible").options).some(o=>o.value.toLowerCase()===name.toLowerCase());
+    return roster.some(n=>n.toLowerCase()===name.toLowerCase());
 }
 const initialResidents = $("#initial-residents");
 function addResidentField(first=false) {
@@ -554,9 +560,11 @@ function form(property=null,action="create",focus="name") {
 
     $("#fields").hidden = deleting;
     $("#name").value = property?.name || "";
-    $("#kind").value = property?.kind || "public";
+    $("#kind").value = property?.kind ?? "private";
     $("#kind").disabled = !!property?.residents.length;
     initialResidents.replaceChildren();
+    const vacancy=$("#open-vacancy");
+    let open=false;
     const needsResidents = () => !deleting && property?.kind!=="private" && $("#kind").value==="private";
     function syncClassification() {
         const residence=needsResidents();
@@ -565,13 +573,23 @@ function form(property=null,action="create",focus="name") {
         $("#name").disabled=deleting || residence;
         $("#name").required=!deleting && !residence;
         $("#household").hidden=!residence;
+        if (!residence) open=false;
+        vacancy.setAttribute("aria-pressed",String(open));
+        $("#occupants").hidden=open;
+        $("#residence-note").textContent=(open ? "No resident will be assigned. " : "")+
+            (property ? "The property name will be kept." : "A residence number will be assigned on save.");
         if (residence && !initialResidents.childElementCount) addResidentField(true);
         for (const input of initialResidents.querySelectorAll("input")) {
-            input.disabled=!residence;
-            input.required=residence;
+            input.disabled=!residence || open;
+            input.required=!input.disabled;
         }
         $("#hint").textContent = $("#kind").value==="landmark" ? "Churches, parks, monuments and cultural sites." : "";
     }
+    vacancy.onclick=()=>{
+        if (busy) return;
+        open=!open;
+        syncClassification();
+    };
     const kindSelect=$("#kind");
     kindSelect.oninput=kindSelect.onchange=syncClassification;
     syncClassification();
@@ -599,11 +617,13 @@ function form(property=null,action="create",focus="name") {
         if (!deleting) {
             const kind = $("#kind").value;
             Object.assign(body,{kind,chunks});
-            if (needsResidents()) {
+            if (needsResidents() && open) {
+                body.occupied=false;
+            } else if (needsResidents()) {
                 const names=Array.from(initialResidents.querySelectorAll("input"),field=>field.value);
                 if (!names.length || !names.every(n=>validResident(n)&&eligible(n)) ||
                         new Set(names.map(n=>n.toLowerCase())).size!==names.length) {
-                    $("#failure").textContent="Select distinct unassigned guildmembers from the accepted roster.";
+                    $("#failure").textContent="Select distinct guildmembers from the accepted roster.";
                     return;
                 }
                 body.residents=names;
@@ -629,7 +649,7 @@ function form(property=null,action="create",focus="name") {
         }
     };
     dialog.showModal();
-    $(deleting ? "#back" : "#"+focus).focus();
+    $(deleting ? "#back" : needsResidents() ? "#first-resident" : "#"+focus).focus();
 }
 $("#back").onclick = () => dialog.close();
 dialog.oncancel = event => { if (busy) event.preventDefault(); };
@@ -697,7 +717,7 @@ document.addEventListener("pointerdown",event=>{
 });
 window.addEventListener("resize",closeMenu);
 document.addEventListener("keydown",event=>{
-    if (dialog.open || directory.open || $("#terrain-manager").open) return;
+    if (dialog.open || directory.open || $("#terrain-manager").open || event.target===$("#plot-query")) return;
     if (event.key==="Escape") {
         if (!menu.hidden) closeMenu();
         else if (drafting) { drag=null; reset(); }
@@ -810,11 +830,12 @@ $("#home").onclick = ()=>{area=overviewArea;selectRegion.value="home";rememberCa
 $("#clear").onclick = clear;
 let paused=null;
 $("#cancel").onclick=reset;
-$("#inspect").onclick=()=>{
+$("#inspect").onclick=pauseDraft;
+function pauseDraft() {
     if (drag || busy) return;
     if (drafting) paused={brush,editing,keys:[...cells],past:[...past],future:[...future]};
     reset();
-};
+}
 $("#draft").onclick=()=>{
     if (!paused) return begin();
     if (busy || drag) return;
@@ -834,7 +855,7 @@ for (const tool of ["add","subtract"]) $("#"+tool).onclick = () => {
     brush = brush===tool ? null : tool;
     sync();
 };
-for (const input of document.querySelectorAll("aside input")) input.oninput = () => {
+for (const input of document.querySelectorAll("aside input:not([type=search])")) input.oninput = () => {
     $("#percent").textContent = $("#opacity").value+"%";
     redraw();
 };
@@ -847,6 +868,11 @@ async function initialize() {
     csrf = session.csrf;
     $("#role").textContent = grant.level;
     editor = grant.level==="Editor";
+    if (editor) {
+        searchMode.add(new Option("Available vacancies","vacant"));
+        searchMode.add(new Option("Guildmember claims","members"));
+        searchMode.hidden=false;
+    }
     await refresh();
     await refreshTerrain();
     if(session.owner){$("#terrain-manage").hidden=false;setupTerrainManager(csrf,refreshTerrain);}
@@ -858,18 +884,59 @@ initialize().catch(()=>{ $("#error").textContent="Unable to load properties. Rel
 window.onpageshow = event => { if (event.persisted) location.reload(); };
 
 const pins=new Map(), reviewBox=$("#review-box");
-function updatePicker(population,recordsForPicker) {
-    const assigned=new Set(recordsForPicker.flatMap(p=>p.residents.map(n=>n.toLowerCase())));
-    const free=population.names.filter(n=>!assigned.has(n.toLowerCase()));
-    $("#eligible").replaceChildren(...free.map(name=>new Option(name,name)));
-    return free;
+let roster=[], claims=new Map(), residentsById=new Map();
+function showChoices(field) {
+    const query=field?.value.toLowerCase() || "";
+    const excluded=field===username ? (residentsById.get(inspected?.id) ?? new Set()) : new Set(
+        Array.from(initialResidents.querySelectorAll("input")).filter(f=>f!==field).map(f=>f.value.toLowerCase()));
+    const options=[];
+    for (const name of roster) {
+        const key=name.toLowerCase(), count=claims.get(key)?.length || 0;
+        if (excluded.has(key) || (query ? !key.includes(query) : count>0)) continue;
+        const option=new Option(name,name);
+        if (query) option.label=name+" · "+count+(count===1?" claim":" claims");
+        options.push(option);
+    }
+    $("#eligible").replaceChildren(...options);
+}
+for (const event of ["focusin","input"]) document.addEventListener(event,e=>{
+    if (editor && e.target.matches('input[list="eligible"]')) showChoices(e.target);
+});
+
+function updatePicker(population,list) {
+    roster=population.names;
+    claims=new Map();
+    residentsById=new Map();
+    for (const property of list) {
+        if (property.kind!=="private") continue;
+        const keys=new Set(property.residents.map(name=>name.toLowerCase()));
+        residentsById.set(property.id,keys);
+        for (const key of keys) {
+            if (!claims.has(key)) claims.set(key,[]);
+            claims.get(key).push(property);
+        }
+    }
+    showChoices(document.activeElement.matches('input[list="eligible"]') ? document.activeElement : null);
+    return roster.filter(n=>!claims.has(n.toLowerCase()));
 }
 
 function renderPopulation(population,reviewCount) {
     const free=updatePicker(population,records);
     $("#population").hidden=false;
-    $("#counts").textContent=(population.ready ? population.names.length+" members · "+free.length+" unassigned" : "No accepted roster")+
-        " · "+records.filter(p=>p.kind==="private").length+" private plots · "+reviewCount+" for review";
+    const privatePlots=records.filter(p=>p.kind==="private");
+    const occupied=privatePlots.filter(p=>p.occupied).length;
+    const totals=[
+        ["Private properties",privatePlots.length],
+        ["Occupied",occupied],
+        ["Vacant",privatePlots.length-occupied],
+        ["Unassigned members",population.ready ? free.length : "—"],
+        ["Plots pending review",reviewCount]
+    ];
+    $("#counts").replaceChildren(...totals.map(([label,count])=>{
+        const row=document.createElement("div");
+        row.append(textNode("dt",label),textNode("dd",count));
+        return row;
+    }));
     $("#unassigned").textContent=population.ready ? free.join(", ") || "None" : "Unavailable";
 }
 
@@ -885,9 +952,7 @@ function renderReviews(flagged) {
         const [x,z]=anchor(p,1,1);
         pins.set(p.id,{pin,x,z,p});
         link.onclick=()=>{
-            autoFit=false;
-            view={...view,x:x*size,z:z*size};
-            openReview(p);
+            if (visit(p)) openReview(p);
         };
         pin.onclick=()=>openReview(p);
         if (editor) $("#reviews").append(link);
@@ -953,3 +1018,91 @@ function openReview(p) {
     close.focus({preventScroll:true});
     redraw();
 }
+
+function textNode(tag,value) {
+    const node=document.createElement(tag);
+    node.textContent=value;
+    return node;
+}
+
+// Keep live property IDs as the navigation targets, including for irregular plots.
+function visit({id}) {
+    const p=records.find(plot=>plot.id===id);
+    if (busy || drag || !view || !p) return false;
+    if (drafting) pauseDraft();
+    reviewId=null;
+    reviewBox.hidden=true;
+    const [x,z]=anchor(p,1,1);
+    autoFit=false;
+    view={...view,x:x*size,z:z*size};
+    pointer(0,0);
+    inspect(chunk(cursor).join());
+    $("aside").scrollTop=0;
+    canvas.scrollIntoView({block:"nearest"});
+    canvas.focus({preventScroll:true});
+    return true;
+}
+
+const searchMode=$("#search-mode"), searchInput=$("#plot-query"), matches=$("#matches");
+const nameOrder=new Intl.Collator("en",{numeric:true,sensitivity:"base"});
+const byName=(a,b)=>nameOrder.compare(a.name,b.name);
+let searchPage=0;
+function plotLink(p) {
+    const button=textNode("button",p.name);
+    button.append(textNode("small",plotStatus(p)));
+    button.onclick=()=>visit(p);
+    return button;
+}
+function renderSearch() {
+    if (!$("#find").open) return;
+    const members=editor && searchMode.value==="members";
+    const term=searchInput.value.trim().toLowerCase();
+    const results=members ? roster.filter(name=>name.toLowerCase().includes(term))
+        : !editor && !term ? [] : findPlots(records,term,editor && searchMode.value==="vacant").sort(byName);
+    const pages=Math.ceil(results.length/10);
+    searchPage=Math.max(0,Math.min(searchPage,pages-1));
+    const top=matches.scrollTop;
+    const content=document.createDocumentFragment();
+    for (const result of results.slice(searchPage*10,searchPage*10+10)) {
+        if (!members) {
+            content.append(plotLink(result));
+            continue;
+        }
+        const plots=(claims.get(result.toLowerCase()) || []).slice().sort(byName);
+        content.append(textNode("strong",result+" · "+plots.length+(plots.length===1?" claim":" claims")));
+        for (const p of plots) content.append(plotLink(p));
+    }
+    if (!results.length) content.append(textNode("p",!editor && !term ? "Enter a property or resident name."
+        : members && !roster.length ? "No accepted guildmembers available." : "No matches."));
+    matches.replaceChildren(content);
+    matches.scrollTop=top;
+    $("#match-pages").hidden=pages<=1;
+    $("#page-count").textContent=(searchPage+1)+" / "+pages;
+    $("#earlier").disabled=searchPage===0;
+    $("#later").disabled=searchPage+1>=pages;
+}
+function changePage(page) {
+    searchPage=page;
+    matches.scrollTop=0;
+    renderSearch();
+}
+$("#find").ontoggle=renderSearch;
+$("#earlier").onclick=()=>changePage(searchPage-1);
+$("#later").onclick=()=>changePage(searchPage+1);
+searchInput.oninput=()=>changePage(0);
+searchMode.onchange=()=>{
+    searchInput.placeholder=searchMode.value==="members" ? "Guildmember username" :
+        searchMode.value==="vacant" ? "Vacant property name" : "Property or resident";
+    searchInput.setAttribute("aria-label",searchInput.placeholder);
+    changePage(0);
+};
+
+for (const [label,color] of [...Object.values(kinds),classification({kind:"private",occupied:false})]) {
+    const row=document.createElement("li"), swatch=document.createElement("i");
+    swatch.style.backgroundColor=color;
+    row.append(swatch,label==="Private" ? "Private · Occupied" : label);
+    $("#legend ul").append(row);
+}
+const reviewKey=document.createElement("li");
+reviewKey.append(textNode("b","!"),"Orange · Ownership review");
+$("#legend ul").append(reviewKey);

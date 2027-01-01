@@ -484,6 +484,8 @@ try {
         };
         const privateOptions = "Array.from(document.querySelector('#kind').options).filter(o=>['private','taken'].includes(o.value)).map(o=>o.text).join('|')";
         assert.equal(await evaluate(privateOptions),"Private");
+        assert.ok(await evaluate("document.querySelector('#kind').value==='private' && document.activeElement.id==='first-resident'"));
+        await evaluate("document.querySelector('#kind').value='public';document.querySelector('#kind').dispatchEvent(new Event('change'))");
         await evaluate("document.querySelector('#name').value='<invalid>'");
         await tap("#confirm");
         assert.ok(await evaluate("document.querySelector('dialog').open && !!document.querySelector('#failure').textContent"));
@@ -510,6 +512,7 @@ try {
             await evaluate("Array.from(document.querySelectorAll('#menu button')).find(b=>b.textContent==='"+title+"').click()");
         };
         await tool("Change plot type");
+        assert.ok(await evaluate("document.querySelector('#kind').value==='public' && document.querySelector('#household').hidden"));
         assert.equal(await evaluate(privateOptions),"Private");
         await evaluate("document.querySelector('#kind').value='private';document.querySelector('#kind').dispatchEvent(new Event('change'))");
         await tap("#confirm");
@@ -520,6 +523,9 @@ try {
         assert.ok((await result()).startsWith(longName+"\nPrivate"));
         assert.ok(await evaluate("!Array.from(document.querySelector('#eligible').options).some(o=>o.value==='River_01')"));
         await tap("#manage");
+        await evaluate("document.querySelector('#resident').value='i'; document.querySelector('#resident').dispatchEvent(new Event('input',{bubbles:true}))");
+        assert.ok(await evaluate(`!document.querySelector('#eligible option[value="River_01"]') &&
+            document.querySelector('#eligible option[value="Birch"]')?.label==='Birch · 0 claims'`));
         await evaluate("document.querySelector('#resident').value='Oak'");
         await tap("#assignment button");
         await waitFor("document.querySelector('#assigned').textContent.includes('Oak')");
@@ -534,10 +540,28 @@ try {
         await tool("Rename property");
         await submit("Civic Park","landmark");
         await tool("Edit boundaries");
+        assert.ok(await evaluate("document.querySelector('#add').getAttribute('aria-pressed')==='true' && document.querySelector('#undo').disabled"));
+        assert.ok((await result()).startsWith("7 chunks"));
+        await tap("#subtract");
+        await key("Enter");
+        assert.ok((await result()).startsWith("6 chunks"));
+        await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+        await delay(250);
+        await tap("#inspect");
+        await tap("#draft");
+        assert.ok(await evaluate("document.querySelector('#subtract').getAttribute('aria-pressed')==='true'"));
+        await tap("#undo");
+        assert.ok((await result()).startsWith("7 chunks"));
+        await tap("#redo");
+        assert.ok((await result()).startsWith("6 chunks"));
+        await tap("#add");
+        await key("Enter");
+        assert.ok((await result()).startsWith("7 chunks"));
         // Minimum zoom now restores the overview. The draft already extends north.
         await key("ArrowDown");
         await key("Enter");
         await tap("#save");
+        assert.ok(await evaluate("document.querySelector('#kind').value==='landmark'"));
         await submit("Civic Park","landmark");
         assert.ok((await result()).includes("8 chunks"));
         await evaluate("document.querySelector('#opacity').value=70;document.querySelector('#opacity').dispatchEvent(new Event('input'))");
@@ -583,6 +607,7 @@ try {
         await tap("#confirm");
         await waitFor("document.querySelector('#result').textContent.startsWith('Residence #1') && document.querySelector('#assigned').textContent==='Birch, River_01'");
         await tool("Rename property");
+        assert.ok(await evaluate("document.querySelector('#kind').value==='private' && document.querySelector('#household').hidden"));
         await submit("Harbour House","private");
         await tap("#timeline");
         await waitFor("document.querySelector('#entries').children.length===2 && document.querySelector('#entries').textContent.includes('Residence #1')");
@@ -633,6 +658,52 @@ try {
         await tap("#assignment button");
         await waitFor("labelsSeen.includes('New_Oak') && document.querySelector('#assigned').textContent==='New_Oak'");
         await tap("#done");
+        // Exercise the new picker and directories within the real editor.
+        await tap("#home");
+        await tap("#draft");
+        await key("ArrowRight");
+        await key("ArrowRight");
+        await key("Enter");
+        await tap("#save");
+        await tap("#open-vacancy");
+        assert.ok(await evaluate("document.querySelector('#occupants').hidden && !document.querySelector('#first-resident').willValidate"));
+        await tap("#confirm");
+        await waitFor("document.querySelector('#result').textContent.startsWith('Residence #2\\nVacant private land')");
+        const search=async(mode,term)=>{
+            await evaluate(`document.querySelector('#find').open=true;
+                document.querySelector('#search-mode').value=${JSON.stringify(mode)};
+                document.querySelector('#search-mode').dispatchEvent(new Event('change'));
+                document.querySelector('#plot-query').value=${JSON.stringify(term)};
+                document.querySelector('#plot-query').dispatchEvent(new Event('input'))`);
+        };
+        await search("vacant","DeNcE");
+        assert.ok(await evaluate("document.querySelector('#matches button').textContent.includes('Residence #2')"));
+        assert.equal(await evaluate("Array.from(document.querySelectorAll('#counts dd'),n=>n.textContent).join()"),"2,1,1,4,0");
+        await tap("#home");
+        await tap("#matches button");
+        assert.equal(await evaluate("document.querySelector('#block').textContent"),"X -2184   Z 14456");
+        await tap("#manage");
+        await evaluate("document.querySelector('#resident').value='new_OAK'");
+        await tap("#assignment button");
+        await waitFor("document.querySelector('#assigned').textContent==='New_Oak' && !document.querySelector('#matches button')");
+        await tap("#done");
+        await search("plots","W_oa");
+        assert.equal(await evaluate("document.querySelectorAll('#matches button').length"),2);
+        await search("members","W_oa");
+        assert.ok(await evaluate("document.querySelector('#matches strong').textContent==='New_Oak · 2 claims'"));
+        await tap("#draft");
+        await key("ArrowRight");
+        await key("Enter");
+        await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+        await delay(250);
+        assert.ok(await evaluate("document.querySelector('#plot-query').value==='W_oa' && document.querySelector('#search-mode').value==='members' && document.querySelectorAll('#matches button').length===2"));
+        await tap("#matches button");
+        assert.ok((await result()).startsWith("Harbour House"));
+        await tap("#draft");
+        assert.ok((await result()).startsWith("1 chunk"));
+        await tap("#cancel");
+        await tap("#legend summary");
+        assert.ok(await evaluate("document.querySelectorAll('#legend li').length===8 && document.documentElement.scrollWidth<=innerWidth"));
         await tap("#clear");
         for (const id of ["terrain","grid","labels","selection","properties","plus","minus","home","clear"])
             await tap("#"+id);

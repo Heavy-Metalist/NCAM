@@ -450,7 +450,7 @@ From the repository root, review the plan before separately authorizing executio
 
 Require normal, public, no window or gate, exact active/latest serving pin,
 private EU R2, unchanged flags and secret inventory. The only pending migration
-must be 0012_ownership_review.sql (none on a later code-only update). Check its
+must be 0013_multiple_claims.sql on the 0012 baseline (none on a later code-only update). Check its
 digest. Approve only the reviewed plan, including UPDATE followed by the full
 commit and HERALD when requested. Preserve the journal and recovery point.
 The five-minute warning precedes exclusive lock, migration and reviewed upload.

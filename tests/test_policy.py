@@ -656,13 +656,13 @@ class PolicyTest(unittest.TestCase):
             self.assertFalse(any(v=="true" for v in close.p["flags"].values()))
 
     def test_public_update_migrates_under_fence_and_preserves_flags(self):
-        self.provider=p=Provider(migration_count=11)
+        self.provider=p=Provider(migration_count=12)
         self.addCleanup(p.db.sql.close)
         with self.assertRaises(ValueError):
             p.operator("update")
         next(x for x in p.active["bindings"] if x["name"]=="NCAM_ACCESS_MODE")["text"]="public"
         api=p.operator("update")
-        self.assertEqual([x["name"] for x in api.p["pending"]],["0012_ownership_review.sql"])
+        self.assertEqual([x["name"] for x in api.p["pending"]],["0013_multiple_claims.sql"])
         self.assertEqual(api.desired["flags"],api.p["flags"])
         def wrangler(*args):
             self.assertEqual(p.db.state()["phase"],"active")
