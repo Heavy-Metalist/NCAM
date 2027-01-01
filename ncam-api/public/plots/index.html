@@ -42,9 +42,22 @@
             <button id="manage" hidden>Manage residents</button>
             <button id="timeline">Ownership history</button>
           </div>
+          <details id="find">
+            <summary>Find property</summary>
+            <select id="search-mode" aria-label="Directory" hidden>
+              <option value="plots">All properties</option>
+            </select>
+            <input id="plot-query" type="search" aria-label="Search properties" placeholder="Property or resident" maxlength="64" autocomplete="off" spellcheck="false">
+            <div id="matches"></div>
+            <div id="match-pages" class="modes" hidden>
+              <button id="earlier" aria-label="Previous results">‹</button>
+              <small id="page-count" aria-live="polite"></small>
+              <button id="later" aria-label="Next results">›</button>
+            </div>
+          </details>
           <details id="population" hidden>
             <summary>Guild &amp; ownership</summary>
-            <p id="counts"></p>
+            <dl id="counts"></dl>
             <strong>Unassigned members</strong>
             <p id="unassigned"></p>
             <strong>Ownership review</strong>
@@ -61,6 +74,10 @@
           <p id="error" role="alert"></p>
         </div>
         <div class="card">
+          <details id="legend">
+            <summary>Map legend</summary>
+            <ul></ul>
+          </details>
           <h2>Map layers</h2>
           <label for="terrain-region">Navigate to region</label>
           <select id="terrain-region"><option value="home">New Constance</option></select>
@@ -86,10 +103,13 @@
             <input id="name" maxlength="64" required autocomplete="off">
           </div>
           <div id="household" hidden>
-            <label for="first-resident">Minecraft username</label>
-            <div id="initial-residents"></div>
-            <button type="button" id="another">Add resident</button>
-            <small>A residence number will be assigned on save.</small>
+            <button type="button" id="open-vacancy" aria-pressed="false">Open — Vacant property</button>
+            <div id="occupants">
+              <label for="first-resident">Minecraft username</label>
+              <div id="initial-residents"></div>
+              <button type="button" id="another">Add resident</button>
+            </div>
+            <small id="residence-note"></small>
           </div>
           <label for="kind">Land classification</label>
           <select id="kind"></select>

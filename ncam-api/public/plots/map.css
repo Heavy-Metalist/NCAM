@@ -116,3 +116,23 @@ dialog small { display:block }
 #review-box {position:absolute;z-index:6;background:#19222e;padding:12px;max-height:90%;overflow:auto;width:min(280px,95%);border:1px solid #648cb7;overflow-wrap:anywhere}
 #review-box button {margin:4px}
 #review-box strong {display:block;color:#d9b76e}
+
+#find, #legend { margin:10px 0; font-size:14px }
+#legend { margin:0 0 12px; padding-bottom:10px; border-bottom:1px solid var(--line) }
+aside summary { color:var(--gold); cursor:pointer; padding:4px 0 }
+#legend ul { padding:0; margin:4px 0; list-style:none }
+#legend li { display:flex; align-items:center; gap:8px; padding:2px 0 }
+#legend i { width:14px; height:14px; border:1px solid #0b1422; border-radius:2px }
+#legend b { color:#fff; background:#1262ac; border:1px solid #bddcff; border-radius:50%; width:14px; text-align:center; font:700 11px/12px system-ui }
+#open-vacancy { width:100%; margin-bottom:6px }
+#residence-note { margin:6px 0; color:#b8c5d5 }
+#search-mode, #plot-query { width:100%; height:auto; margin:5px 0; padding:8px; font:inherit; border:1px solid #435368; background:#111720; color:inherit; border-radius:4px }
+#matches, #reviews, #unassigned { max-height: min(32dvh,260px); overflow:auto; overflow-wrap:anywhere; font-size:13px }
+#matches button { display:block; width:100%; text-align:left; margin:4px 0; padding:6px 8px; overflow-wrap:anywhere }
+#matches small { display:block; color:#aabbd0 }
+#matches strong { display:block; margin-top:7px; color:var(--gold) }
+#match-pages { align-items:center; margin-top:5px }
+#match-pages button { padding:4px; font-size:18px }
+#counts { margin:5px 0 10px; font-size:13px; font-variant-numeric:tabular-nums }
+#counts div { display:flex; justify-content:space-between; border-bottom:1px solid var(--line); padding:3px 0 }
+#counts dd { color:var(--gold); font-weight:600; margin:0 }

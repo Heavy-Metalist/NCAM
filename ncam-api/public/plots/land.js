@@ -25,3 +25,21 @@ export function generatedResidence(name) {
 export function validResident(name) {
     return typeof name==="string" && /^[A-Za-z0-9_]{3,16}$/.test(name);
 }
+
+export function available(p) {
+    return p.kind==="private" && !p.occupied && !p.residents?.length &&
+        !p.reviews?.length && !p.reclamation_required;
+}
+
+export function plotStatus(p) {
+    if (p.kind!=="private") return kinds[p.kind][0]+" · Non-residential";
+    if (p.reviews.length) return "Private · Occupied · Review pending";
+    if (p.occupied) return "Private · Occupied";
+    return p.reclamation_required ? "Private · Vacant · Reclamation required" : "Private · Vacant";
+}
+
+export function findPlots(plots,query,vacancies=false) {
+    const term=query.trim().toLowerCase();
+    return plots.filter(p=>(!vacancies || available(p)) &&
+        (p.name.toLowerCase().includes(term) || p.residents.some(name=>name.toLowerCase().includes(term))));
+}

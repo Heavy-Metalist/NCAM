@@ -35,6 +35,12 @@ export async function history(db,id,before) {
     return Response.json({events:results.slice(0,50),next:results.length>50 ? results[49].sequence : null});
 }
 
+// An explicit vacancy has no username, household or editable name payload.
+// Existing private plots must use the individual removal/review actions.
+function opening(body) {
+    return body.kind==="private" && body.occupied===false && !Object.hasOwn(body,"name");
+}
+
 async function validate(db,body) {
     const {action,id,revision,name,kind,chunks} = body;
     if (["assign","remove","restore","dismiss"].includes(action)) {
@@ -57,7 +63,7 @@ async function validate(db,body) {
             const names=body.residents;
             check(Array.isArray(names) && names.length>0 && names.every(validResident));
             check(new Set(names.map(n=>n.toLowerCase())).size===names.length);
-        } else {
+        } else if (!opening(body)) {
             check(action!=="create" || kind!=="private");
             keys.push("name");
             check(validPropertyName(name) || (action==="update" && generatedResidence(name)));
@@ -104,7 +110,7 @@ export async function properties(db,session,body,includePopulation=false) {
     }
     await validate(db,body);
     // Resolve only exact normalized matches. The INSERT trigger rechecks
-    // eligibility and cross-property uniqueness even after concurrent edits.
+    // eligibility and the per-property key still prevents duplicates.
     if (body.action==="assign" || body.residents) {
         const {results}=await db.prepare("SELECT username_key,username FROM guild_members").all();
         const roster=new Map(results.map(m=>[m.username_key,m.username]));
@@ -128,7 +134,7 @@ export async function properties(db,session,body,includePopulation=false) {
     const id = action === "create" ? random() : body.id;
     // Preserve the saved state on legacy private edits that omit the flag.
     const occupied = kind !== "private" ? 0 : body.occupied === undefined ? null : Number(body.occupied);
-    let statement,assignments;
+    let statement,followUp;
     if (action==="restore" || action==="dismiss") {
         statement=db.prepare(`INSERT INTO ncpa_decisions(property_id,username,action,occurred,actor_ref,confirmed)
             SELECT p.id,r.username,?,?,CASE WHEN ?=1 THEN 'owner' ELSE
@@ -160,19 +166,26 @@ export async function properties(db,session,body,includePopulation=false) {
               AND (r.username IS NULL)=? AND ${live}`)
             .bind(body.username,action,time,Number(session.owner),session.key,body.username,
                 id,world,revision,Number(action==="assign"),...guard);
-    } else if (body.residents) {
+    } else if (body.residents || opening(body)) {
         // The batch is serialized. Conversion keeps the stored name and does
         // not touch the residence counter. Only a successful write can assign.
         statement = action==="update" ? db.prepare(`UPDATE ncpa_properties
-            SET kind='private',occupied=1,chunks=?,revision=revision+1
+            SET kind='private',occupied=?,chunks=?,revision=revision+1
             WHERE id=? AND world=? AND revision=? AND kind<>'private'
             AND reclamation_required=0 AND ${live}`)
-            .bind(JSON.stringify(chunks),id,world,revision,...guard)
+            .bind(occupied,JSON.stringify(chunks),id,world,revision,...guard)
             : db.prepare(`INSERT INTO ncpa_properties(id,world,name,kind,occupied,chunks)
-            SELECT ?,?,'Residence #' || (last_number+1),'private',1,?
+            SELECT ?,?,'Residence #' || (last_number+1),'private',?,?
             FROM ncpa_residence_sequence WHERE singleton=1 AND ${live}`)
-            .bind(id,world,JSON.stringify(chunks),...guard);
-        assignments = db.prepare(`INSERT INTO ncpa_history
+            .bind(id,world,occupied,JSON.stringify(chunks),...guard);
+        // Migration 0006 advances the sequence for occupied inserts only.
+        // Consume a number for an Open insert in the same serialized batch.
+        if (opening(body) && action==="create") {
+            followUp=db.prepare(`UPDATE ncpa_residence_sequence SET last_number=last_number+1
+                WHERE singleton=1 AND changes()=1 AND EXISTS(
+                    SELECT 1 FROM ncpa_properties WHERE id=? AND name='Residence #' || (last_number+1))`).bind(id);
+        }
+        if (body.residents) followUp = db.prepare(`INSERT INTO ncpa_history
             (property_id,world,property_name,username,event,occurred,actor_ref,source)
             SELECT p.id,p.world,p.name,r.value,'assign',?,
                 CASE WHEN ?=1 THEN 'owner' ELSE
@@ -198,7 +211,7 @@ export async function properties(db,session,body,includePopulation=false) {
                 .bind(name,kind,occupied,JSON.stringify(chunks),...args,kind,occupied,kind,occupied);
     }
     try {
-        const result = assignments ? (await db.batch([statement,assignments]))[0] : await statement.run();
+        const result = followUp ? (await db.batch([statement,followUp]))[0] : await statement.run();
         check(result.meta.changes>0,409);
     } catch (error) {
         if (/resident unavailable|UNIQUE constraint failed: ncpa_chunks/.test(String(error.message))) check(false,409);

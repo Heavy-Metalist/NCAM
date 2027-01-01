@@ -64,9 +64,8 @@ try {
                 ["Enter",13],["ArrowLeft",37],["Enter",13]]) await key(k,v);
         await wait("document.querySelector('#result').textContent.startsWith('4 chunks')");
         await click("#save");
-        await rendered("#name",true);
+        await wait("document.activeElement.id==='first-resident' && !document.querySelector('#open-vacancy').hidden");
         await evaluate("document.querySelector('#kind').focus()");
-        await key("ArrowDown",40);
         await wait("document.querySelector('#kind').selectedOptions[0].text==='Private'");
         await rendered("#name",false);
         await rendered("#first-resident",true);
@@ -399,6 +398,10 @@ try {
     await wait("document.querySelector('#role')?.textContent==='Viewer'");
     await wait("document.querySelector('#help').textContent.includes('Tools')");
     await inspectReview(true);
+    assert.ok(await evaluate("document.querySelector('#search-mode').hidden && document.querySelector('#search-mode').options.length===1"));
+    await evaluate("document.querySelector('#find').open=true;document.querySelector('#plot-query').value='t_rIv';document.querySelector('#plot-query').dispatchEvent(new Event('input'))");
+    await wait("document.querySelector('#matches button')?.textContent.includes('Residence #1')");
+    await evaluate("document.querySelector('#matches button').click()");
     assert.ok(await evaluate(`document.querySelector('#population').hidden &&
         !document.querySelector('#unassigned').textContent && !document.querySelector('#eligible').options.length &&
         document.querySelector('#manage').hidden && document.querySelector('#assignment').hidden`));

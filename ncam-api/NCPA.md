@@ -17,7 +17,9 @@ is a working extent and makes no claim about municipal jurisdiction.
 
 Use menu arrows, Home, End and Enter to choose an action. Paint and Erase
 toggle off to resume panning. A continuous stroke is one operation, with
-up to 60 draft steps. Inspect or Cancel draft discards unsaved work.
+up to 60 draft steps. **Edit boundaries** starts in Paint with the saved shape.
+Inspect or a property search result pauses the draft. Resume restores the geometry,
+selected tool and undo/redo stacks. Cancel or a page reload discards the draft.
 **Create property** saves the name, classification and absolute chunks.
 Select a saved parcel and open Tools to edit details or boundaries or to
 confirm deletion. Property fills default to 35%. Opacity affects only fills.
@@ -25,10 +27,21 @@ Names wrap within the parcel where possible. Inspect a narrow parcel to
 prioritize its full label above the geometry. Neighbouring labels that would
 overlap are suppressed while inspecting. Zoom out to hide subtitles first.
 Inspection always shows the full name. Unclassified land is the absence of
-a property. Owners and Editors choose **Private** (#BF6666) to create or
-convert a property with one or more residents. Conversion keeps the stored name
-and saves the new assignments and history atomically. **Vacant private land**
-(#E87924) is derived from occupancy and never selectable.
+a property. New plots default to **Private**. Edits retain their current type.
+For private creation or conversion, select residents for an occupied plot
+(#BF6666) or choose **Open — Vacant property** for an empty orange plot
+(#E87924). Conversion keeps the name. Existing private plots still require
+individual removal or review decisions to release ownership.
+
+**Find property** searches saved names and assigned usernames, ignoring case.
+Results centre inspection on a real chunk, including for irregular parcels.
+Owners and Editors can switch to **Available vacancies** (no residents,
+holds or pending decisions) or **Guildmember claims** (the accepted roster,
+including zero claims). **Guild & ownership** counts occupied and vacant
+private plots, unassigned members and distinct properties pending review.
+A reviewed parcel remains occupied until all residents are removed. A vacant
+parcel on hold counts as vacant but is unavailable. The map legend explains the
+colours and review marker. Directory searches and selections stay local.
 Shift + right-drag without a selection
 does nothing. No automatic reclassification or reclamation occurs. Landmarks include churches, parks, monuments and
 cultural sites. Use fictional names and no personal information in previews.
@@ -57,7 +70,8 @@ this step.
 The Worker checks Viewer access on the assets and GET /api/ncpa/properties.
 POST requires the live Editor capability or owner access, same origin and
 CSRF. Only this endpoint accepts up to 64 KiB. Assignment events record a server-derived actor reference. No custom colour is stored. Only private land accepts a boolean occupied flag.
-Private creation and conversion require occupied=true and distinct residents. Ordinary edits preserve occupancy. Names are limited to 64 characters and may include underscores, forward
+Private creation and conversion require either `occupied:true` with distinct
+residents or `occupied:false` without `name` or `residents`. Ordinary edits preserve occupancy. Names are limited to 64 characters and may include underscores, forward
 slashes, apostrophes and semicolons. Use at least one letter or number.
 Outer whitespace, control characters and markup are rejected.
 World is server-selected. Each write rechecks the live session in SQL.
@@ -173,10 +187,10 @@ the red fill and resident labels. The inspector continues to show the stored nam
 ### Creating a residence
 
 Apply `0006_residence_sequence.sql` after 0005 before serving the updated Worker.
-Choose **Private** during creation. Enter at least one Minecraft
-username, use **Add resident** for additional occupants and save. This creates
-a numbered residence and the initial manual assignment events in a single
-D1 batch. The singleton counter advances on successful creation and survives
+Enter a Minecraft username, use **Add resident** for additional occupants,
+or explicitly select **Open — Vacant property**. The D1 batch allocates the
+residence number and records only real assignments. Open creates no resident,
+departure candidate or assignment history. The singleton counter advances on successful creation and survives
 renaming and deletion. Keep it with the property database during recovery.
 Each assignment advances the revision. Clients reload the committed parcel.
 
