@@ -13,7 +13,8 @@ export function classification(property) {
         ? ["Vacant private land","#E87924"] : kinds[property.kind];
 }
 
-export function validPropertyName(name) {
+export function validPropertyName(name,kind) {
+    if (kind==="public" && name==="") return true;
     return typeof name === "string" && name.length <= 64 && name === name.trim() &&
         /[\p{L}\p{N}]/u.test(name) && /^[\p{L}\p{M}\p{N} _/;'’&(),.-]+$/u.test(name);
 }
@@ -41,5 +42,5 @@ export function plotStatus(p) {
 export function findPlots(plots,query,vacancies=false) {
     const term=query.trim().toLowerCase();
     return plots.filter(p=>(!vacancies || available(p)) &&
-        (p.name.toLowerCase().includes(term) || p.residents.some(name=>name.toLowerCase().includes(term))));
+        (p.name.toLowerCase().includes(term) || (!p.name && (classification(p)[0].toLowerCase().includes(term) || p.id.toLowerCase().includes(term))) || p.residents.some(name=>name.toLowerCase().includes(term))));
 }

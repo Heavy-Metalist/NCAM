@@ -1,3 +1,4 @@
+# update --execute prompts interactively in policy.py before plan approval. No skip switch.
 # Pass only non-sensitive options. Python reads credentials directly from the console.
 $ErrorActionPreference = 'Stop'
 $resolvedCache = $null

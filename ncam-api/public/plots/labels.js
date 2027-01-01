@@ -21,7 +21,6 @@ export function anchor(property,columns,rows,visible=()=>true) {
     return best;
 }
 
-const segments = new Intl.Segmenter(undefined,{granularity:"grapheme"});
 const padding = 10, inset = 6, gutter = 4;
 const subtitle = "600 12px system-ui";
 
@@ -66,19 +65,13 @@ function wrap(ctx,name,limit) {
     if (measure(ctx,name)<=limit) return [name];
     const lines = [];
     let line = "";
-    for (const {segment} of segments.segment(name)) {
-        if (measure(ctx,line+segment)>limit) {
-            const split = line.lastIndexOf(" ");
-            if (split>0 && segment!==" ") {
-                lines.push(line.slice(0,split));
-                line = line.slice(split+1);
-            }
-            if (measure(ctx,line+segment)>limit) {
-                if (line) lines.push(line.trimEnd());
-                line = "";
-            }
-        }
-        if (line || segment!==" ") line += segment;
+    for (const word of name.split(/ +/)) {
+        if (measure(ctx,word)>limit) return null;
+        const next=line ? line+" "+word : word;
+        if (measure(ctx,next)>limit) {
+            lines.push(line);
+            line=word;
+        } else line=next;
     }
     if (line) lines.push(line);
     return lines;
@@ -97,8 +90,9 @@ function box(ctx,p,names,limit,full,size,unbreakable) {
     const font = `600 ${size}px "Segoe UI", system-ui, sans-serif`;
     ctx.font = font;
     // A Minecraft identity is indivisible, even at underscores. Try a
-    // smaller font or defer to the inspected callout if it cannot fit.
-    const lines = unbreakable ? names : wrap(ctx,names[0],room);
+    // smaller font or fall back to the classification.
+    const lines = !names.length || unbreakable ? names : wrap(ctx,names[0],room);
+    if (!lines) return null;
     const w = Math.max(subWidth,...lines.map(line=>measure(ctx,line)))+2*padding;
     if (w>limit) return null;
     let lineHeight = size+4;
@@ -153,18 +147,16 @@ function candidate(ctx,p,left,top,step,width,height,priority,reserved) {
         cache = {ctx,step,width,signature,boxes:new Map()};
         metrics.set(p,cache);
     }
-    function measured(limit,full,size) {
-        const key = [limit,full,size].join();
+    function measured(limit,mode,size) {
+        const key = [limit,mode,size].join();
         if (!cache.boxes.has(key)) {
             if (cache.boxes.size>=128) cache.boxes.clear();
-            cache.boxes.set(key,box(ctx,p,names,limit,full,size,unbreakable));
+            cache.boxes.set(key,box(ctx,p,mode==="type" ? [] : names,limit,mode!=="name",size,unbreakable));
         }
         return cache.boxes.get(key);
     }
     const preferred = Math.min(16,12+Math.floor(step/20));
-    for (const full of [true,false]) {
-        if (full && step<28) continue;
-        if (priority && residents?.length && step>=80 && !full) break;
+    for (const mode of names[0] ? ["full","name","type"] : ["type"]) {
         for (const r of spaces(p)) {
             const cx = left+r.cx*step, cy = top+r.cz*step;
             const halfW = r.w*step/2-gutter, halfH = r.h*step/2-gutter;
@@ -174,28 +166,12 @@ function candidate(ctx,p,left,top,step,width,height,priority,reserved) {
             // Keep normal line breaks stable as the map pans. Reflow the
             // inspected name to use the portion still inside the viewport.
             const limit = Math.floor(priority ? x2-x1 : Math.min(2*halfW,screen));
-            for (let size=preferred;size>=12;size--) {
-                const b = measured(limit,full,size);
-                if (!unbreakable && b?.lines.length>4 && (!priority || !full)) continue;
+            for (let size=mode==="type" ? 12 : preferred;size>=12;size--) {
+                const b = measured(limit,mode,size);
                 const placed = place(b,cx,cy,x1,y1,x2,y2,reserved);
                 if (placed) return placed;
             }
         }
-    }
-    if (!priority) return null;
-
-    // Only the inspected label may leave its geometry. Prefer the visible
-    // upper edge, falling below it when the viewport clips the top.
-    const [x,z] = p.chunks.filter(visible).reduce((best,c) => c[1]<best[1] ||
-        (c[1]===best[1] && Math.abs(c[0]+0.5-p.cx)<Math.abs(best[0]+0.5-p.cx)) ? c : best);
-    for (const full of [true,false]) {
-        if (full && step<28) continue;
-        const b = measured(Math.min(screen,380),full,preferred);
-        if (!b || b.h>height-2*gutter) continue;
-        const above = top+z*step-b.h/2-8;
-        const cy = above>=b.h/2+gutter ? above : top+(z+1)*step+b.h/2+8;
-        const placed = place(b,left+(x+0.5)*step,cy,gutter,gutter,width-gutter,height-gutter,reserved);
-        if (placed) return placed;
     }
     return null;
 }

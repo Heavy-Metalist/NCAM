@@ -8,7 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
-from market_publish import needs_publish
+from market_publish import first_in_slot, needs_publish, slot
 from test_market import SECRET, feed
 
 
@@ -33,13 +33,27 @@ class PublicationTests(unittest.TestCase):
 
     def test_workflow_gates(self):
         self.assertIn("  workflow_dispatch:", WORKFLOW)
-        self.assertIn("    - cron: '7,22,37,52 * * * *'", WORKFLOW)
-        self.assertIn("    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'\n", WORKFLOW)
+        self.assertIn("    - cron: '0 0,6,12,18 * * *'\n      timezone: 'Europe/Athens'", WORKFLOW)
+        self.assertIn("github.ref == 'refs/heads/main' &&", WORKFLOW)
+        self.assertIn("github.run_attempt == 1 && vars.NCME_AUTO_SYNC == 'true'", WORKFLOW)
+        self.assertIn("github.event_name == 'workflow_dispatch' || steps.slot.outputs.first == 'true'", WORKFLOW)
         self.assertIn("  group: ncme-market-sync\n  cancel-in-progress: false", WORKFLOW)
         self.assertIn("      publish: ${{ steps.market.outputs.publish }}", WORKFLOW)
         self.assertEqual(WORKFLOW.count("if: steps.market.outputs.publish == 'true'"), 2)
         self.assertIn("    needs: sync-market\n    if: needs.sync-market.outputs.publish == 'true'", WORKFLOW)
         self.assertNotIn("contents: write", WORKFLOW)
+
+    def test_athens_slots(self):
+        for month, offset in [("01", 2), ("07", 3)]:
+            for i in range(4):
+                ts = f"2026-{month}-{9 if i == 0 else 10:02}T{(6*i-offset)%24:02}:00:00Z"
+                day, index = slot(ts)
+                self.assertEqual((day.day, index), (10, i))
+                runs = [dict(id=12, created_at=ts), dict(id=14, created_at=ts.replace(":00:", ":19:"))]
+                self.assertTrue(first_in_slot(runs, 12))
+                self.assertFalse(first_in_slot(runs, 14))
+                with self.assertRaises(KeyError):
+                    first_in_slot(runs, 13)
 
     def test_offline_build_step(self):
         # Exercise the actual workflow commands with local fixtures in place of HTTP.
@@ -94,6 +108,11 @@ class PublicationTests(unittest.TestCase):
                 with self.subTest(repository=slug):
                     run("publish=false\n", repository=slug)
             run("publish=true\n", force="true")
+            # Full snapshot replacement, never append overlapping history. Trades
+            # with identical timestamps and amounts can be legitimate repeats.
+            rebuilt = json.loads((root / "data/market.json").read_text())
+            self.assertEqual(rebuilt, json.loads(baseline.read_text()))
+            self.assertEqual(rebuilt["summary"]["total_transactions"], len(feed(now)["trades"]))
             # A rename must not allow a redirect, missing baseline or unsafe
             # project name to bypass validation, even with a valid JSON body.
             for status in ("301", "302", "404"):

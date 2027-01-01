@@ -183,6 +183,7 @@ const server = createServer(async (req,res) => {
         const headers = new Headers();
         for (const name of ["x-ncam-population","x-ncam-background","content-type","x-ncam-request","x-ncam-csrf"])
             if (req.headers[name]) headers.set(name,req.headers[name]);
+        if (headers.get("referer")?.startsWith(site.origin+"/")) headers.set("referer",origin+"/");
         if (post) headers.set("Origin",origin);
         const token = readCookie({headers:new Headers({cookie:req.headers.cookie || ""})},localCookie);
         if (token) {

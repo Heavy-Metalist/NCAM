@@ -9,7 +9,8 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '0 0,6,12,18 * * *'
+      timezone: 'Europe/Athens'
 
 permissions: {}
 
@@ -21,8 +22,11 @@ jobs:
   sync-market:
     permissions:
       contents: read
-    # Keep manual-only collection pending approval. Always restrict to main.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      actions: read
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'schedule' && github.run_attempt == 1 && vars.NCME_AUTO_SYNC == 'true'))
     outputs:
       publish: ${{ steps.market.outputs.publish }}
     runs-on: ubuntu-latest
@@ -42,7 +46,18 @@ jobs:
       - name: Run validation and valuation tests
         run: python -m unittest discover -s tests -v
 
+      - name: Check scheduled slot against workflow run history
+        if: github.event_name == 'schedule'
+        id: slot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/market-sync.yml/runs?event=schedule&branch=main&per_page=100" \
+            --jq '[.workflow_runs[] | {id,created_at}]' | python market_publish.py --slot >> "$GITHUB_OUTPUT"
+
       - name: Validate market and build public aggregates
+        if: github.event_name == 'workflow_dispatch' || steps.slot.outputs.first == 'true'
         id: market
         env:
           FORCE_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.force_deploy }}
@@ -70,6 +85,8 @@ jobs:
 
       - name: Prepare NCME website
         if: steps.market.outputs.publish == 'true'
+        env:
+          NCME_RELOCATE: ${{ vars.NCME_RELOCATE }}
         run: python stage_site.py
 
       - name: Upload NCME website

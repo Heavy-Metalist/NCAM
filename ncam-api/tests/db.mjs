@@ -33,6 +33,8 @@ export function database(filename=":memory:") {
         sql.exec(readFileSync(new URL("../migrations/0012_ownership_review.sql",import.meta.url),"utf8"));
     if (!sql.prepare("SELECT 1 FROM sqlite_schema WHERE name='resident_membership'").get())
         sql.exec(readFileSync(new URL("../migrations/0013_multiple_claims.sql",import.meta.url),"utf8"));
+    if (!sql.prepare("SELECT 1 FROM sqlite_schema WHERE name='ncpa_required_name'").get())
+        sql.exec("BEGIN;\n"+readFileSync(new URL("../migrations/0014_public_names.sql",import.meta.url),"utf8")+"\nCOMMIT;");
     return {
         sql,
         prepare(query) {

@@ -15,7 +15,7 @@ aside > p { padding:0 15px; margin-top:auto }
 canvas { position:absolute; width:100%; height:100%; touch-action:none; cursor:crosshair }
 canvas:focus-visible { outline:2px solid var(--gold); outline-offset:-3px }
 .zoom,.north,.scale,.coords { position:absolute; display:grid; gap:5px }
-.zoom { right:12px; top:12px; display:flex; gap:2px }
+.zoom { z-index:3; right:12px; top:12px; display:flex; gap:2px }
 button { font:inherit; font-size:14px; color:inherit; background:#111720; border:1px solid #435368; padding:9px; border-radius:4px; cursor:pointer }
 button:enabled:hover { border-color:var(--gold) }
 button:disabled { opacity:.55; cursor:default }
@@ -113,7 +113,7 @@ dialog small { display:block }
 #population summary {color:#d9b76e;cursor:pointer}
 #reviews button {width:100%;margin:3px 0;white-space:normal}
 #review-pins button {position:absolute;z-index:2;transform:translate(-50%,-50%);background:#1262ac;color:white;font-weight:bold;border:2px solid #bddcff;border-radius:50%;width:26px;height:26px;padding:0}
-#review-box {position:absolute;z-index:6;background:#19222e;padding:12px;max-height:90%;overflow:auto;width:min(280px,95%);border:1px solid #648cb7;overflow-wrap:anywhere}
+#review-box {position:absolute;z-index:6;background:#19222e;padding:12px;max-height:calc(100% - 56px);overflow:auto;width:min(280px,95%);border:1px solid #648cb7;overflow-wrap:anywhere}
 #review-box button {margin:4px}
 #review-box strong {display:block;color:#d9b76e}
 
@@ -136,3 +136,40 @@ aside summary { color:var(--gold); cursor:pointer; padding:4px 0 }
 #counts { margin:5px 0 10px; font-size:13px; font-variant-numeric:tabular-nums }
 #counts div { display:flex; justify-content:space-between; border-bottom:1px solid var(--line); padding:3px 0 }
 #counts dd { color:var(--gold); font-weight:600; margin:0 }
+
+#expand { display:grid; place-items:center }
+#panel,#expand path:last-child,.map-full #expand path:first-child { display:none }
+.map-full #expand path:last-child { display:block }
+.map-full, .map-full body.workspace.gis { overflow:hidden; padding:0 }
+.map-full #shell,.map-full .title,.map-full:not(.with-panel) aside { display:none }
+.map-full .layout {
+    position:fixed; inset:0; height:100dvh; grid-template-columns:minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr);
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
+}
+.map-full #panel { display:block; font-size:14px; padding:0 10px; width:auto }
+.map-full section { min-height:0 }
+.map-full aside { overflow:auto; overscroll-behavior:contain }
+.map-full.with-panel .layout { grid-template-columns:minmax(0,1fr) 270px }
+@media(max-width:800px), (pointer:coarse) {
+    #plus,#minus { display:none }
+    .zoom { top:8px; right:8px; gap:4px }
+    .zoom button { min-width:40px; min-height:40px }
+    .north { top:8px; left:10px }
+    .coords { bottom:7px; left:7px; padding:4px 8px }
+    .card { padding:10px }
+    .card p { margin:6px 0 }
+    .card h2 { margin-bottom:6px }
+    #actions:not([hidden]) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; margin-top:8px }
+    #actions button { padding:7px 3px; margin:0; min-height:40px }
+    #actions .modes { margin:0 }
+}
+@media(max-width:800px) {
+    section { min-height:clamp(300px,62dvh,670px) }
+    .title { height:32px }
+    .layout { grid-template-columns:minmax(0,1fr) }
+    body.gis main { padding-inline:env(safe-area-inset-left) env(safe-area-inset-right) }
+}
+@media(max-width:620px), (max-width:760px) and (orientation:portrait) {
+    .map-full.with-panel .layout { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) 42% }
+}

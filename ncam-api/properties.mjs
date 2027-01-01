@@ -42,6 +42,7 @@ function opening(body) {
 }
 
 async function validate(db,body) {
+    if (body.kind==="public" && !Object.hasOwn(body,"name")) body.name="";
     const {action,id,revision,name,kind,chunks} = body;
     if (["assign","remove","restore","dismiss"].includes(action)) {
         exact(body,"action","id","revision","username");
@@ -66,7 +67,7 @@ async function validate(db,body) {
         } else if (!opening(body)) {
             check(action!=="create" || kind!=="private");
             keys.push("name");
-            check(validPropertyName(name) || (action==="update" && generatedResidence(name)));
+            check(validPropertyName(name,kind) || (action==="update" && generatedResidence(name)));
         }
         check(typeof kind === "string" && Object.hasOwn(kinds,kind));
         if (Object.hasOwn(body,"occupied")) {
@@ -171,7 +172,7 @@ export async function properties(db,session,body,includePopulation=false) {
         // not touch the residence counter. Only a successful write can assign.
         statement = action==="update" ? db.prepare(`UPDATE ncpa_properties
             SET kind='private',occupied=?,chunks=?,revision=revision+1
-            WHERE id=? AND world=? AND revision=? AND kind<>'private'
+            WHERE id=? AND world=? AND revision=? AND kind<>'private' AND name<>''
             AND reclamation_required=0 AND ${live}`)
             .bind(occupied,JSON.stringify(chunks),id,world,revision,...guard)
             : db.prepare(`INSERT INTO ncpa_properties(id,world,name,kind,occupied,chunks)

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>New Constance Plot Editor · NCAM</title>
   <link rel="icon" href="/matrix.svg">
   <link rel="stylesheet" href="map.css">
@@ -23,15 +23,22 @@
           <button id="plus" aria-label="Zoom in">+</button>
           <button id="minus" aria-label="Zoom out">−</button>
           <button id="home" aria-label="Reset view" title="Reset view">⌖</button>
+          <button id="panel" aria-expanded="false" aria-controls="inspector">Inspector</button>
+          <button id="expand" aria-label="Enter fullscreen" title="Enter fullscreen" aria-pressed="false">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15"/>
+              <path d="M9 3V9H3 M21 9H15V3 M15 21V15H21 M3 15H9V21"/>
+            </svg>
+          </button>
         </div>
         <div class="north" aria-label="North">N<svg width="20" height="24" viewBox="0 0 20 24" aria-hidden="true"><path fill="#d9b76e" d="M10 1 1 23 10 17Z"/><path fill="#fff" d="M10 1 19 23 10 17Z"/></svg></div>
         <div class="scale">16 blocks</div>
         <div class="coords"><span id="block"></span><span id="chunk"></span></div>
       </section>
-      <aside aria-label="Property inspector">
+      <aside id="inspector" aria-label="Property inspector">
         <div class="card">
           <h2>Inspector <small id="role"></small></h2>
-          <div class="modes"><button id="inspect" aria-pressed="true">Inspect</button><button id="draft" aria-pressed="false" hidden>Draft shape</button></div>
+          <div class="modes"><button id="inspect" aria-pressed="true">Inspect</button><button id="draft" aria-pressed="false" hidden>Edit Claim</button></div>
           <p id="help">Click a chunk to inspect it. Drag to pan the map.</p>
           <output id="result">No chunk selected</output>
           <div id="people" hidden>
@@ -41,6 +48,12 @@
             <button id="reclaim" hidden>Reclaim property</button>
             <button id="manage" hidden>Manage residents</button>
             <button id="timeline">Ownership history</button>
+          </div>
+          <div id="actions" hidden>
+            <div class="modes"><button id="add" aria-pressed="false">Paint</button><button id="subtract" aria-pressed="false">Erase</button></div>
+            <div class="modes"><button id="undo">Undo</button><button id="redo">Redo</button></div>
+            <button id="save" class="primary">Create property</button>
+            <button id="cancel">Cancel draft</button>
           </div>
           <details id="find">
             <summary>Find property</summary>
@@ -63,12 +76,6 @@
             <strong>Ownership review</strong>
             <div id="reviews"></div>
           </details>
-          <div id="actions" hidden>
-            <div class="modes"><button id="add" aria-pressed="false">Paint</button><button id="subtract" aria-pressed="false">Erase</button></div>
-            <div class="modes"><button id="undo">Undo</button><button id="redo">Redo</button></div>
-            <button id="save" class="primary">Create property</button>
-            <button id="cancel">Cancel draft</button>
-          </div>
           <button id="clear" disabled>Clear selection</button>
           <button id="archive">Property Archive</button>
           <p id="error" role="alert"></p>

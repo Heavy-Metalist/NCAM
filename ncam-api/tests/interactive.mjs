@@ -320,12 +320,18 @@ try {
                 await evaluate("document.querySelector('#first-resident').value='sT_Ri'; document.querySelector('#first-resident').dispatchEvent(new Event('input',{bubbles:true}))");
                 assert.ok(await evaluate("document.querySelector('#eligible').options[0]?.value==='Test_River'"));
                 // A silent restoration must not validate the previous mode on Save.
-                await evaluate("document.querySelector('#kind').value='public'");
+                await evaluate("document.querySelector('#kind').value='government'");
                 await click("#confirm");
                 await rendered("#name",true);
                 await rendered("#first-resident",false);
                 await wait("document.activeElement.id==='name'");
-                await click("#back");
+                await evaluate("document.querySelector('#kind').value='public';document.querySelector('#kind').dispatchEvent(new Event('change'))");
+                assert.ok(await evaluate("!document.querySelector('#name').required && !document.querySelector('#name').value"));
+                await click("#confirm");
+                await wait("document.querySelector('#result').textContent.startsWith('Public land')");
+                await evaluate("document.querySelector('#find').open=true;document.querySelector('#plot-query').value='PUBLIC';document.querySelector('#plot-query').dispatchEvent(new Event('input'))");
+                await wait("document.querySelector('#matches button')?.textContent.includes('Public land')");
+                await evaluate("document.querySelector('#find').open=false");
                 console.log("PASS preview input-only switch and silent restoration");
                 for(const [preset,centre] of [["expanded","X -2224   Z 14448"],["home","X -2216   Z 14456"]]){
                     await choose(preset);
@@ -408,6 +414,10 @@ try {
     await wait("document.querySelector('#result').textContent.includes('Residence #1')");
     await click("#tools");
     assert.ok(await evaluate("document.querySelector('#draft').hidden && document.querySelector('#terrain-manage').hidden && document.querySelector('#menu').innerText.includes('Property details') && !document.querySelector('#menu').innerText.includes('Manage residents')"));
+    await evaluate("document.querySelector('#expand').click()");
+    await wait("document.documentElement.classList.contains('map-full')");
+    await evaluate("document.querySelector('#panel').click()");
+    assert.ok(await evaluate("document.querySelector('#draft').hidden && !document.querySelector('#population').offsetWidth"));
     console.log("PASS preview NCPA Viewer read only");
 } finally {
     close();

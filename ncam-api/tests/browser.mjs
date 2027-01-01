@@ -87,6 +87,7 @@ const server = createServer(async (req,res) => {
     if (req.url === "/api/delete") deletions++;
     const headers = new Headers(req.headers);
     if (sessionCookie) headers.set("CF-Connecting-IP",createHash("sha256").update(sessionCookie).digest("hex"));
+    if (headers.get("referer")?.startsWith(site+"/")) headers.set("referer",origin+"/");
     if (headers.get("origin") === site) headers.set("origin",origin);
     if (req.url === "/api/privacy/contact") {
         reveals++;
@@ -462,10 +463,77 @@ try {
             assert.equal(await result(),k==="y" ? "0 chunks · 0 blocks²" : strokeResult);
         }
         await tap("#cancel");
+        assert.equal(await evaluate("document.querySelector('#draft').textContent"),"Edit Claim");
+        if (width===1280) {
+            const [x,y]=JSON.parse(await evaluate("JSON.stringify(((r)=>[r.x+10,r.y+10])(document.querySelector('#expand').getBoundingClientRect()))"));
+            for(const type of ["mousePressed","mouseReleased"])
+                await command("Input.dispatchMouseEvent",{type,x,y,button:"left",clickCount:1});
+            await waitFor("document.documentElement.classList.contains('map-full') && !document.querySelector('#shell').offsetWidth");
+            await tap("#expand");
+            await waitFor("!document.fullscreenElement && !document.documentElement.classList.contains('map-full')");
+            await command("Input.dispatchMouseEvent",{type:"mouseWheel",x:canvasLeft+160,y:260,deltaX:0,deltaY:-90});
+            await waitFor("!cameraFits(816)");
+            await tap("#home");
+        }
         if (width===360) {
-            await command("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+            await command("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:3});
+            await evaluate("document.documentElement.requestFullscreen=undefined");
+            await tap("#expand");
+            await waitFor("document.querySelector('canvas').clientHeight===800 && !document.querySelector('#plus').offsetWidth && !document.querySelector('#minus').offsetWidth");
+            await tap("#tools");
+            await waitFor("document.querySelector('#menu').innerText.includes('Zoom in')");
+            await evaluate("Array.from(document.querySelectorAll('#menu button')).find(b=>b.textContent==='Zoom in').click()");
+            await waitFor("!cameraFits(816)");
+            await tap("#home");
+            await waitFor("cameraFits(816)");
+            const touch=(type,...xs)=>command("Input.dispatchTouchEvent",{type,touchPoints:xs.map((x,id)=>({x,y:320,id}))});
+            const pan=async()=>{
+                await touch("touchStart",110);
+                await touch("touchMove",150);
+                await touch("touchEnd");
+            };
+            await pan();
+            await key("ArrowUp"); await key("ArrowDown");
+            assert.ok(await evaluate("document.querySelector('#block').textContent.startsWith('X -2307')"));
+            await tap("#home");
+            await tap("#panel");
             await tap("#draft");
-            await tap("#add");
+            await key("Enter");
+            const before=await result();
+            await tap("#panel");
+            await waitFor("document.querySelector('canvas').clientHeight===800 && cameraFits(816)");
+            // A partial paint stroke must be rolled back as soon as the second finger lands.
+            await touch("touchStart",80);
+            await touch("touchMove",110);
+            await touch("touchStart",110,190);
+            await touch("touchMove",70,230);
+            await waitFor("Math.abs(cameraStep-2*360*16/816)<0.01");
+            assert.equal(await evaluate("document.querySelector('#block').textContent"),"X -2284   Z 14274");
+            await touch("touchMove",140,160);
+            await waitFor("cameraFits(816)");
+            await touch("touchCancel");
+            await touch("touchStart",148,152);
+            await touch("touchMove",10,330);
+            await waitFor("cameraStep===160");
+            await touch("touchEnd");
+            await tap("#subtract");
+            await command("Emulation.setDeviceMetricsOverride",{width:844,height:390,mobile:true,deviceScaleFactor:1});
+            await waitFor("document.querySelector('canvas').clientHeight===390 && cameraStep===160");
+            await tap("#panel");
+            await waitFor("document.querySelector('#inspector').offsetWidth && document.documentElement.scrollWidth<=844 && document.querySelector('#expand').getBoundingClientRect().right<=844");
+            await tap("#expand");
+            await command("Emulation.setDeviceMetricsOverride",{width,height:800,mobile:true,deviceScaleFactor:1});
+            await waitFor("!document.documentElement.classList.contains('map-full') && document.querySelector('#subtract').getAttribute('aria-pressed')==='true' && cameraStep===160");
+            await tap("#undo");
+            assert.ok((await result()).startsWith("0 chunks"));
+            await tap("#redo");
+            assert.equal(await result(),before);
+            await tap("#cancel");
+            await tap("#home");
+            await waitFor("cameraFits(816)");
+            await evaluate("scrollTo(0,0)");
+            await tap("#draft");
+            assert.ok(await evaluate("document.querySelector('#add').getAttribute('aria-pressed')==='true'"));
             for (const [type,x] of [["touchStart",120],["touchMove",200],["touchEnd",0]])
                 await command("Input.dispatchTouchEvent",{type,touchPoints:x ? [{x:canvasLeft+x,y:270}] : []});
             await waitFor("parseInt(document.querySelector('#result').textContent)>5");
@@ -503,7 +571,7 @@ try {
             for (let i=0;i<18;i++) document.querySelector("#plus").click();
         })()`);
         await waitFor("window.drawn.some(([s,f])=>s==='Public land' && f.includes('12px'))");
-        assert.equal(await evaluate("window.drawn.filter(([,f])=>f.includes('16px')).map(([s])=>s).join('').slice(0,64)"),longName);
+        assert.ok(await evaluate("!window.drawn.some(([s])=>s.includes('WW'))"));
         await evaluate("delete document.querySelector('canvas').getContext('2d').fillText");
         for (let i=0;i<18;i++) await tap("#minus");
         assert.ok((await result()).includes("Public land"));
@@ -547,14 +615,14 @@ try {
         assert.ok((await result()).startsWith("6 chunks"));
         await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
         await delay(250);
+        assert.ok(await evaluate("document.querySelector('#subtract').getAttribute('aria-pressed')==='true'"));
         await tap("#inspect");
         await tap("#draft");
-        assert.ok(await evaluate("document.querySelector('#subtract').getAttribute('aria-pressed')==='true'"));
+        assert.ok(await evaluate("document.querySelector('#add').getAttribute('aria-pressed')==='true'"));
         await tap("#undo");
         assert.ok((await result()).startsWith("7 chunks"));
         await tap("#redo");
         assert.ok((await result()).startsWith("6 chunks"));
-        await tap("#add");
         await key("Enter");
         assert.ok((await result()).startsWith("7 chunks"));
         // Minimum zoom now restores the overview. The draft already extends north.
@@ -581,7 +649,7 @@ try {
         assert.ok((await result()).includes("Civic Park"));
         await tool("Delete property");
         await tap("#confirm");
-        await waitFor("document.querySelector('#result').textContent==='No chunk selected' && !document.querySelector('dialog').open");
+        await waitFor("document.querySelector('#result').textContent==='No chunk selected' && !document.querySelector('dialog').open && !document.querySelector('#confirm').disabled");
         await tap("#archive");
         await waitFor("document.querySelector('.archive-link')?.textContent.includes('Civic Park')");
         await evaluate("document.querySelector('#archive-query').value='civic'");

@@ -10,6 +10,7 @@ async function request(path, body, background=false) {
     if (background) headers["X-NCAM-Background"]="1";
     if (csrf) headers["X-NCAM-CSRF"] = csrf;
     const response = await fetch(path, {
+        ...(path==="/auth/discord/start" ? {referrerPolicy:"same-origin",referrer:location.origin+"/"} : {}),
         method:body ? "POST" : "GET", headers, mode:"same-origin", redirect:"error",
         cache:"no-store", body:body ? JSON.stringify(body) : undefined
     });
@@ -19,6 +20,12 @@ async function request(path, body, background=false) {
         label.hidden = !["owner_only","private"].includes(accessMode);
         label.textContent = accessMode === "private" ? "Private access · Owner only."
             : "Restricted testing · Only the owner can sign in.";
+    }
+    if (!response.ok && path==="/auth/discord/start") {
+        const code=response.headers.get("X-NCAM-Start");
+        const known=["marker","site","mode","destination","referrer","origin","missing-origin","opaque-origin",
+            "access","method","limit","unavailable","payload","rejected"];
+        throw {start:known.includes(code)?code:"http-"+response.status};
     }
     if (!response.ok) throw response.status;
     return response.json();
@@ -31,6 +38,11 @@ function run(task) {
         try {
             await task();
         } catch (code) {
+            if (code?.start) {
+                notice.textContent=(code.start==="limit" ? "Too many requests. Try again in a minute." :
+                    "Could not start Discord sign-in. Reopen NCAM in your browser and retry.")+" (start/"+code.start+")";
+                return;
+            }
             if (code === 401) { history.replaceState(null,"","/#signin-expired"); location.reload(); return; }
             notice.textContent = ({
                 409:"Registration unavailable or record changed. Refresh and try again.",

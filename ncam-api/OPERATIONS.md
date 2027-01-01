@@ -62,7 +62,9 @@ Revoke credentials independently. Both platforms need an interactive terminal.
 
 **No deployment on push.** Only the trusted release operator can reopen. An authenticated
 Owner can schedule or cancel an unclaimed warning before expiry. All clients should
-finish work within five minutes. D1 time enforces the deadline even if the operator
+finish work within five minutes of a scheduled warning. The separately
+confirmed [immediate public update](OPERATOR.md#qol-update-on-an-already-public-installation)
+allows no grace period. This choice is unavailable in the Owner console. D1 time enforces the deadline even if the operator
 disconnects. A scheduled row with an elapsed deadline is already active. The console
 cannot override a managed job or unlock writes. Keep drafts in their original tab,
 never in browser storage. Start a fresh session after release and review work before

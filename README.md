@@ -3,15 +3,12 @@
 [Run the interactive NCAM preview locally on Windows](LOCAL_PREVIEW.md)
 
 NCAM is the parent platform. **NCME (New Constance Market Exchange)** is
-the market module. Its public website, Python market engine and
-[Discord application](discord-worker/README.md) share the same public prices.
-GitHub Pages publishes only the market site. The [NCAM preview](ncam/README.md)
-and [closed identity service](ncam-api/README.md) stay separate.
-
-The target repository is `Heavy-Metalist/NCAM`. After the rename the market
-site will be at `https://heavy-metalist.github.io/NCAM/`. Follow the
-[transition and rollback plan](docs/REPOSITORY_RENAME.md) before updating
-bookmarks or releasing the Discord Worker.
+the market module. The authenticated NCAM proxy and the
+[Discord application](discord-worker/README.md) already read the same
+public aggregate at `https://heavy-metalist.github.io/NCAM/data/market.json`.
+Pages must stay enabled. NCAM packages its own protected UI from the
+shared sources. The old NCME repository redirects to this repository.
+The old /NCME/ Pages paths returned 404 during review.
 
 ## Market prices and freshness
 
@@ -50,7 +47,7 @@ keyed by public commodity ID with optional numeric `ask` and `bid` in GN per
 item. An average may reflect one contributor. No shop records, locations,
 names, individual bundles or contributor counts are exported. The snapshot
 time also applies to listings. A listing-only change triggers publication
-when a manual sync runs.
+when synchronization runs.
 
 - 1D includes today since 00:00 UTC. 7D and 30D include today and the
   previous six or 29 UTC dates, up to the source generation time.
@@ -77,21 +74,25 @@ valid data in memory. Discord reads Pages for each market view.
 
 ## Compatible release order
 
-**During the repository rename**, follow the [cutover sequence](docs/REPOSITORY_RENAME.md)
-first. The Discord Worker in this revision requires the new Pages path.
-
-Review the [security and recovery runbook](SECURITY.md) before release.
-The v2 wire format and valuation calculations are unchanged.
-
-1. After review and merge, validate the existing public baseline and check
-   the 4 MiB limit. Manually publish the matching Pages bundle from main
-   with `force_deploy` for asset changes. Verify the CSP, chart integrity,
-   snapshot time, completed and listing-only quotes and a refresh.
-2. Update the [standalone Worker](discord-worker/README.md) with its existing
-   bindings after Pages passes. Verify private navigation, chart replacement
-   and both quote types. No dashboard republication is required.
-3. Reload old tabs once for the new scripts. Keep the previous Worker version
-   and matching Pages release identifiable for rollback.
+1. After independent approval, merge and wait for both main checks.
+   Follow the [public Worker update](ncam-api/OPERATOR.md#qol-update-on-an-already-public-installation)
+   for the application and migration. No Discord deployment or secret change.
+2. Keep the relocation variable unset. Verify a manual **NCME Market
+   Synchronization** run on main. Check a direct 200 from the aggregate,
+   matching published generation time, NCAM charts, icons, search, price
+   history and calculator, plus a private Discord price/chart request.
+3. After automated collection approval set the Actions repository variable
+   `NCME_AUTO_SYNC` to `true`. Verify scheduled publication. If a scheduled
+   run fails, inspect the failure and dispatch manually for that slot.
+4. Only after both readers are verified and retirement is explicitly
+   approved, set `NCME_RELOCATE=true` under Actions variables. Dispatch
+   on main with `force_deploy` selected. Check the NCAM sign-in link,
+   JSON and both readers again. The only Pages files will be the relocation
+   page and public aggregate including its historical series. No raw feed,
+   bot credentials or private NCAM routes are published. To undo, unset
+   the variable and force a reviewed manual publication. Both operations
+   require a healthy validated feed. Keep the prior Pages deployment ID.
+   Never delete the shared market sources or turn off Pages.
 
 Run `python -m unittest discover -s tests -v` and
 `node --test discord-worker/worker.test.mjs`. Serve the repository locally
@@ -115,12 +116,19 @@ item. Unknown IDs use a muted cube. Keep new sprite shapes within the
 
 ### Timing and approval
 
-The workflow declares a 15-minute UTC cadence at minutes 07, 22, 37 and 52.
-**Automated collection is disabled.** GitHub may show skipped scheduled runs.
-Only manual dispatch from main can start synchronization. Any change to
-automated collection requires separate approval and review. Retain the main
-branch restriction and deployment gates. All runs share a concurrency group.
-GitHub may delay scheduled runs or replace an older pending run.
+One timezone-aware schedule runs at 00:00, 06:00, 12:00 and 18:00
+Europe/Athens (EET/EEST). No slot falls in the repeated or skipped hour.
+Only main runs. Manual dispatch stays available independently. A read-only
+Actions query checks scheduled creation times and run IDs before any source
+request. Only the first run per local six-hour slot is eligible, excluding
+reruns. GitHub may delay, replace pending runs or miss schedules. A delayed
+event is attributed to its creation slot. All builds and deployments share
+one concurrency group. Unset `NCME_AUTO_SYNC` to pause future collection.
+No Worker update, maintenance, Herald or Discord job is involved.
+
+Each build replaces the aggregate from the entire available upstream
+window. Never append an overlapping snapshot or collapse distinct trades
+that share values. This retains the existing rolling history policy.
 
 ### Publication
 

@@ -143,10 +143,23 @@ migration or secret change. The revised 0001 is only for a fresh database.
 ## Protocol
 
 - POST requests use same-origin JSON objects up to 1 KiB, the exact Origin
-  and `X-NCAM-Request: 1`. Every authenticated POST also sends
+  and `X-NCAM-Request: 1`. Only Discord initiation handles a missing or
+  literal null Origin with a same-origin Fetch Metadata signal or an exact
+  origin plus slash in the referrer. The custom header remains mandatory.
+  Contradictory site, mode, destination, origin or referrer signals fail.
+  The client selects a same-origin policy and sends only the site root for
+  this request. All other requests keep the no-referrer default.
+  Every authenticated POST also sends
   `X-NCAM-CSRF` from the session response. The value is domain-separated
   from the stored session digest and held only in page memory. There are no
   CORS grants. State-changing OAuth callbacks use single-use state instead.
+- If Connect fails before Discord opens, record only the displayed
+  `start/...` reason, approximate time, device OS and browser version.
+  Marker, site, mode, destination, origin and referrer identify specific
+  request checks. Missing/opaque origin means no independent proof.
+  An HTTP-only code means no recognized Worker diagnostic arrived.
+  Never request cookies, redirect URLs, codes, tokens or network captures.
+  Check a physical iPhone through the Discord handoff and signed-in page.
 - POST `/auth/discord/start` accepts an empty object. The shell navigates
   to a fixed Discord authorization endpoint with only identify. A new
   256-bit verifier goes in an HttpOnly flow cookie. Its version-tagged S256 challenge

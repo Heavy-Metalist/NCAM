@@ -197,7 +197,7 @@ class Operator(r.Cloud):
         applied = self.query("SELECT name FROM d1_migrations ORDER BY id")
         pending = [{"name":f.name,"sha256":r.digest(f.read_bytes())} for f in self.files[len(applied):]]
         require(not pending or [f["name"] for f in pending] ==
-                (["0013_multiple_claims.sql"] if action=="update" else ["0011_owner_window.sql"]))
+                (["0014_public_names.sql"] if action=="update" else ["0011_owner_window.sql"]))
         self.p.update(environment="production", operation="deploy", revision=row["revision"],
                       version=active, deployment=deployment["id"],
                       mode=b["NCAM_ACCESS_MODE"]["text"], flags={k:b[k]["text"] for k in r.FLAGS},
@@ -206,6 +206,8 @@ class Operator(r.Cloud):
         if action == "install" and GATE in self.change["secrets_before"]:
             require(row["phase"] == "normal" and self.p["bucket"] == "ncam-terrain"
                     and self.p["r2_jurisdiction"] == "eu")
+        if action=="update":
+            self.change["warning_seconds"] = 300
         self.change["initial_phase"] = row["phase"]
         self.change["initial_release"] = row["release"]
         self.desired = self.change["target"]
@@ -978,6 +980,16 @@ def private_dir():
     return directory
 
 
+def choose_warning():
+    choice = input("Update warning: [Enter] five minutes (default), or type IMMEDIATE: ")
+    if not choice:
+        return 300
+    require(choice=="IMMEDIATE", "invalid countdown selection")
+    require(input("Immediate maintenance interrupts active users without advance warning. "
+                  "Type INTERRUPT USERS to confirm: ")=="INTERRUPT USERS", "immediate update not confirmed")
+    return 0
+
+
 def approve(plan):
     encoded = json.dumps(plan, sort_keys=True, indent=2)
     print(encoded)
@@ -989,6 +1001,7 @@ def approve(plan):
     else:
         print("Immediate revocation" if action=="close" else
               "Exclusive fence; already closed, no warning delay" if action=="owner" else
+              "Immediate maintenance without advance warning" if plan["change"].get("warning_seconds")==0 else
               "Claim warning and fence before changes")
     if action=="realign89":
         require(input("Verify both manual Herald updates only. Type REALIGN CLOSED followed by latest UUID: ") ==
@@ -1166,6 +1179,8 @@ def main():
             print(json.dumps(plan, sort_keys=True, indent=2))
             print("Read-only preflight complete. No maintenance claim.")
             return
+        if args.action=="update":
+            change["warning_seconds"] = choose_warning()
         fingerprint = approve(plan)
         if not verification:
             api.values = {}

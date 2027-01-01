@@ -57,8 +57,10 @@ private screenshots. [Terrain import, storage and bounds](ncam-api/TERRAIN.md).
    and calculator. Check the connection indicator for the selected data source.
    Refresh checks read that same snapshot until restart.
 3. Open **Plot Editor**. Right-drag across free chunks, then Shift +
-   right-drag to erase. On touch choose **Draft shape** and **Paint** or
-   **Erase**. Use **Create property**, name it, choose a classification and
+   right-drag to erase. On touch choose **Edit Claim** to paint, or
+   tap **Erase**. Pinch to zoom or use **Tools**. In fullscreen toggle
+   **Inspector** for the same controls. Use **Create property**, choose a
+   classification (Public names are optional) and
    save. Reload, select the property and open **Tools** to edit or delete.
    Saved properties survive account switches and reloads; use `--state-dir` for persistence across launcher restarts.
    Without terrain the editor works on the grid. [Controls and migration](ncam-api/NCPA.md).
